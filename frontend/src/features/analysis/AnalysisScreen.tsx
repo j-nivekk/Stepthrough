@@ -38,7 +38,7 @@ import {
 } from '../../lib/formatters';
 import { summarizeRunReview } from '../../lib/taskGroups';
 import { useCommands, type CommandHandlers } from '../../lib/commandRegistry';
-import { argNumber, parseFrames, parseStepReference, parseTime } from '../../lib/commands';
+import { argNumber, parseFrames, parseStepReference, parseTime, type CommandHandler } from '../../lib/commands';
 import { useConfirm } from '../../components/ConfirmDialog';
 import { useReadTextQuestion } from '../../components/ReadTextQuestion';
 import { runTextNotice } from '../../lib/stepText';
@@ -1856,6 +1856,22 @@ export function AnalysisScreen({
     setRunSettings((current) => ({ ...current, stable: sanitizeStableSettings({ ...current.stable, ...patch }) }));
   }
 
+  /** Semantic bulk targets for /accept, /reject and /reset ("visible" normalises to "shown"). */
+  type StepScope = 'all' | 'shown' | 'pending' | 'accepted' | 'rejected' | 'selected';
+
+  const pluralSteps = (count: number, adjective?: string) =>
+    `${count} ${adjective ? `${adjective} ` : ''}${count === 1 ? 'step' : 'steps'}`;
+  const isStepsFiltered = activeCandidateFilter !== 'all' || Boolean(textQuery.trim());
+
+  function normalizeStepScope(arg: string): StepScope | null {
+    const lower = arg.trim().toLowerCase();
+    if (lower === 'visible') return 'shown';
+    if (lower === 'all' || lower === 'shown' || lower === 'pending' || lower === 'accepted' || lower === 'rejected' || lower === 'selected') {
+      return lower;
+    }
+    return null;
+  }
+
   /** The steps a command means: those typed ("3-7", "3,5,9"), or else the selected ones shown, or else the active one. */
   function commandSteps(arg: string, single = false): { steps: CandidateFrame[] } | { problem: string } {
     if (!selectedRun) return { problem: 'no run is open' };
@@ -1891,9 +1907,41 @@ export function AnalysisScreen({
     return { steps };
   }
 
-  function stepsLabel(steps: CandidateFrame[], arg: string): string {
+  function resolveDecisionSteps(arg: string): { steps: CandidateFrame[]; scope: StepScope | null } | { problem: string } {
+    if (!selectedRun) return { problem: 'no run is open' };
+    const scope = normalizeStepScope(arg);
+    if (!scope) {
+      const found = commandSteps(arg);
+      return 'problem' in found ? found : { steps: found.steps, scope: null };
+    }
+    if (scope === 'all') {
+      return selectedRun.candidates.length ? { steps: selectedRun.candidates, scope } : { problem: 'this run has no steps' };
+    }
+    if (scope === 'shown') {
+      return filteredCandidates.length ? { steps: filteredCandidates, scope } : { problem: 'no steps are shown' };
+    }
+    if (scope === 'selected') {
+      const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
+      const selected = selectedShownCandidateIds.map((id) => byId.get(id)).filter((step): step is CandidateFrame => Boolean(step));
+      return selected.length ? { steps: selected, scope } : { problem: 'no steps are selected' };
+    }
+    const matching = selectedRun.candidates.filter((step) => step.status === scope);
+    if (!matching.length) {
+      const emptyLabel = scope === 'pending' ? 'undecided' : scope;
+      return { problem: `there are no ${emptyLabel} steps` };
+    }
+    return { steps: matching, scope };
+  }
+
+  function stepsLabel(steps: CandidateFrame[], arg: string, scope: StepScope | null = null): string {
+    if (scope === 'all') return `all ${pluralSteps(steps.length)}`;
+    if (scope === 'shown') return `${isStepsFiltered ? 'all ' : ''}${pluralSteps(steps.length, 'shown')}`;
+    if (scope === 'pending') return pluralSteps(steps.length, 'undecided');
+    if (scope === 'accepted') return pluralSteps(steps.length, 'accepted');
+    if (scope === 'rejected') return pluralSteps(steps.length, 'rejected');
+    if (scope === 'selected') return `the ${pluralSteps(steps.length, 'selected')}`;
     if (steps.length === 1) return stepName(steps[0]);
-    if (!arg.trim()) return `the ${steps.length} selected steps`;
+    if (!arg.trim()) return `the ${pluralSteps(steps.length, 'selected')}`;
     const names = steps.map(stepName);
     const range = /^(?:candidates?\s+)?(?:start|\d+)\s*-\s*\d+$/i.test(arg);
     const span = range
@@ -1902,38 +1950,162 @@ export function AnalysisScreen({
     return `${span} (${steps.length} steps)`;
   }
 
-  const stepArgument = {
-    check: (arg: string) => {
-      const found = commandSteps(arg);
-      return 'problem' in found ? found.problem : null;
-    },
-    describe: (arg: string) => {
-      const found = commandSteps(arg);
-      return 'problem' in found ? null : stepsLabel(found.steps, arg);
-    },
-  };
+  function decisionMeta(status: CandidateStatus) {
+    const verb = status === 'accepted' ? 'accept' : status === 'rejected' ? 'reject' : 'reset';
+    const doneWord = status === 'pending' ? 'undecided' : status;
+    const past = status === 'accepted' ? 'accepted' : status === 'rejected' ? 'rejected' : 'reset';
+    return { verb, doneWord, past };
+  }
+
+  function decisionChoices(status: CandidateStatus) {
+    const { verb, doneWord } = decisionMeta(status);
+    const all = selectedRun?.candidates ?? [];
+    const shown = filteredCandidates;
+    const byId = new Map(all.map((step) => [step.id, step]));
+    const selected = selectedShownCandidateIds.map((id) => byId.get(id)).filter((step): step is CandidateFrame => Boolean(step));
+    const pendingCount = all.filter((step) => step.status === 'pending').length;
+    const acceptedCount = all.filter((step) => step.status === 'accepted').length;
+    const rejectedCount = all.filter((step) => step.status === 'rejected').length;
+
+    const scopeNote = (steps: CandidateFrame[], prefix: string) => {
+      if (!steps.length) return `none ${prefix}`;
+      const changing = steps.filter((step) => step.status !== status).length;
+      if (!changing) return `${steps.length} ${prefix} (already ${doneWord})`;
+      return `${steps.length} ${prefix} (${changing} to ${verb})`;
+    };
+
+    const allChanging = all.filter((step) => step.status !== status).length;
+    const allNote = !all.length
+      ? 'no steps'
+      : !allChanging
+        ? `all ${all.length} already ${doneWord}`
+        : `${all.length} steps in run (${allChanging} to ${verb})`;
+    const shownNote = !shown.length
+      ? 'none shown'
+      : !isStepsFiltered
+        ? `${shown.length} steps (all shown)`
+        : scopeNote(shown, 'shown');
+
+    const choices: Array<{ value: string; note?: string; suggest?: boolean }> = [
+      { value: 'all', note: allNote },
+      { value: 'shown', note: shownNote },
+      { value: 'visible', note: shownNote, suggest: false },
+    ];
+    if (status !== 'pending') {
+      choices.push({ value: 'pending', note: pendingCount ? `${pendingCount} undecided` : 'none undecided' });
+    }
+    if (status !== 'accepted') {
+      choices.push({ value: 'accepted', note: acceptedCount ? `${acceptedCount} accepted` : 'none accepted' });
+    }
+    if (status !== 'rejected') {
+      choices.push({ value: 'rejected', note: rejectedCount ? `${rejectedCount} rejected` : 'none rejected' });
+    }
+    choices.push(
+      selected.length
+        ? { value: 'selected', note: scopeNote(selected, 'selected') }
+        : { value: 'selected', note: 'none selected', suggest: false },
+    );
+    return choices;
+  }
+
+  function decisionHandler(status: CandidateStatus): CommandHandler {
+    const { verb, doneWord } = decisionMeta(status);
+    return {
+      choices: () => decisionChoices(status),
+      check: (arg: string) => {
+        if (bulkCandidatePending) return 'a step update is in progress';
+        const found = resolveDecisionSteps(arg);
+        return 'problem' in found ? found.problem : null;
+      },
+      describe: (arg: string) => {
+        const found = resolveDecisionSteps(arg);
+        if ('problem' in found) return null;
+        const { steps, scope } = found;
+        const label = stepsLabel(steps, arg, scope);
+        if (!scope && steps.length === 1) return label;
+        const changing = steps.filter((step) => step.status !== status).length;
+        const already = steps.length - changing;
+        if (!changing) return `${label} (already ${doneWord})`;
+        return already ? `${label} (${changing} to ${verb}, ${already} already ${doneWord})` : `${label} (${changing} to ${verb})`;
+      },
+      confirm: (arg: string) => {
+        const found = resolveDecisionSteps(arg);
+        if ('problem' in found) return null;
+        const { steps, scope } = found;
+        if (!scope || scope === 'pending' || scope === 'selected') return null;
+        const changing = steps.filter((step) => step.status !== status);
+        if (!changing.length) return null;
+        const overwritingAccepted = status === 'accepted' ? 0 : changing.filter((step) => step.status === 'accepted').length;
+        const overwritingRejected = status === 'rejected' ? 0 : changing.filter((step) => step.status === 'rejected').length;
+        const undecidedCount = status === 'pending' ? 0 : changing.filter((step) => step.status === 'pending').length;
+
+        if (status === 'accepted' && overwritingRejected > 0) {
+          return undecidedCount > 0
+            ? `accept ${pluralSteps(changing.length)}? overwrites ${pluralSteps(overwritingRejected, 'rejected')} and accepts ${undecidedCount} undecided`
+            : `accept ${pluralSteps(overwritingRejected, 'rejected')}?`;
+        }
+        if (status === 'rejected' && overwritingAccepted > 0) {
+          return undecidedCount > 0
+            ? `reject ${pluralSteps(changing.length)}? overwrites ${pluralSteps(overwritingAccepted, 'accepted')} and rejects ${undecidedCount} undecided`
+            : `reject ${pluralSteps(overwritingAccepted, 'accepted')}?`;
+        }
+        if (status === 'pending') {
+          if (overwritingAccepted > 0 && overwritingRejected > 0) {
+            return `reset ${pluralSteps(changing.length, 'decided')} (${overwritingAccepted} accepted, ${overwritingRejected} rejected) to undecided?`;
+          }
+          if (overwritingAccepted > 0) return `reset ${pluralSteps(overwritingAccepted, 'accepted')} to undecided?`;
+          if (overwritingRejected > 0) return `reset ${pluralSteps(overwritingRejected, 'rejected')} to undecided?`;
+        }
+        return null;
+      },
+      run: (arg: string) => decide(status, arg),
+    };
+  }
 
   async function decide(status: CandidateStatus, arg: string) {
-    const found = commandSteps(arg);
+    if (bulkCandidatePending) return { problem: 'a step update is in progress' };
+    const found = resolveDecisionSteps(arg);
     if ('problem' in found) return found;
-    const { steps } = found;
-    const label = stepsLabel(steps, arg);
-    if (steps.every((step) => step.status === status)) {
-      return `${label} already ${status === 'pending' ? 'undecided' : status}`;
+    const { steps, scope } = found;
+    const { doneWord, past } = decisionMeta(status);
+    const label = stepsLabel(steps, arg, scope);
+    const changing = steps.filter((step) => step.status !== status);
+    if (!changing.length) {
+      return `${label} already ${doneWord}`;
     }
     if (steps.length === 1) {
       handleCandidateStatusChange(steps[0], status);
-    } else if (selectedRun) {
-      const changing = steps.filter((step) => step.status !== status).map((step) => step.id);
-      const failed = await onBulkUpdateCandidates(selectedRun.summary.id, selectedRun.summary.recording_id, changing, status);
-      if (failed.length) return { problem: `could not update ${failed.length} of ${steps.length} steps` };
+      return `${past} ${label}`;
     }
-    const did = status === 'accepted' ? 'accepted' : status === 'rejected' ? 'rejected' : 'reset';
-    return `${did} ${label}`;
+    if (selectedRun) {
+      setBulkCandidatePending(true);
+      try {
+        const failed = await onBulkUpdateCandidates(
+          selectedRun.summary.id,
+          selectedRun.summary.recording_id,
+          changing.map((step) => step.id),
+          status,
+        );
+        if (failed.length) return { problem: `could not update ${failed.length} of ${changing.length} steps` };
+      } finally {
+        setBulkCandidatePending(false);
+      }
+    }
+    const already = steps.length - changing.length;
+    return already > 0 ? `${past} ${pluralSteps(changing.length)} (${already} already ${doneWord})` : `${past} ${label}`;
   }
 
   function withActive(does: (step: CandidateFrame) => string | void) {
     return activeCandidate ? does(activeCandidate) : { problem: 'no step is active' };
+  }
+
+  function jumpToNextPending() {
+    const shown = filteredCandidates;
+    const from = shown.findIndex((step) => step.id === activeCandidate?.id);
+    const next = [...shown.slice(from + 1), ...shown.slice(0, from + 1)].find((step) => step.status === 'pending');
+    if (!next) return { problem: 'every step shown is decided' };
+    activateCandidate(next.id, { reveal: true });
+    return stepName(next);
   }
 
   const recordingRuns = (() => {
@@ -2077,7 +2249,13 @@ export function AnalysisScreen({
           },
         }
       : undefined,
-    tasks: { current: () => taskFilter, run: (value) => setTaskFilter(value as AnalysisTaskFilter) },
+    tasks: {
+      current: () => taskFilter,
+      run: (value) => {
+        setTaskFilter(value as AnalysisTaskFilter);
+        return `tasks: ${value}`;
+      },
+    },
     compare: recordingRuns.filter((item) => item.run.status === 'completed').length > 1
       ? { run: () => handleCompareRuns(recordingRuns[0].recording.id) }
       : undefined,
@@ -2096,8 +2274,24 @@ export function AnalysisScreen({
       },
       run: (value) => handleSelectedRunExport(value === 'accepted' ? 'accepted' : 'all'),
     } : undefined,
-    fold: setupFoldable || setupFolded ? { run: () => (setupFolded ? 'folded already' : foldSetup(true)) } : undefined,
-    unfold: setupFoldable || setupFolded ? { run: () => (!setupFolded ? 'open already' : foldSetup(false)) } : undefined,
+    fold: setupFoldable || setupFolded
+      ? {
+          run: () => {
+            if (setupFolded) return 'already in review mode';
+            foldSetup(true);
+            return 'review mode';
+          },
+        }
+      : undefined,
+    unfold: setupFoldable || setupFolded
+      ? {
+          run: () => {
+            if (!setupFolded) return 'already in workspace mode';
+            foldSetup(false);
+            return 'workspace mode';
+          },
+        }
+      : undefined,
     analyse: {
       check: () => {
         if (healthWarning) return healthMessage ?? 'video tools are not ready';
@@ -2112,36 +2306,59 @@ export function AnalysisScreen({
     // parameters
     type: {
       current: () => (runSettings.stable.recording_type === 'desktop' ? 'computer' : 'phone'),
-      run: (value) => updateStable({ recording_type: value === 'computer' ? 'desktop' : 'phone' }),
+      run: (value) => {
+        updateStable({ recording_type: value === 'computer' ? 'desktop' : 'phone' });
+        return `recording type: ${value}`;
+      },
     },
     min: {
       current: () => String(effectiveStable.minDwellMs),
       defaultValue: () => String(parameterDefaults.minDwellMs),
-      run: (value) => updateStable({ min_dwell_ms: argNumber(value) }),
+      run: (value) => {
+        const ms = argNumber(value);
+        updateStable({ min_dwell_ms: ms });
+        return ms !== null ? `minimum time ${ms} ms` : undefined;
+      },
     },
     change: {
       current: () => String(effectiveStable.minChangePercent),
       defaultValue: () => String(parameterDefaults.minChangePercent),
-      run: (value) => updateStable({ min_change_percent: argNumber(value) }),
+      run: (value) => {
+        const percent = argNumber(value);
+        updateStable({ min_change_percent: percent });
+        return percent !== null ? `smallest change ${percent} %` : undefined;
+      },
     },
     statusbar: statusBarVisible ? {
       current: () => (effectiveStable.ignoreStatusBar ? 'ignore' : 'include'),
       run: (value) => {
         const ignore = value === 'ignore';
         updateStable({ ignore_status_bar: ignore === typeDefaults.ignore_status_bar ? null : ignore });
+        return `phone status bar: ${ignore ? 'ignore' : 'include'}`;
       },
     } : undefined,
     scrolling: {
       current: () => (runSettings.stable.scroll_mode === 'merge' ? 'merge' : 'each'),
-      run: (value) => updateStable({ scroll_mode: value === 'merge' ? 'merge' : 'each_stop' }),
+      run: (value) => {
+        updateStable({ scroll_mode: value === 'merge' ? 'merge' : 'each_stop' });
+        return `scrolling: ${value === 'merge' ? 'merge stops' : 'each stop'}`;
+      },
     },
     typing: {
       current: () => (runSettings.stable.group_typing ? 'on' : 'off'),
-      run: (value) => updateStable({ group_typing: onOff(value, runSettings.stable.group_typing) }),
+      run: (value) => {
+        const next = onOff(value, runSettings.stable.group_typing);
+        updateStable({ group_typing: next });
+        return `group typing ${next ? 'on' : 'off'}`;
+      },
     },
     opening: {
       current: () => (runSettings.stable.include_opening_screen ? 'on' : 'off'),
-      run: (value) => updateStable({ include_opening_screen: onOff(value, runSettings.stable.include_opening_screen) }),
+      run: (value) => {
+        const next = onOff(value, runSettings.stable.include_opening_screen);
+        updateStable({ include_opening_screen: next });
+        return `opening screen ${next ? 'on' : 'off'}`;
+      },
     },
     text: {
       current: () => (runSettings.stable.enable_ocr ? 'on' : 'off'),
@@ -2157,21 +2374,50 @@ export function AnalysisScreen({
     threshold: {
       current: () => String(effectiveStable.sensitivity),
       defaultValue: () => String(parameterDefaults.sensitivity),
-      run: (value) => updateStable({ sensitivity: argNumber(value) }),
+      run: (value) => {
+        const threshold = argNumber(value);
+        updateStable({ sensitivity: threshold });
+        return threshold !== null ? `pixel threshold ${threshold} × noise` : undefined;
+      },
     },
     rate: {
       current: () => String(effectiveStable.sampleFps),
       defaultValue: () => String(parameterDefaults.sampleFps),
-      run: (value) => updateStable({ sample_fps: argNumber(value) }),
+      run: (value) => {
+        const fps = argNumber(value);
+        updateStable({ sample_fps: fps });
+        return fps !== null ? `analysis rate ${fps} fps` : undefined;
+      },
     },
     preset: {
-      run: (value) => {
-        if (value === 'universal') onResetToUniversalDefaults();
-        else onResetToProjectDefaults();
-        return `loaded the ${value === 'universal' ? 'universal' : 'project'} preset`;
+      choices: () => [
+        { value: 'project', note: 'save current parameters for this project' },
+        { value: 'universal', note: 'save current parameters as universal defaults' },
+        { value: 'copy', note: 'copy preset text to clipboard' },
+      ],
+      run: async (value) => {
+        if (value === 'copy') {
+          if (!navigator.clipboard?.writeText) return { problem: 'clipboard is unavailable' };
+          try {
+            await navigator.clipboard.writeText(showPresetText);
+            return 'copied preset text';
+          } catch {
+            return { problem: 'could not copy preset text' };
+          }
+        }
+        if (value === 'universal') {
+          onSaveUniversalPreset();
+          return 'saved universal defaults';
+        }
+        onSaveProjectPreset();
+        return 'saved project preset';
       },
     },
     defaults: {
+      choices: () => [
+        { value: 'project', note: "restore this project's defaults" },
+        { value: 'universal', note: 'restore universal defaults' },
+      ],
       run: (value) => {
         if (value === 'universal') onResetToUniversalDefaults();
         else onResetToProjectDefaults();
@@ -2181,14 +2427,26 @@ export function AnalysisScreen({
     hints: {
       current: () => (showHints ? 'on' : 'off'),
       run: (value) => {
-        if (onOff(value, showHints) !== showHints) handleToggleHints();
+        const next = onOff(value, showHints);
+        if (next !== showHints) handleToggleHints();
+        return `hints ${next ? 'on' : 'off'}`;
       },
     },
     // the video
     ...(previewOpen
       ? {
-          play: { run: () => previewVideoRef.current?.play() },
-          pause: { run: () => previewVideoRef.current?.pause() },
+          play: {
+            run: () => {
+              void previewVideoRef.current?.play();
+              return 'playing';
+            },
+          },
+          pause: {
+            run: () => {
+              previewVideoRef.current?.pause();
+              return 'paused';
+            },
+          },
           seek: {
             current: () => formatPlaybackTimestamp(previewPlaybackMs),
             run: (value) => {
@@ -2201,14 +2459,24 @@ export function AnalysisScreen({
           frame: {
             run: (value) => {
               const frames = parseFrames(value) ?? 1;
-              seekPreviewTo(previewPlaybackMs + (frames * 1000) / 30);
+              const reached = seekPreviewTo(previewPlaybackMs + (frames * 1000) / 30);
+              return reached === undefined ? undefined : `at ${formatPlaybackTimestamp(reached)}`;
             },
           },
-          speed: { current: () => String(playbackRate), run: (value) => setPlaybackRate(Number(value)) },
+          speed: {
+            current: () => String(playbackRate),
+            run: (value) => {
+              setPlaybackRate(Number(value));
+              return `playback speed ${value}×`;
+            },
+          },
           mark: { run: () => handleCreateManualCandidate() },
           player: {
             current: () => ({ sm: 'small', md: 'medium', lg: 'large' })[previewSizeKey],
-            run: (value) => setPreviewSizeKey(value === 'small' ? 'sm' : value === 'large' ? 'lg' : 'md'),
+            run: (value) => {
+              setPreviewSizeKey(value === 'small' ? 'sm' : value === 'large' ? 'lg' : 'md');
+              return `video size: ${value}`;
+            },
           },
           closepreview: { run: () => onPreviewRecording(previewOpen.id) },
         }
@@ -2217,109 +2485,268 @@ export function AnalysisScreen({
     ...(reviewingSteps && selectedRun
       ? {
           step: {
+            choices: () => {
+              const shown = filteredCandidates;
+              const at = shown.findIndex((step) => step.id === activeCandidate?.id);
+              const nextStep = shown[at + 1];
+              const prevStep = at < 0 ? shown[shown.length - 1] : shown[at - 1];
+              const pendingStep = [...shown.slice(at + 1), ...shown.slice(0, at + 1)].find((step) => step.status === 'pending');
+              return [
+                { value: 'next', note: nextStep ? stepName(nextStep) : 'at the last shown step' },
+                { value: 'previous', note: prevStep ? stepName(prevStep) : 'at the first shown step' },
+                { value: 'prev', note: prevStep ? stepName(prevStep) : 'at the first shown step', suggest: false },
+                { value: 'first', note: shown[0] ? stepName(shown[0]) : 'no steps shown' },
+                { value: 'last', note: shown.length ? stepName(shown[shown.length - 1]) : 'no steps shown' },
+                { value: 'pending', note: pendingStep ? stepName(pendingStep) : 'every step shown is decided' },
+                { value: 'start', suggest: false },
+              ];
+            },
             describe: (value: string) => {
+              const lower = value.trim().toLowerCase();
+              if (lower === 'next' || lower === 'previous' || lower === 'prev' || lower === 'first' || lower === 'last') {
+                const shown = filteredCandidates;
+                if (!shown.length) return null;
+                const at = shown.findIndex((step) => step.id === activeCandidate?.id);
+                const index =
+                  lower === 'first'
+                    ? 0
+                    : lower === 'last'
+                      ? shown.length - 1
+                      : lower === 'next'
+                        ? at + 1
+                        : at < 0
+                          ? shown.length - 1
+                          : at - 1;
+                const target = shown[index];
+                return target ? `${stepName(target)}, ${target.timestamp_tc}` : null;
+              }
+              if (lower === 'pending') {
+                const shown = filteredCandidates;
+                const at = shown.findIndex((step) => step.id === activeCandidate?.id);
+                const next = [...shown.slice(at + 1), ...shown.slice(0, at + 1)].find((step) => step.status === 'pending');
+                return next ? `${stepName(next)}, ${next.timestamp_tc}` : null;
+              }
               const found = commandSteps(value, true);
               return 'steps' in found ? `${stepName(found.steps[0])}, ${found.steps[0].timestamp_tc}` : null;
             },
             check: (value: string) => {
+              const lower = value.trim().toLowerCase();
+              if (lower === 'next' || lower === 'previous' || lower === 'prev' || lower === 'first' || lower === 'last') {
+                if (!filteredCandidates.length) return 'no steps are visible';
+                const at = filteredCandidates.findIndex((step) => step.id === activeCandidate?.id);
+                if (lower === 'next' && at >= filteredCandidates.length - 1) return 'this is the last visible step';
+                if ((lower === 'previous' || lower === 'prev') && at === 0) return 'this is the first visible step';
+                return null;
+              }
+              if (lower === 'pending') {
+                return filteredCandidates.some((step) => step.status === 'pending') ? null : 'every step shown is decided';
+              }
               const found = commandSteps(value, true);
               return 'problem' in found ? found.problem : null;
             },
             run: (value: string) => {
+              const lower = value.trim().toLowerCase();
+              if (lower === 'next') return moveToVisibleStep('next');
+              if (lower === 'previous' || lower === 'prev') return moveToVisibleStep('previous');
+              if (lower === 'first') return moveToVisibleStep('first');
+              if (lower === 'last') return moveToVisibleStep('last');
+              if (lower === 'pending') return jumpToNextPending();
               const found = commandSteps(value, true);
               if ('problem' in found) return found;
               activateCandidate(found.steps[0].id, { reveal: true });
+              return stepName(found.steps[0]);
             },
           },
           nextstep: { run: () => moveToVisibleStep('next') },
           prevstep: { run: () => moveToVisibleStep('previous') },
           firststep: { run: () => moveToVisibleStep('first') },
           laststep: { run: () => moveToVisibleStep('last') },
-          pending: {
-            run: () => {
-              const shown = filteredCandidates;
-              const from = shown.findIndex((step) => step.id === activeCandidate?.id);
-              const next = [...shown.slice(from + 1), ...shown.slice(0, from + 1)].find((step) => step.status === 'pending');
-              if (!next) return { problem: 'every step shown is decided' };
-              activateCandidate(next.id, { reveal: true });
-            },
-          },
-          accept: { ...stepArgument, run: (arg: string) => decide('accepted', arg) },
-          reject: { ...stepArgument, run: (arg: string) => decide('rejected', arg) },
-          reset: { ...stepArgument, run: (arg: string) => decide('pending', arg) },
+          pending: { run: () => jumpToNextPending() },
+          accept: decisionHandler('accepted'),
+          reject: decisionHandler('rejected'),
+          reset: decisionHandler('pending'),
           select: {
-            check: (arg: string) => (!arg || ['all', 'none', 'invert', 'pending'].includes(arg) ? null : stepArgument.check(arg)),
-            run: (arg: string) => {
-              if (!arg) return withActive((step) => toggleCandidateSelection(step.id));
-              if (arg === 'all') setSelectedCandidateIds(shownCandidateIds);
-              else if (arg === 'none') setSelectedCandidateIds([]);
-              else if (arg === 'invert') setSelectedCandidateIds((current) => invertSelection(current, shownCandidateIds));
-              else if (arg === 'pending') setSelectedCandidateIds(filteredCandidates.filter((step) => step.status === 'pending').map((step) => step.id));
-              else {
-                const found = commandSteps(arg);
-                if ('problem' in found) return found;
-                const visible = keepShown(found.steps.map((step) => step.id), shownCandidateIds);
-                if (visible.length !== found.steps.length) return { problem: 'some of those steps are hidden by the current filters' };
-                setSelectedCandidateIds(visible);
-                return `selected ${stepsLabel(found.steps, arg)}`;
+            choices: () => {
+              const shown = filteredCandidates;
+              const pendingCount = shown.filter((step) => step.status === 'pending').length;
+              const acceptedCount = shown.filter((step) => step.status === 'accepted').length;
+              const rejectedCount = shown.filter((step) => step.status === 'rejected').length;
+              const selectedCount = selectedShownCandidateIds.length;
+              return [
+                { value: 'all', note: shown.length ? `${shown.length} shown steps` : 'none shown' },
+                { value: 'none', note: selectedCount ? `clear ${selectedCount} selected` : 'nothing selected' },
+                { value: 'invert', note: shown.length ? `select ${shown.length - selectedCount} of ${shown.length}` : 'none shown' },
+                { value: 'pending', note: pendingCount ? `${pendingCount} undecided shown` : 'none undecided shown' },
+                { value: 'accepted', note: acceptedCount ? `${acceptedCount} accepted shown` : 'none accepted shown' },
+                { value: 'rejected', note: rejectedCount ? `${rejectedCount} rejected shown` : 'none rejected shown' },
+                { value: 'shown', note: `${shown.length} shown steps`, suggest: false },
+                { value: 'visible', note: `${shown.length} shown steps`, suggest: false },
+              ];
+            },
+            check: (arg: string) => {
+              const lower = arg.trim().toLowerCase();
+              if (!lower || ['all', 'none', 'invert', 'pending', 'accepted', 'rejected', 'shown', 'visible'].includes(lower)) return null;
+              const found = commandSteps(arg);
+              return 'problem' in found ? found.problem : null;
+            },
+            describe: (arg: string) => {
+              const lower = arg.trim().toLowerCase();
+              if (!lower) return activeCandidate ? `toggle ${stepName(activeCandidate)}` : null;
+              if (lower === 'all' || lower === 'shown' || lower === 'visible') return `all ${pluralSteps(filteredCandidates.length, 'shown')}`;
+              if (lower === 'none') return selectedShownCandidateIds.length ? `clear ${pluralSteps(selectedShownCandidateIds.length, 'selected')}` : 'nothing selected';
+              if (lower === 'invert') return `select ${pluralSteps(filteredCandidates.length - selectedShownCandidateIds.length)}`;
+              if (lower === 'pending' || lower === 'accepted' || lower === 'rejected') {
+                const count = filteredCandidates.filter((step) => step.status === lower).length;
+                const label = lower === 'pending' ? 'undecided' : lower;
+                return `${pluralSteps(count, label)} shown`;
               }
+              const found = commandSteps(arg);
+              return 'problem' in found ? null : stepsLabel(found.steps, arg);
+            },
+            run: (arg: string) => {
+              const lower = arg.trim().toLowerCase();
+              if (!lower) {
+                return withActive((step) => {
+                  const wasSelected = selectedCandidateIds.includes(step.id);
+                  toggleCandidateSelection(step.id);
+                  return `${wasSelected ? 'deselected' : 'selected'} ${stepName(step)}`;
+                });
+              }
+              if (lower === 'all' || lower === 'shown' || lower === 'visible') {
+                setSelectedCandidateIds(shownCandidateIds);
+                return shownCandidateIds.length ? `selected ${pluralSteps(shownCandidateIds.length, 'shown')}` : 'no steps are shown';
+              }
+              if (lower === 'none') {
+                setSelectedCandidateIds([]);
+                return 'cleared selection';
+              }
+              if (lower === 'invert') {
+                const inverted = invertSelection(selectedCandidateIds, shownCandidateIds);
+                setSelectedCandidateIds(inverted);
+                return `selected ${pluralSteps(inverted.length)}`;
+              }
+              if (lower === 'pending' || lower === 'accepted' || lower === 'rejected') {
+                const ids = filteredCandidates.filter((step) => step.status === lower).map((step) => step.id);
+                setSelectedCandidateIds(ids);
+                const label = lower === 'pending' ? 'undecided' : lower;
+                return ids.length ? `selected ${pluralSteps(ids.length, label)}` : `no ${label} steps are shown`;
+              }
+              const found = commandSteps(arg);
+              if ('problem' in found) return found;
+              const visible = keepShown(found.steps.map((step) => step.id), shownCandidateIds);
+              if (visible.length !== found.steps.length) return { problem: 'some of those steps are hidden by the current filters' };
+              setSelectedCandidateIds(visible);
+              return `selected ${stepsLabel(found.steps, arg)}`;
             },
           },
           filter: {
             current: () => activeCandidateFilter,
-            run: (value: string) =>
+            run: (value: string) => {
               moveCardsWithTransition(
                 () => document.getElementById('analysis-candidate-review'),
                 '.candidate-card, .candidate-row',
                 () => setActiveCandidateFilter(value as CandidateFilter),
-              ),
+              );
+              return `showing ${value === 'pending' ? 'undecided' : value} steps`;
+            },
           },
-          view: { current: () => stepLayout.view, run: (value: string) => setStepLayout((current) => ({ ...current, view: value as StepLayout['view'] })) },
+          view: {
+            current: () => stepLayout.view,
+            run: (value: string) => {
+              setStepLayout((current) => ({ ...current, view: value as StepLayout['view'] }));
+              return `step layout: ${value}`;
+            },
+          },
           size: {
             current: () => (stepLayout.size === null ? 'fit' : String(stepLayout.size)),
             defaultValue: () => 'fit',
-            run: (value: string) => setStepLayout((current) => ({ ...current, size: argNumber(value) })),
+            run: (value: string) => {
+              const size = argNumber(value);
+              setStepLayout((current) => ({ ...current, size }));
+              return size === null ? 'step size: fit' : `step size: ${size} px`;
+            },
           },
           find: {
             check: () => (selectedRun.summary.text.read + selectedRun.summary.text.earlier === 0 ? 'the text of this run has not been read: /readtext' : null),
             current: () => textQuery || null,
-            run: (value: string) => setTextQuery(value),
+            run: (value: string) => {
+              setTextQuery(value);
+              return value.trim() ? `searching text: ${value.trim()}` : 'cleared text search';
+            },
           },
           title: {
             current: () => activeCandidate?.title || null,
-            run: (value: string) => withActive((step) => onUpdateCandidate(step.id, { title: value.trim(), previous_title: step.title ?? '' })),
+            run: (value: string) =>
+              withActive((step) => {
+                onUpdateCandidate(step.id, { title: value.trim(), previous_title: step.title ?? '' });
+                return `titled ${stepName(step)}`;
+              }),
           },
           note: {
             current: () => activeCandidate?.notes || null,
-            run: (value: string) => withActive((step) => onUpdateCandidate(step.id, { notes: value.trim(), previous_notes: step.notes ?? '' })),
+            run: (value: string) =>
+              withActive((step) => {
+                onUpdateCandidate(step.id, { notes: value.trim(), previous_notes: step.notes ?? '' });
+                return `annotated ${stepName(step)}`;
+              }),
           },
           popup: {
             current: () => (activeCandidate && isPopupStep(activeCandidate) ? 'on' : 'off'),
-            run: (value: string) =>
-              withActive((step) => {
+            run: (value: string) => {
+              const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
+              const selected = selectedShownCandidateIds.map((id) => byId.get(id)).filter((step): step is CandidateFrame => Boolean(step));
+              if (selected.length > 1) {
+                const allPopup = selected.every(isPopupStep);
+                const on = onOff(value, allPopup);
+                const changes = selected
+                  .filter((step) => isPopupStep(step) !== on)
+                  .map((step): [string, CandidateChanges] => [step.id, popupChange(step, on)]);
+                if (!changes.length) return `all ${pluralSteps(selected.length, 'selected')} already ${on ? 'pop-ups' : 'not pop-ups'}`;
+                void handleUpdateSelectedCandidates(changes);
+                return `${on ? 'marked' : 'unmarked'} ${pluralSteps(changes.length)} ${on ? 'as pop-ups' : 'as not pop-ups'}`;
+              }
+              return withActive((step) => {
                 const on = onOff(value, isPopupStep(step));
                 onUpdateCandidate(step.id, popupChange(step, on));
                 return `${stepName(step)} is ${on ? '' : 'not '}a pop-up`;
-              }),
+              });
+            },
           },
           same: {
+            choices: () => [
+              { value: 'auto', note: 'automatic stacking' },
+              { value: 'automatic', note: 'automatic stacking', suggest: false },
+            ],
             check: (value: string) => {
+              const lower = value.trim().toLowerCase();
+              if (!activeCandidate) return 'no step is active';
+              if (lower === 'auto' || lower === 'automatic') return null;
               const found = commandSteps(value, true);
               if ('problem' in found) return found.problem;
-              if (!activeCandidate) return 'no step is active';
               const target = found.steps[0];
               return target.detector_index < activeCandidate.detector_index && target.status !== 'rejected'
                 ? null
                 : 'choose an earlier step that is not rejected';
             },
             describe: (value: string) => {
+              if (!activeCandidate) return null;
+              const lower = value.trim().toLowerCase();
+              if (lower === 'auto' || lower === 'automatic') return `${stepName(activeCandidate)}: automatic stacking`;
               const found = commandSteps(value, true);
-              return 'steps' in found && activeCandidate ? `${stepName(activeCandidate)} shows the screen of ${stepName(found.steps[0])}` : null;
+              return 'steps' in found ? `${stepName(activeCandidate)} shows the screen of ${stepName(found.steps[0])}` : null;
             },
             run: (value: string) =>
               withActive((step) => {
+                const lower = value.trim().toLowerCase();
+                if (lower === 'auto' || lower === 'automatic') {
+                  onUpdateCandidate(step.id, { screen_link: 'auto' });
+                  return `${stepName(step)} stacking set to automatic`;
+                }
                 const found = commandSteps(value, true);
-                if ('steps' in found) onUpdateCandidate(step.id, { screen_link: found.steps[0].id });
+                if ('steps' in found) {
+                  onUpdateCandidate(step.id, { screen_link: found.steps[0].id });
+                  return `${stepName(step)} stacked with ${stepName(found.steps[0])}`;
+                }
               }),
           },
           newscreen: {

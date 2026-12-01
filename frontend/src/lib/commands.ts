@@ -5,6 +5,16 @@
 
 export type CommandGroup = 'everywhere' | 'analysis' | 'parameters' | 'playback' | 'steps' | 'pathway';
 
+/** Order of groups when browsing `/` or `/help`: most specific to the current view first. */
+export const CONTEXT_GROUP_ORDER: readonly CommandGroup[] = [
+  'pathway',
+  'steps',
+  'playback',
+  'analysis',
+  'parameters',
+  'everywhere',
+];
+
 /** Where the commands of a group can be used, for a command typed elsewhere ("/zoom works in the pathway"). */
 export const GROUP_PLACE: Record<CommandGroup, string> = {
   everywhere: 'everywhere',
@@ -40,6 +50,8 @@ export interface CommandSpec {
   group: CommandGroup;
   /** A few words on what it does. */
   summary: string;
+  /** Extra search terms that surface this command (e.g. "ocr", "stack"). */
+  keywords?: readonly string[];
   arg?: ArgSpec;
 }
 
@@ -94,8 +106,8 @@ export const COMMANDS: readonly CommandSpec[] = [
     summary: 'download the open run as a ZIP',
     arg: { label: 'accepted or all', kind: 'choice', choices: ['accepted', 'all'] },
   },
-  { name: 'fold', group: 'analysis', summary: 'fold the videos, parameters and tasks' },
-  { name: 'unfold', group: 'analysis', summary: 'open the videos, parameters and tasks' },
+  { name: 'fold', aliases: ['review'], group: 'analysis', summary: 'review mode (fold videos, parameters and tasks)', keywords: ['hide', 'setup', 'layout'] },
+  { name: 'unfold', aliases: ['workspace'], group: 'analysis', summary: 'workspace mode (open videos, parameters and tasks)', keywords: ['show', 'setup', 'layout'] },
   { name: 'analyse', aliases: ['analyze'], group: 'analysis', summary: 'start an analysis, as "run analysis"' },
   // parameters
   { name: 'type', group: 'parameters', summary: 'recording type', arg: { label: 'type', kind: 'choice', choices: ['phone', 'computer'] } },
@@ -105,15 +117,22 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'scrolling', group: 'parameters', summary: 'each stop, or merge stops', arg: { label: 'each or merge', kind: 'choice', choices: ['each', 'merge'] } },
   { name: 'typing', group: 'parameters', summary: 'group typing', arg: { label: 'on or off', kind: 'choice', choices: ON_OFF, optional: true } },
   { name: 'opening', group: 'parameters', summary: 'opening screen', arg: { label: 'on or off', kind: 'choice', choices: ON_OFF, optional: true } },
-  { name: 'text', group: 'parameters', summary: 'read text (asks first)', arg: { label: 'on or off', kind: 'choice', choices: ON_OFF, optional: true } },
+  { name: 'text', group: 'parameters', summary: 'read text (asks first)', keywords: ['ocr'], arg: { label: 'on or off', kind: 'choice', choices: ON_OFF, optional: true } },
   { name: 'threshold', group: 'parameters', summary: 'pixel threshold (advanced)', arg: { label: '× noise', kind: 'number', unit: '× noise', min: 1, max: 20 } },
   { name: 'rate', group: 'parameters', summary: 'analysis rate (advanced)', arg: { label: 'fps', kind: 'number', unit: 'fps', min: 2, max: 30 } },
-  { name: 'preset', group: 'parameters', summary: 'load a saved analysis preset', arg: { label: 'preset', kind: 'choice', choices: ['project', 'universal'] } },
+  {
+    name: 'preset',
+    group: 'parameters',
+    summary: 'save current parameters or copy preset text',
+    keywords: ['save', 'copy', 'defaults'],
+    arg: { label: 'project, universal or copy', kind: 'choice', choices: ['project', 'universal', 'copy'] },
+  },
   {
     name: 'defaults',
     group: 'parameters',
     summary: 'parameters back to defaults',
-    arg: { label: 'whose', kind: 'choice', choices: ['project', 'universal'], optional: true },
+    keywords: ['reset', 'preset'],
+    arg: { label: 'project or universal', kind: 'choice', choices: ['project', 'universal'], optional: true },
   },
   { name: 'hints', group: 'parameters', summary: 'show or hide the hints', arg: { label: 'on or off', kind: 'choice', choices: ON_OFF, optional: true } },
   // playback
@@ -124,23 +143,51 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'speed', group: 'playback', summary: 'playback speed', arg: { label: 'speed', kind: 'choice', choices: ['0.5', '1', '1.5', '2'] } },
   { name: 'mark', group: 'playback', summary: 'add a step at this moment' },
   { name: 'player', group: 'playback', summary: 'size of the video', arg: { label: 'size', kind: 'choice', choices: ['small', 'medium', 'large'] } },
-  { name: 'closepreview', aliases: ['q'], group: 'playback', summary: 'close the video preview' },
+  { name: 'closepreview', aliases: ['q'], group: 'playback', summary: 'close the video preview', keywords: ['hide', 'video'] },
   // steps
-  { name: 'step', group: 'steps', summary: 'go to a step (or type its number alone)', arg: { label: 'number', kind: 'steps' } },
+  {
+    name: 'step',
+    group: 'steps',
+    summary: 'go to a step (or type its number alone)',
+    arg: { label: 'number, next, first, last or pending', kind: 'steps', choices: ['next', 'previous', 'first', 'last', 'pending'] },
+  },
   { name: 'nextstep', aliases: ['next'], group: 'steps', summary: 'go to the next visible step' },
   { name: 'prevstep', aliases: ['prev'], group: 'steps', summary: 'go to the previous visible step' },
   { name: 'firststep', group: 'steps', summary: 'go to the first visible step' },
   { name: 'laststep', group: 'steps', summary: 'go to the last visible step' },
   { name: 'pending', group: 'steps', summary: 'the next step not yet decided' },
-  { name: 'accept', aliases: ['a'], group: 'steps', summary: 'accept the selected steps, the active one, or these', arg: { label: 'steps', kind: 'steps', optional: true } },
-  { name: 'reject', aliases: ['r'], group: 'steps', summary: 'reject the selected steps, the active one, or these', arg: { label: 'steps', kind: 'steps', optional: true } },
-  { name: 'reset', aliases: ['u'], group: 'steps', summary: 'back to undecided: the selected steps, the active one, or these', arg: { label: 'steps', kind: 'steps', optional: true } },
+  {
+    name: 'accept',
+    aliases: ['a'],
+    group: 'steps',
+    summary: 'accept steps, a scope, selected, or active',
+    arg: { label: 'steps, all, shown, pending…', kind: 'steps', choices: ['all', 'shown', 'pending', 'rejected', 'selected'], optional: true },
+  },
+  {
+    name: 'reject',
+    aliases: ['r'],
+    group: 'steps',
+    summary: 'reject steps, a scope, selected, or active',
+    arg: { label: 'steps, all, shown, pending…', kind: 'steps', choices: ['all', 'shown', 'pending', 'accepted', 'selected'], optional: true },
+  },
+  {
+    name: 'reset',
+    aliases: ['u'],
+    group: 'steps',
+    summary: 'back to undecided: steps, a scope, selected, or active',
+    arg: { label: 'steps, all, shown, accepted…', kind: 'steps', choices: ['all', 'shown', 'accepted', 'rejected', 'selected'], optional: true },
+  },
   {
     name: 'select',
     aliases: ['x'],
     group: 'steps',
     summary: 'select steps',
-    arg: { label: 'steps, all, none, invert or pending', kind: 'steps', choices: ['all', 'none', 'invert', 'pending'], optional: true },
+    arg: {
+      label: 'steps, all, none, invert, pending…',
+      kind: 'steps',
+      choices: ['all', 'none', 'invert', 'pending', 'accepted', 'rejected'],
+      optional: true,
+    },
   },
   {
     name: 'filter',
@@ -150,14 +197,14 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   { name: 'view', group: 'steps', summary: 'step layout', arg: { label: 'layout', kind: 'choice', choices: ['grid', 'list', 'gallery'] } },
   { name: 'size', group: 'steps', summary: 'size of the step images', arg: { label: 'pixels or fit', kind: 'number', unit: 'px', min: 120, max: 420, fit: true } },
-  { name: 'find', group: 'steps', summary: 'steps with this text on the screen', arg: { label: 'text', kind: 'text', optional: true } },
+  { name: 'find', group: 'steps', summary: 'steps with this text on the screen', keywords: ['search', 'ocr', 'text'], arg: { label: 'text', kind: 'text', optional: true } },
   { name: 'title', group: 'steps', summary: 'title the active step', arg: { label: 'text', kind: 'text' } },
   { name: 'note', group: 'steps', summary: 'annotate the active step', arg: { label: 'text', kind: 'text' } },
-  { name: 'popup', group: 'steps', summary: 'the active step is a pop-up', arg: { label: 'on or off', kind: 'choice', choices: ON_OFF, optional: true } },
-  { name: 'same', group: 'steps', summary: 'the active step shows the same screen as that step', arg: { label: 'step', kind: 'steps' } },
-  { name: 'newscreen', group: 'steps', summary: 'the active step is a new screen' },
+  { name: 'popup', group: 'steps', summary: 'mark active or selected steps as a pop-up', keywords: ['modal', 'overlay', 'dialog'], arg: { label: 'on or off', kind: 'choice', choices: ON_OFF, optional: true } },
+  { name: 'same', group: 'steps', summary: 'stack with an earlier step, or auto', keywords: ['stack', 'screen', 'automatic'], arg: { label: 'step or auto', kind: 'steps', choices: ['auto'] } },
+  { name: 'newscreen', group: 'steps', summary: 'the active step is a new screen', keywords: ['stack', 'screen', 'unstack'] },
   { name: 'playfrom', aliases: ['p'], group: 'steps', summary: 'play the video from the active step' },
-  { name: 'readtext', group: 'steps', summary: 'read the text of the run (asks first)' },
+  { name: 'readtext', group: 'steps', summary: 'read the text of the run (asks first)', keywords: ['ocr'] },
   { name: 'pathway', group: 'steps', summary: 'to the pathway' },
   // pathway
   { name: 'steps', group: 'pathway', summary: 'back to the steps' },
@@ -168,7 +215,8 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'legend', group: 'pathway', summary: 'title and legend', arg: { label: 'on or off', kind: 'choice', choices: ON_OFF, optional: true } },
   { name: 'phases', group: 'pathway', summary: 'the list of phases' },
   { name: 'zoom', group: 'pathway', summary: 'size of the figure', arg: { label: 'percent or fit', kind: 'number', unit: '%', min: 25, max: 150, fit: true } },
-  { name: 'download', aliases: ['exportfigure'], group: 'pathway', summary: 'download the pathway figure', arg: { label: 'png or svg', kind: 'choice', choices: ['png', 'svg'] } },
+  { name: 'download', aliases: ['exportfigure'], group: 'pathway', summary: 'download the pathway figure', keywords: ['svg', 'png', 'figure'], arg: { label: 'png or svg', kind: 'choice', choices: ['png', 'svg'] } },
+  { name: 'undo', group: 'pathway', summary: 'undo the last pathway change', keywords: ['back', 'revert'] },
   { name: 'tutorial', group: 'pathway', summary: 'the pathway tutorial' },
 ];
 
@@ -186,6 +234,8 @@ export interface CommandHandler {
   check?: (arg: string) => string | null;
   /** What this argument will touch ("steps 3 to 7, 5 steps"). */
   describe?: (arg: string) => string | null;
+  /** Prompt requiring inline confirmation (Enter / y) before running; null runs immediately. */
+  confirm?: (arg: string) => string | null;
 }
 
 export type CommandOutcome = string | void | { problem: string };
@@ -257,14 +307,18 @@ export function parseStepReference(text: string): { numbers: number[]; candidate
   return numbers ? { numbers, candidates } : null;
 }
 
-/** A choice typed in full, or the beginning of exactly one choice. */
+/** A choice typed in full, or the unique prefix or substring match of one choice. */
 export function matchChoice(text: string, choices: readonly string[]): string | null {
-  const lower = text.trim().toLowerCase();
+  const trimmed = text.trim();
+  const lower = trimmed.toLowerCase();
   if (!lower) return null;
   const exact = choices.filter((choice) => choice.toLowerCase() === lower);
-  if (exact.length) return exact.find((choice) => choice === text.trim()) ?? (exact.length === 1 ? exact[0] : null);
+  if (exact.length) return exact.find((choice) => choice === trimmed) ?? (exact.length === 1 ? exact[0] : null);
   const starting = choices.filter((choice) => choice.toLowerCase().startsWith(lower));
-  return starting.length === 1 ? starting[0] : null;
+  if (starting.length === 1) return starting[0];
+  if (starting.length > 1) return null;
+  const containing = choices.filter((choice) => choice.toLowerCase().includes(lower));
+  return containing.length === 1 ? containing[0] : null;
 }
 
 function formatBound(value: number): string {
@@ -276,15 +330,19 @@ export function argProblem(spec: CommandSpec, arg: string, choices: readonly str
   const take = spec.arg;
   if (!take) return arg ? `/${spec.name} takes nothing after it` : null;
   if (!arg) return take.optional ? null : `/${spec.name} needs ${take.label}`;
+  const lower = arg.trim().toLowerCase();
   switch (take.kind) {
     case 'choice': {
-      if (matchChoice(arg, choices)) return null;
-      if (choices.some((choice) => choice.toLowerCase().startsWith(arg.toLowerCase()))) return 'choose a match with the arrow keys or type its full name';
-      const examples = choices.length > SUGGESTIONS ? choices.slice(0, SUGGESTIONS).join(', ') + ', …' : choices.join(', ');
+      const pool = choices.length ? choices : (take.choices ?? []);
+      if (matchChoice(arg, pool)) return null;
+      if (pool.some((choice) => choice.toLowerCase().includes(lower))) {
+        return 'choose a match with the arrow keys or type its full name';
+      }
+      const examples = pool.length > SUGGESTIONS ? pool.slice(0, SUGGESTIONS).join(', ') + ', …' : pool.join(', ');
       return `${arg} is not one of: ${examples}`;
     }
     case 'number': {
-      if (take.fit && 'fit'.startsWith(arg.toLowerCase())) return null;
+      if (take.fit && 'fit'.startsWith(lower)) return null;
       const value = Number(arg.replace(/\s*(ms|%|px|fps)$/i, ''));
       if (!Number.isFinite(value)) return `${arg} is not a number`;
       if (take.min !== undefined && value < take.min) return `at least ${formatBound(take.min)}${take.unit ? ` ${take.unit}` : ''}`;
@@ -295,9 +353,15 @@ export function argProblem(spec: CommandSpec, arg: string, choices: readonly str
       return parseTime(arg) === null ? 'a time, as 1:23 or 83.5' : null;
     case 'frames':
       return parseFrames(arg) === null ? 'a number of frames, as +5 or -3' : null;
-    case 'steps':
-      if (take.choices && matchChoice(arg, take.choices)) return null;
-      return parseStepReference(arg) === null ? 'step numbers, as 12, 3-7 or 3,5,9' : null;
+    case 'steps': {
+      const pool = choices.length ? choices : (take.choices ?? []);
+      if (pool.length && matchChoice(arg, pool)) return null;
+      if (parseStepReference(arg) !== null) return null;
+      if (pool.length && lower && pool.some((choice) => choice.toLowerCase().includes(lower))) {
+        return 'choose a match with the arrow keys or type its full name';
+      }
+      return 'step numbers, as 12, 3-7 or 3,5,9';
+    }
     default:
       return null;
   }
@@ -314,12 +378,20 @@ export function argNumber(arg: string): number | null {
 export interface Suggestion {
   /** The line the bar holds once this is taken (Tab, or Enter on it). */
   line: string;
-  /** What the list shows, in the mono face: "/accept ‹steps›", or a choice. */
+  /** Primary text in the mono face: "/accept", or a choice value. */
   label: string;
-  /** Short forms shown under the command name. */
+  /** Optional argument signature shown muted after the command name: "[‹steps, all, shown…›]". */
+  argLabel?: string;
+  /** Short forms shown inline beside the command name. */
   aliases?: readonly string[];
   /** A few words, in Inter. */
   note: string;
+  /** True when this choice is the currently active setting. */
+  current?: boolean;
+  /** Character span [start, end) inside `label` matching the query, for highlighting. */
+  matchRange?: readonly [number, number];
+  /** Command group, used to render section headers when browsing `/`. */
+  group?: CommandGroup;
   /** Not usable here: shown dimmed, with where it is. */
   elsewhere?: string;
 }
@@ -339,12 +411,17 @@ export interface BarState {
   problem: string | null;
 }
 
-/** How many suggestions the list shows at most. */
-export const SUGGESTIONS = 8;
+/** How many suggestions the list shows at most when filtering. */
+export const SUGGESTIONS = 10;
+
+export function argSignature(spec: CommandSpec): string | undefined {
+  if (!spec.arg) return undefined;
+  return spec.arg.optional ? `[‹${spec.arg.label}›]` : `‹${spec.arg.label}›`;
+}
 
 export function argTemplate(spec: CommandSpec): string {
-  if (!spec.arg) return `/${spec.name}`;
-  return spec.arg.optional ? `/${spec.name} [‹${spec.arg.label}›]` : `/${spec.name} ‹${spec.arg.label}›`;
+  const sig = argSignature(spec);
+  return sig ? `/${spec.name} ${sig}` : `/${spec.name}`;
 }
 
 export function choicesOf(spec: CommandSpec, handler: CommandHandler | undefined): Array<{ value: string; note?: string; suggest?: boolean }> {
@@ -366,47 +443,71 @@ function numberHint(take: ArgSpec): string {
   return take.fit ? `${range}, or fit` : range;
 }
 
+function commandMatch(command: CommandSpec, name: string, lower: string): { tier: number; range?: readonly [number, number] } | null {
+  if (!name) return { tier: 0 };
+  if (command.name === lower) return { tier: 0, range: [1, 1 + lower.length] };
+  if (command.aliases?.includes(name)) return { tier: 0 };
+  if (command.name.startsWith(lower)) return { tier: 1, range: [1, 1 + lower.length] };
+  if (command.aliases?.some((alias) => alias.toLowerCase().startsWith(lower))) return { tier: 2 };
+  const nameAt = command.name.indexOf(lower);
+  if (nameAt >= 0) return { tier: 3, range: [1 + nameAt, 1 + nameAt + lower.length] };
+  if (lower.length >= 2) {
+    if (command.keywords?.some((keyword) => keyword.toLowerCase().includes(lower))) return { tier: 4 };
+    if (command.summary.toLowerCase().includes(lower)) return { tier: 5 };
+  }
+  return null;
+}
+
 /** What the bar shows for a line: the suggestions, the grey rest of the best one, and what the argument needs. */
 export function barState(line: string, lookup: HandlerLookup): BarState {
   const { name, arg, named } = parseLine(line);
   const spec = named || /^\d+$/.test(name) ? findCommand(name) : null;
 
   if (!spec || (!named && !/^\d+$/.test(name))) {
-    // the name is being typed: commands that start with it, those usable here first
+    // the name is being typed: commands usable here first, grouped context-first when empty
     const lower = name.toLowerCase();
-    const matching = COMMANDS.filter(
-      (command) =>
-        command.name.startsWith(lower) ||
-        command.aliases?.some((alias) => alias === name || (name.length > 0 && alias.toLowerCase().startsWith(lower))),
-    );
-    const exact = matching.filter((command) => command.name === lower || command.aliases?.includes(name));
-    const prefixes = matching.filter((command) => !exact.includes(command));
-    if (name) {
-      prefixes.sort((a, b) =>
-        Number(b.name.startsWith(lower)) - Number(a.name.startsWith(lower)) || a.name.length - b.name.length,
+    const ranked = COMMANDS.flatMap((command, index) => {
+      const hit = commandMatch(command, name, lower);
+      return hit ? [{ command, index, tier: hit.tier, range: hit.range }] : [];
+    });
+    if (!name) {
+      ranked.sort(
+        (a, b) =>
+          CONTEXT_GROUP_ORDER.indexOf(a.command.group) - CONTEXT_GROUP_ORDER.indexOf(b.command.group) ||
+          a.index - b.index,
+      );
+    } else {
+      ranked.sort(
+        (a, b) =>
+          a.tier - b.tier ||
+          (a.tier <= 2 ? a.command.name.length - b.command.name.length : 0) ||
+          CONTEXT_GROUP_ORDER.indexOf(a.command.group) - CONTEXT_GROUP_ORDER.indexOf(b.command.group) ||
+          a.index - b.index,
       );
     }
-    const ordered = [...exact, ...prefixes];
-    const here = ordered.filter((command) => lookup(command.name));
-    // elsewhere only once something is typed, and only when nothing here matches it as well
-    const away = name.length >= 2 ? ordered.filter((command) => !lookup(command.name)).slice(0, here.length ? 2 : 4) : [];
+    const here = ranked.filter((entry) => lookup(entry.command.name));
+    // elsewhere only once something is typed, and capped so local commands stay prominent
+    const away = name.length >= 2 ? ranked.filter((entry) => !lookup(entry.command.name)).slice(0, here.length ? 2 : 4) : [];
     const items: Suggestion[] = [...here, ...away]
       .slice(0, name ? SUGGESTIONS : COMMANDS.length)
-      .map((command) => ({
-        line: `/${command.name}${command.arg ? ' ' : ''}`,
-        label: argTemplate(command),
-        aliases: command.aliases,
-        note: command.summary,
-        elsewhere: away.includes(command) ? GROUP_PLACE[command.group] : undefined,
+      .map((entry) => ({
+        line: `/${entry.command.name}${entry.command.arg ? ' ' : ''}`,
+        label: `/${entry.command.name}`,
+        argLabel: argSignature(entry.command),
+        aliases: entry.command.aliases,
+        note: entry.command.summary,
+        matchRange: entry.range,
+        group: entry.command.group,
+        elsewhere: away.includes(entry) ? GROUP_PLACE[entry.command.group] : undefined,
       }));
-    const best = here[0];
+    const best = here[0]?.command;
     const ghost = best && best.name.startsWith(lower) && name ? best.name.slice(lower.length) : '';
     const typed = findCommand(name);
     const problem = !name
       ? null
       : typed && !lookup(typed.name)
         ? `/${typed.name} works ${GROUP_PLACE[typed.group]}`
-        : !matching.length
+        : !ranked.length
           ? `there is no /${name}`
           : null;
     return { mode: 'commands', spec: typed, items, ghost, hint: null, detail: null, problem };
@@ -439,13 +540,26 @@ export function barState(line: string, lookup: HandlerLookup): BarState {
   if (take) {
     if (take.kind === 'choice' || (take.kind === 'steps' && take.choices) || choices.length) {
       const lower = value.toLowerCase();
-      const fitting = choices.filter((choice) => (value || choice.suggest !== false) && choice.value.toLowerCase().startsWith(lower));
-      items = fitting.slice(0, SUGGESTIONS).map((choice) => ({
-        line: `${head}${choice.value}`,
-        label: choice.value,
-        note: choice.note ?? (current !== null && choice.value === current ? 'now' : ''),
-      }));
-      ghost = value && line.endsWith(value) && fitting[0] ? fitting[0].value.slice(value.length) : '';
+      const visibleChoices = choices.filter((choice) => value || choice.suggest !== false);
+      const prefixMatches = visibleChoices.filter((choice) => choice.value.toLowerCase().startsWith(lower));
+      const substringMatches = lower
+        ? visibleChoices.filter(
+            (choice) => !choice.value.toLowerCase().startsWith(lower) && choice.value.toLowerCase().includes(lower),
+          )
+        : [];
+      const fitting = [...prefixMatches, ...substringMatches];
+      items = fitting.slice(0, SUGGESTIONS).map((choice) => {
+        const matchAt = lower ? choice.value.toLowerCase().indexOf(lower) : -1;
+        const isCurrent = current !== null && choice.value === current;
+        return {
+          line: `${head}${choice.value}`,
+          label: choice.value,
+          note: choice.note ?? '',
+          current: isCurrent,
+          matchRange: matchAt >= 0 ? [matchAt, matchAt + lower.length] : undefined,
+        };
+      });
+      ghost = value && line.endsWith(value) && prefixMatches[0] ? prefixMatches[0].value.slice(value.length) : '';
     }
     if (take.kind === 'number') hint = numberHint(take);
     else if (take.kind !== 'choice') hint = take.label;
@@ -471,5 +585,6 @@ export const KEYS: ReadonlyArray<[string, string]> = [
   ['space', 'play or pause the video'],
   [', .', 'a frame back or forward'],
   ['k', 'add a step at this moment of the video'],
+  ['⌘Z / ctrl+Z', 'undo the last change in the pathway'],
   ['esc', 'clear the selection, or close'],
 ];

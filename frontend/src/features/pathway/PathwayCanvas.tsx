@@ -4,6 +4,7 @@ import { type PhaseBoundary, type PhaseSteps } from '../../api';
 import { ActionMenu, type ActionItem } from '../../components/ActionMenu';
 import { isPopupStep, popupChange } from '../../components/ScreenChoice';
 import { formatPathwayTime, type PathwayFigure } from '../../lib/pathwayFigure';
+import { useCommands } from '../../lib/commandRegistry';
 import { record, undoChanges, type HistoryEntry } from '../../lib/pathwayHistory';
 import { returnTargets, screenName, shorten } from '../../lib/pathwayReturns';
 import { unstackAllChanges, unstackByVisitChanges, unstackStepsChanges } from '../../lib/pathwayUnstack';
@@ -60,6 +61,8 @@ interface PathwayCanvasProps {
   onPointerLeave: () => void;
   /** The optional detours are left out of the numbers (PathwayFigureOptions.countDetours). */
   leaveOut: boolean;
+  /** Whether the pathway owns the command bar right now. */
+  commandsEnabled?: boolean;
 }
 
 /** What is selected, kept as steps (candidate ids): boxes are numbered again whenever the grouping changes. */
@@ -155,6 +158,7 @@ export function PathwayCanvas({
   onPointerOver,
   onPointerLeave,
   leaveOut,
+  commandsEnabled = false,
 }: PathwayCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const figureRef = useRef<HTMLDivElement | null>(null);
@@ -288,6 +292,23 @@ export function PathwayCanvas({
     const others = kept ? `; ${kept === 1 ? 'one change' : `${kept} changes`} someone else made since stayed` : '';
     say(changes.length ? `undone: ${entry.label}${others}` : `nothing to undo of: ${entry.label}${others}`);
   }
+
+  useCommands(
+    commandsEnabled
+      ? {
+          undo: {
+            check: () => (!history.length ? 'nothing to undo' : busy ? 'a pathway change is in progress' : null),
+            describe: () => (history.length ? history[history.length - 1].label : null),
+            run: () => {
+              const entry = history[history.length - 1];
+              if (!entry) return { problem: 'nothing to undo' };
+              undo();
+              return `undone: ${entry.label}`;
+            },
+          },
+        }
+      : null,
+  );
 
   async function setPhase(phase: PhaseSteps & { name: string; replacing?: PhaseSteps | null }, label: string) {
     const before = phaseBoundaries ?? [];

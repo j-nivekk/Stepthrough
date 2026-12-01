@@ -1,22 +1,26 @@
 // The command bar: a slash, outside a text field, opens a line at the bottom of the window to type a command in
 // (lib/commands.ts lists them). What is typed is completed as it goes: the commands, then what the command takes.
-// Enter runs it, Esc closes the bar; up in an empty bar goes back through earlier commands.
+// Enter runs it, Esc closes the bar; up in an empty bar goes back through earlier commands. Overwriting bulk
+// commands ask for a quick inline confirmation (Enter or y to confirm, Esc or n to cancel).
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import {
   COMMANDS,
+  CONTEXT_GROUP_ORDER,
   GROUP_PLACE,
   KEYS,
   argProblem,
-  argTemplate,
+  argSignature,
   barState,
   choicesOf,
   findCommand,
   matchChoice,
   parseLine,
   type CommandGroup,
+  type CommandHandler,
   type CommandSpec,
+  type Suggestion,
 } from '../lib/commands';
 import { useCommandLookup, useCommands } from '../lib/commandRegistry';
 
@@ -59,6 +63,14 @@ function isTyping(target: EventTarget | null): boolean {
 
 type Panel = 'help' | 'keys' | null;
 
+interface PendingConfirm {
+  line: string;
+  taken: string;
+  spec: CommandSpec;
+  handler: CommandHandler;
+  prompt: string;
+}
+
 export function CommandBar() {
   const lookup = useCommandLookup();
   const [open, setOpen] = useState(false);
@@ -66,6 +78,8 @@ export function CommandBar() {
   const [highlight, setHighlight] = useState(-1);
   const [panel, setPanel] = useState<Panel>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; key: number } | null>(null);
   const [historyAt, setHistoryAt] = useState(-1);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -83,6 +97,7 @@ export function CommandBar() {
     setOpen(false);
     setPanel(null);
     setProblem(null);
+    setPendingConfirm(null);
     setHighlight(-1);
     setHistoryAt(-1);
     const back = returnFocusRef.current;
@@ -101,6 +116,7 @@ export function CommandBar() {
       setLine('/');
       setPanel(null);
       setProblem(null);
+      setPendingConfirm(null);
       setHighlight(-1);
       setHistoryAt(-1);
       setOpen(true);
@@ -133,9 +149,13 @@ export function CommandBar() {
   const state = open ? barState(line, lookup) : null;
   const { arg } = parseLine(line);
   const items = state?.items ?? [];
-  const available = open && panel === 'help' ? COMMANDS.filter((command) => lookup(command.name)) : [];
+  const available =
+    open && panel === 'help'
+      ? CONTEXT_GROUP_ORDER.flatMap((group) => COMMANDS.filter((command) => command.group === group && lookup(command.name)))
+      : [];
   const optionCount = panel === 'help' ? available.length : panel === 'keys' ? 0 : items.length;
   const optionId = highlight >= 0 && highlight < optionCount ? `${listId}-${highlight}` : undefined;
+  const historyLength = historyAt >= 0 ? readHistory().length : 0;
 
   useEffect(() => {
     if (optionId) document.getElementById(optionId)?.scrollIntoView({ block: 'nearest' });
@@ -143,6 +163,32 @@ export function CommandBar() {
 
   function say(text: string) {
     setSaid({ text, key: Date.now() });
+  }
+
+  async function execute(spec: CommandSpec, handler: CommandHandler, taken: string, text: string) {
+    if (running.current) return;
+    const opened = session.current;
+    running.current = true;
+    setBusy(true);
+    try {
+      const outcome = await handler.run(taken);
+      if (outcome && typeof outcome === 'object') {
+        if (opened === session.current) setProblem(outcome.problem);
+        else say(outcome.problem);
+        return;
+      }
+      // Keep shortcuts and settings in history without storing annotation text or OCR queries.
+      if (spec.arg?.kind !== 'text') keepInHistory(text.trim());
+      if (opened === session.current) close();
+      if (typeof outcome === 'string' && outcome) say(outcome);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'that did not work';
+      if (opened === session.current) setProblem(message);
+      else say(message);
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
   }
 
   async function run(text: string) {
@@ -177,30 +223,30 @@ export function CommandBar() {
       setPanel(spec.name);
       setLine('/');
       setProblem(null);
+      setPendingConfirm(null);
       setHighlight(-1);
       keepInHistory(`/${spec.name}`);
       return;
     }
-    const opened = session.current;
-    running.current = true;
-    try {
-      const outcome = await handler.run(taken);
-      if (outcome && typeof outcome === 'object') {
-        if (opened === session.current) setProblem(outcome.problem);
-        else say(outcome.problem);
-        return;
-      }
-      // Keep shortcuts and settings in history without storing annotation text or OCR queries.
-      if (spec.arg?.kind !== 'text') keepInHistory(text.trim());
-      if (opened === session.current) close();
-      if (typeof outcome === 'string' && outcome) say(outcome);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'that did not work';
-      if (opened === session.current) setProblem(message);
-      else say(message);
-    } finally {
-      running.current = false;
+    const confirmPrompt = handler.confirm?.(taken) ?? null;
+    if (confirmPrompt) {
+      setPendingConfirm({ line: text, taken, spec, handler, prompt: confirmPrompt });
+      setProblem(null);
+      return;
     }
+    await execute(spec, handler, taken, text);
+  }
+
+  function confirmPending() {
+    if (!pendingConfirm || running.current) return;
+    const next = pendingConfirm;
+    setPendingConfirm(null);
+    void execute(next.spec, next.handler, next.taken, next.line);
+  }
+
+  function cancelPending() {
+    setPendingConfirm(null);
+    inputRef.current?.focus({ preventScroll: true });
   }
 
   function take(index: number): string | null {
@@ -214,6 +260,21 @@ export function CommandBar() {
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (pendingConfirm) {
+      if (event.key === 'Enter' || event.key === 'y' || event.key === 'Y') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) confirmPending();
+        return;
+      }
+      if (event.key === 'Escape' || event.key === 'n' || event.key === 'N') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelPending();
+        return;
+      }
+      setPendingConfirm(null);
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -291,12 +352,13 @@ export function CommandBar() {
     }
   }
 
-  /** Take a suggestion: a command that still needs something waits for it, anything else runs. */
+  /** Take a suggestion: any command with an argument enters argument mode; zero-arg commands and argument choices run. */
   function choose(chosen: string, isCommand: boolean) {
     const spec = findCommand(parseLine(chosen).name);
     setHighlight(-1);
     setPanel(null);
-    if (isCommand && spec?.arg && !spec.arg.optional) {
+    setPendingConfirm(null);
+    if (isCommand && spec?.arg) {
       setLine(chosen);
       inputRef.current?.focus();
       return;
@@ -310,7 +372,14 @@ export function CommandBar() {
       : '';
   const status = problem ?? state?.problem ?? null;
   const showProblem = Boolean(problem) || (Boolean(state?.problem) && (arg.length > 0 || state?.mode === 'commands') && line.trim() !== '/');
-  const info = state?.detail ?? state?.hint ?? null;
+
+  const groupedBrowse =
+    !panel && state?.mode === 'commands' && line === '/' && items.length
+      ? CONTEXT_GROUP_ORDER.map((group) => ({
+          group,
+          entries: items.map((item, index) => ({ item, index })).filter(({ item }) => item.group === group),
+        })).filter(({ entries }) => entries.length > 0)
+      : null;
 
   return (
     <>
@@ -318,114 +387,231 @@ export function CommandBar() {
         <div aria-label="command bar" className="command-bar" ref={barRef} role="region">
           {panel === 'help' ? (
             <div className="command-bar-list" id={listId} role="listbox">
-              {(Object.keys(GROUP_TITLE) as CommandGroup[]).map((group) => {
-                const here = available.filter((command) => command.group === group);
-                if (!here.length) return null;
-                return (
-                  <div className="command-bar-group" key={group} role="group" aria-label={GROUP_TITLE[group]}>
-                    <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
-                    {here.map((command) => (
-                      <CommandItem
-                        active={available.indexOf(command) === highlight}
-                        command={command}
-                        id={`${listId}-${available.indexOf(command)}`}
-                        key={command.name}
-                        onChoose={() => choose(`/${command.name}${command.arg ? ' ' : ''}`, true)}
-                      />
-                    ))}
-                  </div>
-                );
-              })}
+              <div className="command-bar-inner">
+                {CONTEXT_GROUP_ORDER.map((group) => {
+                  const here = available.filter((command) => command.group === group);
+                  if (!here.length) return null;
+                  return (
+                    <div aria-label={GROUP_TITLE[group]} className="command-bar-group" key={group} role="group">
+                      <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
+                      {here.map((command) => {
+                        const index = available.indexOf(command);
+                        return (
+                          <CommandItem
+                            active={index === highlight}
+                            command={command}
+                            id={`${listId}-${index}`}
+                            key={command.name}
+                            onChoose={() => choose(`/${command.name}${command.arg ? ' ' : ''}`, true)}
+                          />
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           ) : panel === 'keys' ? (
             <div className="command-bar-list" id={listId}>
-              {KEYS.map(([keys, does]) => (
-                <div className="command-bar-item" key={keys}>
-                  <span className="command-bar-label">{keys}</span>
-                  <span className="command-bar-note">{does}</span>
-                </div>
-              ))}
+              <div className="command-bar-inner">
+                {KEYS.map(([keys, does]) => (
+                  <div className="command-bar-item" key={keys}>
+                    <span className="command-bar-label">{keys}</span>
+                    <span className="command-bar-note">{does}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : groupedBrowse ? (
+            <div className="command-bar-list" id={listId} role="listbox">
+              <div className="command-bar-inner">
+                {groupedBrowse.map(({ group, entries }) => (
+                  <div aria-label={GROUP_TITLE[group]} className="command-bar-group" key={group} role="group">
+                    <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
+                    {entries.map(({ item, index }) => (
+                      <SuggestionRow
+                        active={index === highlight}
+                        id={`${listId}-${index}`}
+                        item={item}
+                        key={item.line + item.label}
+                        onChoose={() => choose(item.line, true)}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
             </div>
           ) : items.length ? (
             <div className="command-bar-list" id={listId} role="listbox">
-              {items.map((item, index) => (
-                <div
-                  aria-disabled={item.elsewhere ? true : undefined}
-                  aria-selected={index === highlight}
-                  className={`command-bar-item ${item.elsewhere ? 'is-elsewhere' : ''}`}
-                  id={`${listId}-${index}`}
-                  key={item.line + item.label}
-                  onClick={() => (item.elsewhere ? undefined : choose(item.line, state?.mode === 'commands'))}
-                  onPointerDown={(event) => event.preventDefault()}
-                  role="option"
-                >
-                  <CommandLabel aliases={item.aliases} label={item.label} />
-                  <span className="command-bar-note">{item.note}</span>
-                  {item.elsewhere ? <span className="command-bar-where">{item.elsewhere}</span> : null}
-                </div>
-              ))}
+              <div className="command-bar-inner">
+                {items.map((item, index) => (
+                  <SuggestionRow
+                    active={index === highlight}
+                    id={`${listId}-${index}`}
+                    item={item}
+                    key={item.line + item.label}
+                    onChoose={() => (item.elsewhere ? undefined : choose(item.line, state?.mode === 'commands'))}
+                  />
+                ))}
+              </div>
             </div>
           ) : null}
-          <div className="command-bar-line">
-            <div className="command-bar-field">
-              <span aria-hidden="true" className="command-bar-ghost">
-                <span className="command-bar-typed">{line}</span>
-                {state?.ghost ? state.ghost : placeholder}
-              </span>
-              <input
-                aria-activedescendant={optionId}
-                aria-autocomplete="both"
-                aria-controls={optionCount ? listId : undefined}
-                aria-expanded={optionCount > 0}
-                aria-describedby={`${listId}-status`}
-                aria-label="command"
-                autoCapitalize="off"
-                autoComplete="off"
-                autoCorrect="off"
-                className="command-bar-input"
-                data-command-input=""
-                onChange={(event) => {
-                  const next = event.target.value;
-                  if (!next.startsWith('/')) {
-                    // the slash taken away: the bar goes, as in vim
-                    if (!next) close();
-                    else setLine(`/${next}`);
-                    return;
-                  }
-                  setLine(next);
-                  setHighlight(-1);
-                  setHistoryAt(-1);
-                  setPanel(null);
-                  setProblem(null);
-                }}
-                onKeyDown={onKeyDown}
-                ref={inputRef}
-                role="combobox"
-                spellCheck={false}
-                value={line}
-              />
+
+          {pendingConfirm ? (
+            <div aria-live="assertive" className="command-bar-confirm" role="alert">
+              <div className="command-bar-inner command-bar-confirm-inner">
+                <span className="command-bar-confirm-prompt">
+                  <span aria-hidden="true" className="command-bar-confirm-dot" />
+                  {pendingConfirm.prompt}
+                </span>
+                <span className="command-bar-confirm-actions">
+                  <button
+                    className="command-bar-confirm-button is-accept"
+                    onClick={confirmPending}
+                    onPointerDown={(event) => event.preventDefault()}
+                    type="button"
+                  >
+                    <kbd className="command-bar-kbd">enter</kbd> / <kbd className="command-bar-kbd">y</kbd> confirm
+                  </button>
+                  <button
+                    className="command-bar-confirm-button"
+                    onClick={cancelPending}
+                    onPointerDown={(event) => event.preventDefault()}
+                    type="button"
+                  >
+                    <kbd className="command-bar-kbd">esc</kbd> / <kbd className="command-bar-kbd">n</kbd> cancel
+                  </button>
+                </span>
+              </div>
             </div>
-            {status && showProblem ? (
-              <span aria-live="polite" className="command-bar-status is-problem" id={`${listId}-status`}>
-                {status}
-              </span>
-            ) : info ? (
-              <span className="command-bar-status" id={`${listId}-status`}>{info}</span>
-            ) : (
-              <span className="command-bar-status" id={`${listId}-status`}>
-                {panel === 'keys' ? 'the keyboard shortcuts' : 'tab completes, enter runs, esc closes'}
-              </span>
-            )}
+          ) : null}
+
+          <div className="command-bar-line">
+            <div className="command-bar-inner command-bar-line-inner">
+              <div className="command-bar-field">
+                <span aria-hidden="true" className="command-bar-ghost">
+                  <span className="command-bar-typed">{line}</span>
+                  {state?.ghost ? state.ghost : placeholder}
+                </span>
+                <input
+                  aria-activedescendant={optionId}
+                  aria-autocomplete="both"
+                  aria-busy={busy || undefined}
+                  aria-controls={optionCount ? listId : undefined}
+                  aria-describedby={`${listId}-status`}
+                  aria-expanded={optionCount > 0}
+                  aria-label="command"
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  className="command-bar-input"
+                  data-command-input=""
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (!next.startsWith('/')) {
+                      // the slash taken away: the bar goes, as in vim
+                      if (!next) close();
+                      else setLine(`/${next}`);
+                      return;
+                    }
+                    setLine(next);
+                    setHighlight(-1);
+                    setHistoryAt(-1);
+                    setPanel(null);
+                    setProblem(null);
+                    setPendingConfirm(null);
+                  }}
+                  onKeyDown={onKeyDown}
+                  ref={inputRef}
+                  role="combobox"
+                  spellCheck={false}
+                  value={line}
+                />
+              </div>
+              {busy ? (
+                <span aria-live="polite" className="command-bar-status is-busy" id={`${listId}-status`}>
+                  working…
+                </span>
+              ) : status && showProblem ? (
+                <span aria-live="polite" className="command-bar-status is-problem" id={`${listId}-status`}>
+                  {status}
+                </span>
+              ) : state?.detail ? (
+                <span className="command-bar-status is-detail" id={`${listId}-status`}>
+                  → {state.detail}
+                </span>
+              ) : state?.hint ? (
+                <span className="command-bar-status" id={`${listId}-status`}>
+                  {state.hint}
+                </span>
+              ) : historyAt >= 0 && historyLength > 0 ? (
+                <span className="command-bar-status" id={`${listId}-status`}>
+                  history {historyAt + 1} of {historyLength}
+                </span>
+              ) : panel === 'keys' ? (
+                <span className="command-bar-status" id={`${listId}-status`}>
+                  the keyboard shortcuts
+                </span>
+              ) : (
+                <span className="command-bar-status" id={`${listId}-status`}>
+                  <kbd className="command-bar-kbd">tab</kbd> complete
+                  <span aria-hidden="true" className="command-bar-sep">·</span>
+                  <kbd className="command-bar-kbd">enter</kbd> run
+                  <span aria-hidden="true" className="command-bar-sep">·</span>
+                  <kbd className="command-bar-kbd">esc</kbd> close
+                </span>
+              )}
+            </div>
           </div>
         </div>
       ) : null}
-      <div aria-live="polite" className="sr-only" role="status">{said?.text ?? ''}</div>
+      <div aria-live="polite" className="sr-only" role="status">
+        {said?.text ?? ''}
+      </div>
       {said && !open ? (
         <div aria-hidden="true" className="command-bar-said" key={said.key}>
           {said.text}
         </div>
       ) : null}
     </>
+  );
+}
+
+function HighlightedText({ text, range }: { text: string; range?: readonly [number, number] }) {
+  if (!range) return <>{text}</>;
+  const [start, end] = range;
+  if (start < 0 || end <= start || end > text.length) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark className="command-bar-match">{text.slice(start, end)}</mark>
+      {text.slice(end)}
+    </>
+  );
+}
+
+function SuggestionRow({ item, active, id, onChoose }: { item: Suggestion; active: boolean; id: string; onChoose: () => void }) {
+  return (
+    <div
+      aria-disabled={item.elsewhere ? true : undefined}
+      aria-selected={active}
+      className={`command-bar-item ${item.elsewhere ? 'is-elsewhere' : ''}`}
+      id={id}
+      onClick={onChoose}
+      onPointerDown={(event) => event.preventDefault()}
+      role="option"
+    >
+      <CommandLabel aliases={item.aliases} argLabel={item.argLabel} label={item.label} matchRange={item.matchRange} />
+      <span className="command-bar-note">{item.note}</span>
+      {item.elsewhere ? (
+        <span className="command-bar-where">{item.elsewhere}</span>
+      ) : item.current ? (
+        <span className="command-bar-now">
+          <span aria-hidden="true" className="command-bar-now-dot" />
+          now
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -439,17 +625,38 @@ function CommandItem({ command, active, id, onChoose }: { command: CommandSpec; 
       onPointerDown={(event) => event.preventDefault()}
       role="option"
     >
-      <CommandLabel aliases={command.aliases} label={argTemplate(command)} />
+      <CommandLabel aliases={command.aliases} argLabel={argSignature(command)} label={`/${command.name}`} />
       <span className="command-bar-note">{command.summary}</span>
     </div>
   );
 }
 
-function CommandLabel({ aliases, label }: { aliases?: readonly string[]; label: string }) {
+function CommandLabel({
+  aliases,
+  argLabel,
+  label,
+  matchRange,
+}: {
+  aliases?: readonly string[];
+  argLabel?: string;
+  label: string;
+  matchRange?: readonly [number, number];
+}) {
   return (
     <span className="command-bar-label">
-      {label}
-      {aliases?.length ? <span className="command-bar-aliases">{aliases.map((alias) => `/${alias}`).join(' ')}</span> : null}
+      <span className="command-bar-cmd">
+        <HighlightedText range={matchRange} text={label} />
+      </span>
+      {argLabel ? <span className="command-bar-arg">{argLabel}</span> : null}
+      {aliases?.length ? (
+        <span className="command-bar-aliases">
+          {aliases.map((alias) => (
+            <span className="command-bar-alias" key={alias}>
+              /{alias}
+            </span>
+          ))}
+        </span>
+      ) : null}
     </span>
   );
 }

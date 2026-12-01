@@ -327,19 +327,40 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
         const detail = value as PathwayDetail;
         if (view.detail !== detail) track({ kind: 'boxes_switched', to: detail });
         setView((current) => ({ ...current, detail }));
+        return `boxes: ${detail}`;
       },
     },
     notes: {
       current: () => view.notes === 'hidden' ? 'off' : view.notes,
-      run: (value) => setView((current) => ({ ...current, notes: (value === 'key' ? 'key' : value === 'off' ? 'hidden' : 'under') as PathwayNotesPlacement })),
+      run: (value) => {
+        setView((current) => ({ ...current, notes: (value === 'key' ? 'key' : value === 'off' ? 'hidden' : 'under') as PathwayNotesPlacement }));
+        return `notes: ${value}`;
+      },
     },
     detours: hasDetours
-      ? { current: () => (view.countDetours ? 'counted' : 'out'), run: (value) => setView((current) => ({ ...current, countDetours: value === 'counted' })) }
+      ? {
+          current: () => (view.countDetours ? 'counted' : 'out'),
+          run: (value) => {
+            setView((current) => ({ ...current, countDetours: value === 'counted' }));
+            return `detours: ${value === 'counted' ? 'counted' : 'out'}`;
+          },
+        }
       : undefined,
-    times: { current: () => (view.times ? 'on' : 'off'), run: (value) => setView((current) => ({ ...current, times: onOrToggle(value, current.times) })) },
+    times: {
+      current: () => (view.times ? 'on' : 'off'),
+      run: (value) => {
+        const next = onOrToggle(value, view.times);
+        setView((current) => ({ ...current, times: next }));
+        return `visit times ${next ? 'on' : 'off'}`;
+      },
+    },
     legend: {
       current: () => (view.caption ? 'on' : 'off'),
-      run: (value) => setView((current) => ({ ...current, caption: onOrToggle(value, current.caption) })),
+      run: (value) => {
+        const next = onOrToggle(value, view.caption);
+        setView((current) => ({ ...current, caption: next }));
+        return `title and legend ${next ? 'on' : 'off'}`;
+      },
     },
     phases: pathway
       ? {
@@ -356,7 +377,9 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
         const percent = argNumber(value);
         const control = document.querySelector('.pathway-panel .candidate-size-slider') ?? document.querySelector('.pathway-panel');
         if (!control) return;
-        setSize(control, percent === null ? null : clampPathwayZoom(percent / 100));
+        const clamped = percent === null ? null : clampPathwayZoom(percent / 100);
+        setSize(control, clamped);
+        return clamped === null ? 'zoom: fit' : `zoom: ${Math.round(clamped * 100)}%`;
       },
     },
     download: figure
@@ -563,6 +586,7 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
           ariaLabel={`pathway of ${filename}: select a box or a step number to change it`}
           busy={updating}
           candidates={run.candidates}
+          commandsEnabled={commandsEnabled}
           encodings={figure.encodings}
           leaveOut={!view.countDetours}
           markup={figureMarkup}
