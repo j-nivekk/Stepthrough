@@ -94,6 +94,23 @@ export function AppSettings({
 
       <div className="app-settings-section">
         <p className="app-settings-section-label">display</p>
+        <div className="app-settings-toggle-row">
+          <span>theme</span>
+          <div aria-label="theme" className="app-settings-theme-switch" role="group">
+            {(['system', 'light', 'dark'] as const).map((option) => (
+              <button
+                aria-pressed={prefs.theme === option}
+                className={`app-settings-theme-btn ${prefs.theme === option ? 'active' : ''}`}
+                key={option}
+                onClick={() => onChangePref('theme', option)}
+                type="button"
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="app-settings-hint">follows your system, or stays light or dark.</p>
         <label className="app-settings-toggle-row">
           <span>performance monitor</span>
           <input

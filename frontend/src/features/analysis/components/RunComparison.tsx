@@ -27,7 +27,12 @@ interface RunComparisonProps {
   onCarryOver: (sourceRunId: string, targetRunId: string, pairs: CarryOverPair[]) => void;
 }
 
-const COLOURS = { both: '#6b6b66', timing_shifted: '#cd6d1e', left_only: '#bf2725', right_only: '#48af7c' } as const;
+const COLOURS = {
+  both: 'var(--compare-both, #6b6b66)',
+  timing_shifted: 'var(--compare-shifted, #cd6d1e)',
+  left_only: 'var(--compare-left, #bf2725)',
+  right_only: '#48af7c',
+} as const;
 
 /**
  * Two runs of one recording with different settings, side by side: what changed in the settings, where each

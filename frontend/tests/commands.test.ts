@@ -48,6 +48,8 @@ test('short forms are typed as they are, names in any case, and a number alone i
   assert.equal(findCommand('review')?.name, 'fold');
   assert.equal(findCommand('workspace')?.name, 'unfold');
   assert.equal(findCommand('undo')?.name, 'undo');
+  assert.equal(findCommand('theme')?.name, 'theme');
+  assert.equal(findCommand('darkmode')?.name, 'theme');
   for (const key of ['j', 'k', 'i', 'l']) assert.equal(findCommand(key), null);
   assert.equal(findCommand('w')?.name, 'export');
   assert.equal(findCommand('q')?.name, 'closepreview');
@@ -113,6 +115,11 @@ test('what an argument needs is said before Enter, including semantic step keywo
   assert.equal(argProblem(findCommand('preset')!, 'copy', []), null);
   assert.equal(argProblem(findCommand('preset')!, 'project', []), null);
   assert.equal(argProblem(findCommand('preset')!, 'universal', []), null);
+  assert.equal(argProblem(findCommand('theme')!, '', []), null);
+  assert.equal(argProblem(findCommand('theme')!, 'dark', []), null);
+  assert.equal(argProblem(findCommand('theme')!, 'light', []), null);
+  assert.equal(argProblem(findCommand('theme')!, 'system', []), null);
+  assert.equal(argProblem(findCommand('theme')!, 'auto', ['dark', 'light', 'system', 'auto']), null);
   assert.equal(argProblem(findCommand('note')!, '', []), '/note needs text');
   assert.equal(argProblem(findCommand('size')!, 'fit', []), null);
   assert.equal(argProblem(findCommand('top')!, 'now', []), '/top takes nothing after it');
@@ -155,11 +162,13 @@ test('while the name is typed: usable here first, context-first when empty, and 
 });
 
 test('aliases accompany command suggestions and lead to the same contextual action', () => {
-  const lookup = here({ top: { run }, export: { run }, exportproject: { run }, download: { run }, fold: { run }, unfold: { run } });
+  const lookup = here({ top: { run }, export: { run }, exportproject: { run }, download: { run }, fold: { run }, unfold: { run }, theme: { run } });
   assert.deepEqual(barState('/gg', lookup).items[0].aliases, ['gg']);
   assert.equal(barState('/gg', lookup).items[0].line, '/top');
   assert.equal(barState('/review', lookup).items[0].line, '/fold');
   assert.equal(barState('/workspace', lookup).items[0].line, '/unfold');
+  assert.equal(barState('/dark', lookup).items[0].line, '/theme ');
+  assert.equal(barState('/light', lookup).items[0].line, '/theme ');
   const exports = barState('/export', lookup).items;
   assert.deepEqual(exports.map((item) => item.line), ['/export ', '/exportproject ', '/download ', '/exportruns ']);
   assert.deepEqual(exports[2].aliases, ['exportfigure']);

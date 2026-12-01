@@ -22,10 +22,10 @@ const CHART_BASE = 104;
 const y = (value: number) => CHART_BASE - Math.min(1, value) * (CHART_BASE - CHART_TOP);
 
 export const LABEL_COLOURS: Record<DemoLabel, string> = {
-  opening_screen: 'rgb(70, 70, 70)',
+  opening_screen: 'var(--timeline-opening, rgb(70, 70, 70))',
   navigation: 'rgb(209, 109, 56)',
   text_entry: 'rgb(120, 84, 150)',
-  content_update: 'rgb(111, 102, 90)',
+  content_update: 'var(--timeline-content, rgb(111, 102, 90))',
   scroll: 'rgb(47, 100, 130)',
   modal: 'rgb(177, 69, 60)',
 };

@@ -2,8 +2,8 @@ import { useId, useState, type ReactNode } from 'react';
 import { useElementWidth } from '../analysis/useElementWidth';
 
 /** Two greys, checked against the administrators' page with the dataviz validator (ordinal, light end above 2:1). */
-export const LIGHT_GREY = '#a6a6a6';
-export const DARK_GREY = '#3f3f3f';
+export const LIGHT_GREY = 'var(--chart-light, #a6a6a6)';
+export const DARK_GREY = 'var(--chart-dark, #3f3f3f)';
 
 export interface ChartSeries {
   key: string;

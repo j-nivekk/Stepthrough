@@ -1421,16 +1421,16 @@ export function PathwayCanvas({
               <span aria-label="path key" className="pathway-status-legend">
                 <span className="pathway-key-item" title="main forward flow">
                   <svg aria-hidden="true" height="8" viewBox="0 0 18 8" width="18">
-                    <line stroke="#111" strokeWidth="1.5" x1="1" x2="14" y1="4" y2="4" />
-                    <path d="M12 1.5 L16.5 4 L12 6.5 Z" fill="#111" />
+                    <line stroke="currentColor" strokeWidth="1.5" x1="1" x2="14" y1="4" y2="4" />
+                    <path d="M12 1.5 L16.5 4 L12 6.5 Z" fill="currentColor" />
                   </svg>
                   main
                 </span>
                 {encodings?.hasBranch ? (
                   <span className="pathway-key-item" title="branch or detour path">
                     <svg aria-hidden="true" height="8" viewBox="0 0 18 8" width="18">
-                      <line stroke="#a44d10" strokeWidth="1.5" x1="1" x2="14" y1="4" y2="4" />
-                      <path d="M12 1.5 L16.5 4 L12 6.5 Z" fill="#a44d10" />
+                      <line stroke="var(--pathway-branch, #a44d10)" strokeWidth="1.5" x1="1" x2="14" y1="4" y2="4" />
+                      <path d="M12 1.5 L16.5 4 L12 6.5 Z" fill="var(--pathway-branch, #a44d10)" />
                     </svg>
                     branch
                   </span>
@@ -1438,8 +1438,8 @@ export function PathwayCanvas({
                 {encodings?.hasReturn ? (
                   <span className="pathway-key-item" title="return to an earlier screen">
                     <svg aria-hidden="true" height="8" viewBox="0 0 18 8" width="18">
-                      <line stroke="#2c5f8a" strokeDasharray="3 2" strokeWidth="1.35" x1="1" x2="14" y1="4" y2="4" />
-                      <path d="M12 1.5 L16.5 4 L12 6.5 Z" fill="#2c5f8a" />
+                      <line stroke="var(--pathway-return, #2c5f8a)" strokeDasharray="3 2" strokeWidth="1.35" x1="1" x2="14" y1="4" y2="4" />
+                      <path d="M12 1.5 L16.5 4 L12 6.5 Z" fill="var(--pathway-return, #2c5f8a)" />
                     </svg>
                     return
                   </span>

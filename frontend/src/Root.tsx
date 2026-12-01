@@ -8,7 +8,9 @@ import { AppWatermark } from './components/AppWatermark';
 import { LoginScreen } from './features/account/LoginScreen';
 import { SetPasswordScreen } from './features/account/SetPasswordScreen';
 import { forgetLinkToken, readLinkToken } from './lib/accountLinks';
+import { PREFS_CHANGED_EVENT, loadAppPreferences } from './lib/appPreferences';
 import { isSharedAccount } from './lib/live';
+import { applyThemeToDocument } from './lib/theme';
 import { enableUsage } from './lib/usage';
 import type { SessionInfo } from './types';
 
@@ -25,6 +27,22 @@ export function Root() {
     staleTime: 30_000,
     refetchInterval: (query) => query.state.data?.user && query.state.data.mode === 'password' ? 30_000 : false,
   });
+
+  useEffect(() => {
+    const syncTheme = () => {
+      applyThemeToDocument(loadAppPreferences().theme);
+    };
+    syncTheme();
+    const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    window.addEventListener(PREFS_CHANGED_EVENT, syncTheme);
+    window.addEventListener('storage', syncTheme);
+    media?.addEventListener('change', syncTheme);
+    return () => {
+      window.removeEventListener(PREFS_CHANGED_EVENT, syncTheme);
+      window.removeEventListener('storage', syncTheme);
+      media?.removeEventListener('change', syncTheme);
+    };
+  }, []);
 
   useEffect(() => {
     // A request found the session gone (logged out elsewhere, expired, switched off): check, then show the login.

@@ -35,10 +35,10 @@ const CORRECTION_NAMES: Record<string, string> = {
 /** The grid's shades, for minutes making changes on a day: checked with the dataviz validator (ordinal, one hue,
  * the light end above 2:1 against the admin page). No changes leaves a cell empty. */
 const GRID_STEPS: Array<[number, string, string]> = [
-  [1, '#a6a6a6', 'under 30 min'],
-  [30, '#828282', '30 to 59 min'],
-  [60, '#5f5f5f', '1 to 2 h'],
-  [120, '#3f3f3f', '2 h or more'],
+  [1, 'var(--chart-step-1, #a6a6a6)', 'under 30 min'],
+  [30, 'var(--chart-step-2, #828282)', '30 to 59 min'],
+  [60, 'var(--chart-step-3, #5f5f5f)', '1 to 2 h'],
+  [120, 'var(--chart-step-4, #3f3f3f)', '2 h or more'],
 ];
 
 export interface ReportProps {

@@ -63,6 +63,7 @@ import {
 import { downloadExportBundle, jumpToAnchor, sleep, triggerDownload } from './lib/utils';
 import { stepToReturnTo } from './lib/lastStep';
 import { useCommands } from './lib/commandRegistry';
+import { applyThemeToDocument, parseThemeArg, resolveTheme, systemPrefersDark } from './lib/theme';
 import { CommandBar } from './components/CommandBar';
 import { formatCalendarDate } from './lib/formatters';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
@@ -579,6 +580,7 @@ function App({ session, onSessionChange }: AppProps) {
     setAppPrefs((prev) => {
       const next = { ...prev, [key]: value };
       saveAppPreferences(next);
+      if (key === 'theme') applyThemeToDocument(next.theme);
       return next;
     });
   }
@@ -1990,6 +1992,39 @@ function App({ session, onSessionChange }: AppProps) {
       },
     } : undefined,
     settings: { run: () => setCornerPanel('settings') },
+    theme: {
+      choices: () => {
+        const sysDark = systemPrefersDark();
+        return [
+          { value: 'dark', note: 'dark surfaces, preserving accent colours' },
+          { value: 'light', note: 'light surfaces' },
+          { value: 'system', note: `follow system (now ${sysDark ? 'dark' : 'light'})` },
+          { value: 'auto', note: `follow system (now ${sysDark ? 'dark' : 'light'})`, suggest: false },
+          { value: 'on', note: 'dark surfaces', suggest: false },
+          { value: 'off', note: 'light surfaces', suggest: false },
+        ];
+      },
+      current: () => appPrefs.theme,
+      describe: (value) => {
+        if (!value.trim()) {
+          const currentResolved = resolveTheme(appPrefs.theme, systemPrefersDark());
+          return `switch to ${currentResolved === 'dark' ? 'light' : 'dark'}`;
+        }
+        return null;
+      },
+      run: (value) => {
+        const parsed = parseThemeArg(value);
+        const sysDark = systemPrefersDark();
+        const next =
+          parsed === 'toggle' || parsed === null
+            ? resolveTheme(appPrefs.theme, sysDark) === 'dark'
+              ? 'light'
+              : 'dark'
+            : parsed;
+        updateAppPref('theme', next);
+        return next === 'system' ? `theme: system (${sysDark ? 'dark' : 'light'})` : `theme: ${next}`;
+      },
+    },
     about: { run: () => setCornerPanel('about') },
   });
 

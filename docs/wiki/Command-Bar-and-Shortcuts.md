@@ -29,6 +29,7 @@ Press **/** outside a text field to open the bar at the bottom of the window.
 | `/analysis` | — | — | open the analysis page for this project |
 | `/exportproject` | — | `[‹project name›]` | download a project file (`.stepthrough.zip`) with its videos and runs |
 | `/settings` | — | — | open the app settings panel |
+| `/theme` | `/darkmode` | `[dark \| light \| system]` | switch or toggle colour theme (defaults to toggling dark and light) |
 | `/about` | — | — | open the about panel |
 | `/help` | `/?` | — | list every command available in the current view |
 | `/keys` | `/map` | — | list the keyboard shortcuts |
