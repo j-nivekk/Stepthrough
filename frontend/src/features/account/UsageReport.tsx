@@ -77,6 +77,14 @@ function shade(minutes: number): string | null {
   return colour;
 }
 
+/** This browser's time zone as an offset from UTC ("UTC+1"), the time zone the reports are in. */
+export function timeZoneLabel(minutesEast: number = -new Date().getTimezoneOffset()): string {
+  if (!minutesEast) return 'UTC';
+  const sign = minutesEast > 0 ? '+' : '-';
+  const whole = Math.abs(minutesEast);
+  return `UTC${sign}${Math.floor(whole / 60)}${whole % 60 ? `:${String(whole % 60).padStart(2, '0')}` : ''}`;
+}
+
 export function keptNote(keep: number | null): string {
   return keep === null ? 'kept until an administrator chooses a shorter time' : `kept for ${keepLabel(keep)}, then deleted`;
 }
@@ -241,6 +249,16 @@ export function UsageReport({ filter, onFilterChange, tags }: ReportProps) {
         <Stat label="exports" note={plural(totals.figures, 'pathway figure', 'pathway figures')} value={totals.exports} />
         <Stat label="opened the tutorial" note={`${tutorial.finished} solved all ${tutorial.lessons.length} lessons`} value={tutorial.opened} />
       </div>
+
+      <p className="analysis-parameter-annotation usage-measure">
+        <b>in the app</b>: {report.slot_minutes}-minute slots in which someone used the page (a click, a key, scrolling, the
+        pointer, a video playing or an upload in the {report.slot_minutes} minutes before, with the page in front); a tab left
+        open, unused or in the background, does not count. <b>making changes</b>: slots in which a change was saved, not
+        pages looked at. times are in this browser&apos;s time zone ({timeZoneLabel()}).
+        {report.presence.estimated_until
+          ? ` until ${new Date(report.presence.estimated_until).toLocaleString(undefined, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, pages opened before Stepthrough 1.5.3 did not say whether anyone was there: their time in the app (${hours(report.presence.estimated_minutes)}) is estimated from what was done, as the slots next to an action.`
+          : null}
+      </p>
 
       <div className="usage-row">
         <ColumnChart

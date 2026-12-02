@@ -276,8 +276,13 @@ def current_user(conn: HTTPConnection) -> User | None:
     if user is not None:
         conn.state.traffic_account = user.id  # whose traffic this request is (app/traffic.py)
         traffic.remember(token, user.id)
-        # Being in the app, for the usage report: any request is ``open``; a change is ``working`` too.
-        usage.note_activity(user, working=conn.scope.get("method") not in (None, "GET", "HEAD", "OPTIONS"))
+        # Being in the app, for the usage report: a request while someone uses the page is ``active``, a change someone
+        # made is ``working`` too (app/usage.py).
+        usage.note_activity(
+            user,
+            working=usage.is_change(conn.scope.get("method"), conn.url.path),
+            activity=conn.headers.get(usage.ACTIVITY_HEADER),
+        )
     return user
 
 

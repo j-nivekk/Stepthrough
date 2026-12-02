@@ -425,6 +425,9 @@ interface ReportWindow {
 /** The usage report of the last `days` days, in the reader's local time. */
 export interface UsageReport extends ReportWindow {
   slot_minutes: number;
+  /** Time in the app estimated from what was done, from pages before 1.5.3 that did not say whether someone was
+   *  there; up to when (an instant). */
+  presence: { estimated_minutes: number; estimated_until: string | null };
   totals: {
     browsers: number;
     accounts: number;

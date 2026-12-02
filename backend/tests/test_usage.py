@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -155,6 +156,60 @@ def test_the_report_adds_it_up_in_local_time(server) -> None:
     assert {row["hour"]: row["open"] for row in shifted["hours"]}[(hour_utc + 2) % 24] == 1
     assert sum(day["open"] for day in shifted["days_list"]) == 1
     assert member.get("/admin/usage").status_code == 403
+
+
+def test_being_in_the_app_is_what_the_page_says_and_changes_are_what_people_save(server) -> None:
+    create_account("group", tags=["shared"], password=PASSWORD)
+    tab = server("group", first=True)
+
+    def recorded(request) -> Counter:
+        """What one request leaves, in a slot of its own."""
+        before = Counter(row["kind"] for row in events())
+        usage._log.seen = set()
+        request()
+        return Counter(row["kind"] for row in events()) - before
+
+    def look(activity: str | None) -> Counter:
+        return recorded(lambda: ok(tab.get("/projects", headers={"X-Stepthrough-Activity": activity} if activity else {})))
+
+    assert look("hidden") == Counter()  # the live feed of a tab in the background
+    assert look("idle") == Counter()  # a page in front that nobody has used for a slot
+    assert look("active") == Counter({"active": 1})
+    assert look(None) == Counter({"open": 1})  # a page from before 1.5.3, a video's own requests
+    # what the page sends by itself is no change: the page views it reports, a shared account's presence
+    headers = {"X-Stepthrough-Activity": "active", "X-Stepthrough-Client": "tab-1"}
+    page_view = recorded(lambda: ok(tab.post("/me/usage", json={"events": [{"kind": "page", "name": "projects"}]}, headers=headers)))
+    assert page_view == Counter({"active": 1, "page": 1})
+    assert recorded(lambda: ok(tab.put("/me/presence", json={"targets": []}, headers=headers))) == Counter({"active": 1})
+    made = recorded(lambda: ok(tab.post("/projects", json={"name": "Made"}, headers=headers)))
+    assert made["working"] == 1 and made["project_created"] == 1
+
+
+def test_a_tab_left_open_is_not_time_in_the_app(server) -> None:
+    create_account("teacher", tags=["admin"], password=PASSWORD)
+    teacher = server("teacher", first=True)
+    now = datetime.now(timezone.utc)
+    slot = now.replace(minute=now.minute - now.minute % 5, second=0, microsecond=0) - timedelta(hours=3)
+    at = lambda minutes: (slot + timedelta(minutes=minutes)).isoformat()  # noqa: E731
+    insert_usage_events([
+        # from before 1.5.3: a browser whose tab stayed open for an hour and did something in one slot of it
+        *[(at(minutes), "x", "left-open", "open", None) for minutes in range(0, 60, 5)],
+        (at(31), "x", "left-open", "step_decided", '{"status":"accepted"}'),
+        # a browser that only ever had the tab open: nobody was there
+        *[(at(minutes), "x", "forgotten", "open", None) for minutes in range(0, 60, 5)],
+        # since 1.5.3: the page said someone was using it, twice in one slot (once by an old request): counted once
+        (at(100), "y", "in-use", "active", None),
+        (at(100), "y", "in-use", "open", None),
+        (at(105), "y", "in-use", "active", None),
+    ])
+    report = ok(teacher.get("/admin/usage", params={"days": 2}))  # three hours ago may be yesterday
+    minutes = {row["id"]: row["open_minutes"] for row in report["accounts"]}
+    # the slot with the decision and the one on each side of it; the forgotten tab not at all
+    assert minutes == {"x": 15, "y": 10}
+    assert report["totals"]["browsers"] == 2  # "forgotten" is nobody
+    assert report["presence"]["estimated_minutes"] == 15
+    assert report["presence"]["estimated_until"] is not None
+    assert sum(day["open"] for day in report["days_list"]) == 2
 
 
 def test_events_go_after_the_keeping_time(server) -> None:

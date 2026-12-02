@@ -11012,6 +11012,12 @@ button:disabled {
   text-align: left !important;
 }
 
+/* What "in the app" and "making changes" count, under the totals of the usage report. */
+.usage-measure {
+  margin: 0;
+  max-width: 920px;
+}
+
 .usage-privacy {
   max-width: 760px;
 }

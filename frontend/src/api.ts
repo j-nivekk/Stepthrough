@@ -35,6 +35,7 @@ import type {
   UserLink,
   VisitorProject,
 } from './types';
+import { ACTIVITY_HEADER, currentActivity, markActive } from './lib/activity';
 
 const configuredApiBase = import.meta.env.VITE_API_BASE_URL;
 
@@ -82,6 +83,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // `include`: the session cookie also goes along when the development frontend runs on another port.
   const headers = new Headers(init?.headers);
   if (init?.method && init.method !== 'GET') headers.set(CLIENT_HEADER, CLIENT_ID);
+  // whether someone is using the page, for the usage report (lib/activity.ts)
+  headers.set(ACTIVITY_HEADER, currentActivity());
   const response = await fetch(apiUrl(path), { credentials: 'include', ...init, headers });
   if (response.status === 204) {
     return undefined as T;
@@ -239,7 +242,11 @@ function sendUpload<T>(path: string, formData: FormData, options: UploadOptions)
     // as `credentials: 'include'` in request(): the session cookie also goes to a backend on another port
     xhr.withCredentials = true;
     xhr.responseType = 'text';
+    // an upload going is someone at work, however long it takes (lib/activity.ts)
+    markActive();
+    xhr.setRequestHeader(ACTIVITY_HEADER, currentActivity());
     xhr.upload.addEventListener('progress', (event) => {
+      markActive();
       if (event.lengthComputable && event.total > 0) options.onProgress?.(event.loaded / event.total);
     });
     xhr.addEventListener('abort', () => {

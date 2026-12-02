@@ -72,7 +72,12 @@ The changes are kept in the database and outlast restarts; each says when it dif
   every account, day and measure. People are counted by their login in each browser, so the several people working
   under one shared account count separately. It records accounts that are not administrators, never names,
   addresses, files or what anyone writes, and deletes everything after 14 days unless set otherwise under **server**.
-  Stepthrough without logins records nothing.
+  Stepthrough without logins records nothing. Time is counted in 5-minute stretches: someone is **in the app** for a
+  stretch in which they used the page, with a click, a key, scrolling, the pointer, a video playing or an upload in the
+  5 minutes before, while the page was in front; a tab left open and unused, or in the background, does not count.
+  **Making changes** counts the stretches in which a change was saved. Pages opened before Stepthrough 1.5.3 did not
+  say whether anyone was there, so for them the time in the app is estimated from what was done, and the report says
+  until when.
 - **One class at a time.** Progress, usage and traffic can each be narrowed to the accounts with one tag, such as the
   tag given to a class when its accounts were imported.
 - **Traffic.** Under **traffic** in the admin panel, administrators see how much goes in and out of the server, as it

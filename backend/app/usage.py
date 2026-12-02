@@ -9,7 +9,12 @@ What is recorded, and what is not:
   never names of people, addresses, file names or anything written in the app. The browser key is derived from the
   login's session, so the people working under one shared account can be counted apart without being identified;
   it changes when they log in again.
-- Being in the app is kept in five-minute slots: ``open`` for any request, ``working`` for a change.
+- Being in the app is kept in five-minute slots. ``active``: the browser said someone was using the page (a click, a
+  key, scrolling, the pointer, a video playing or an upload in the five minutes before, with the page in front; the
+  ``X-Stepthrough-Activity`` header the app sends with every request). ``working``: a change was saved (not a page
+  view or the presence a shared account sends by itself). Requests without that header (a page from before 1.5.3
+  still open, a video's own requests) leave ``open``, which the report counts only next to something done: before
+  1.5.3 every request did, and a tab left open, idle or hidden, counted as being in the app all day and night.
 - Events are kept ``usage_keep_days`` days (14 unless an administrator changes it under **server**; 0 records
   nothing, null keeps them for ever), then deleted every hour.
 
@@ -31,6 +36,12 @@ from .report_window import Window
 from .repository import delete_usage_before, insert_usage_events, list_usage_accounts, list_usage_events
 
 SLOT_MINUTES = 5
+# Sent by the browser with every request: someone is using the page, it is in front but nobody has used it for a slot, or
+# it is not in front (frontend/src/lib/activity.ts). Requests without it are counted as before (``open``).
+ACTIVITY_HEADER = "x-stepthrough-activity"
+ACTIVE, NOT_ACTIVE = "active", {"idle", "hidden"}
+# Changes the page makes by itself: what it reports about itself, and a shared account's presence. Not "working".
+AUTOMATIC_PATHS = {"/me/usage", "/me/presence"}
 FLUSH_SECONDS = 10
 FLUSH_EVENTS = 200
 TUTORIAL_LESSONS = 7
@@ -127,13 +138,30 @@ def record_login_failure() -> None:
         pass
 
 
-def note_activity(user: Any, working: bool) -> None:
-    """A request from a logged-in browser: at most one ``open`` (and one ``working``) per five-minute slot."""
+def presence_of(activity: str | None) -> str | None:
+    """The kind a request's ``X-Stepthrough-Activity`` leaves: ``active``, nothing when the page is idle or hidden, or
+    ``open`` when it does not say (a page from before 1.5.3, a video's own requests)."""
+    if activity == ACTIVE:
+        return "active"
+    if activity in NOT_ACTIVE:
+        return None
+    return "open"
+
+
+def is_change(method: str | None, path: str) -> bool:
+    """Whether a request saves a change someone made: not a read, and not what the page sends by itself."""
+    return method not in (None, "GET", "HEAD", "OPTIONS") and path not in AUTOMATIC_PATHS
+
+
+def note_activity(user: Any, working: bool, activity: str | None = None) -> None:
+    """A request from a logged-in browser: at most one presence (``active`` or ``open``, see ``presence_of``) and one
+    ``working`` per five-minute slot."""
     try:
         if not _counts(user) or not getattr(user, "browser", None):
             return
         slot = _slot(_now())
-        kinds = ("open", "working") if working else ("open",)
+        presence = presence_of(activity)
+        kinds = tuple(kind for kind in (presence, "working" if working else None) if kind)
         fresh = []
         with _log.lock:
             if _log.seen_slot != slot:
@@ -227,7 +255,7 @@ def accounts_tagged(names: dict[str, dict[str, Any]], tag: str | None) -> set[st
 
 # What the long table (``long=True``) counts per account and day; most events count once, slots their minutes.
 LONG_MEASURES = {
-    "open": "minutes in the app", "working": "minutes making changes", "login": "logins", "project_created": "projects",
+    "working": "minutes making changes", "login": "logins", "project_created": "projects",
     "recording_uploaded": "videos uploaded", "analysis_started": "analyses", "step_decided": "steps decided",
     "steps_decided": "steps decided", "step_annotated": "titles and notes", "step_added": "steps added",
     "screen_corrected": "pathway corrections", "screens_merged": "screens merged", "exported": "exports",
@@ -261,6 +289,20 @@ def report(window: Window, tag: str | None = None, long: bool = False) -> dict[s
     worked: dict[str, Counter] = defaultdict(Counter)  # minutes making changes, per account and local date
     invited: set[str] = set()
     closed_minutes: list[int] = []
+    # Being in the app is counted after the rest (see below): the slots each browser was present in, with the page it
+    # was on, and the slots in which it did something, which make an ``open`` slot from before 1.5.3 count.
+    presence: list[tuple[str, str, str, datetime, str, str]] = []
+    done: dict[str, set[datetime]] = defaultdict(set)
+
+    def account_stats(account_id: str) -> dict[str, Any]:
+        info = names.get(account_id, {"name": "a deleted account", "shared": False, "visitor": False})
+        return accounts.setdefault(account_id, {
+            "name": info["name"], "shared": info["shared"], "visitor": info.get("visitor", False), "browsers": set(), "open_minutes": 0, "working_minutes": 0,
+            "logins": 0, "projects": 0, "uploads": 0, "upload_minutes": 0.0, "analyses": 0, "analyses_failed": 0,
+            "accepted": 0, "rejected": 0, "annotations": 0, "steps_added": 0, "carried_over": 0, "duplicates": 0, "project_downloads": 0, "project_imports": 0, "merges": 0,
+            "exports": 0, "figures": 0, "tutorial_browsers": set(), "tutorial_finished": set(),
+            "corrections": 0, "comparisons": 0, "active_days": set(), "stage_minutes": dict.fromkeys(STAGES, 0),
+        })
 
     for date in window.dates():
         day[date] = {"date": date, "open": set(), "working": set(), "accounts": set(), "logins": 0, "analyses": 0, "decisions": 0}
@@ -278,35 +320,28 @@ def report(window: Window, tag: str | None = None, long: bool = False) -> dict[s
             continue
         if account_id is None:
             continue
+        if kind in ("active", "open"):
+            if browser:
+                presence.append((kind, browser, account_id, window.local(_slot(datetime.fromisoformat(row["at"]))), date, page_of.get(browser, "projects")))
+            continue
         if browser:
             browsers.add(browser)
-        info = names.get(account_id, {"name": "a deleted account", "shared": False, "visitor": False})
-        stats = accounts.setdefault(account_id, {
-            "name": info["name"], "shared": info["shared"], "visitor": info.get("visitor", False), "browsers": set(), "open_minutes": 0, "working_minutes": 0,
-            "logins": 0, "projects": 0, "uploads": 0, "upload_minutes": 0.0, "analyses": 0, "analyses_failed": 0,
-            "accepted": 0, "rejected": 0, "annotations": 0, "steps_added": 0, "carried_over": 0, "duplicates": 0, "project_downloads": 0, "project_imports": 0, "merges": 0,
-            "exports": 0, "figures": 0, "tutorial_browsers": set(), "tutorial_finished": set(),
-            "corrections": 0, "comparisons": 0, "active_days": set(), "stage_minutes": dict.fromkeys(STAGES, 0),
-        })
+            done[browser].add(window.local(_slot(datetime.fromisoformat(row["at"]))))
+        stats = account_stats(account_id)
         if browser:
             stats["browsers"].add(browser)
         if today is not None:
             today["accounts"].add(account_id)
         if long and kind in LONG_MEASURES:
-            amount = SLOT_MINUTES if kind in ("open", "working") else int(detail.get("count") or 1)
+            amount = SLOT_MINUTES if kind == "working" else int(detail.get("count") or 1)
             per_day[(account_id, date, LONG_MEASURES[kind])] += amount
-        if kind in ("open", "working"):
-            stats[f"{kind}_minutes"] += SLOT_MINUTES
-            (hour_open if kind == "open" else hour_working)[at.hour].add((date, browser))
+        if kind == "working":
+            stats["working_minutes"] += SLOT_MINUTES
+            hour_working[at.hour].add((date, browser))
             if today is not None:
-                today[kind].add(browser)
-            if kind == "open":
-                stage = page_of.get(browser or "", "projects")
-                stats["stage_minutes"][stage] += SLOT_MINUTES
-                totals[f"stage:{stage}"] += SLOT_MINUTES
-            else:
-                stats["active_days"].add(date)
-                worked[account_id][date] += SLOT_MINUTES
+                today["working"].add(browser)
+            stats["active_days"].add(date)
+            worked[account_id][date] += SLOT_MINUTES
         elif kind == "login":
             stats["logins"] += 1
             totals["logins"] += 1
@@ -393,6 +428,35 @@ def report(window: Window, tag: str | None = None, long: bool = False) -> dict[s
             elif kind == "tutorial_closed" and detail.get("minutes") is not None:
                 closed_minutes.append(detail["minutes"])
 
+    # Being in the app: each slot a browser was present, once. ``active`` slots count as they are; an ``open`` slot
+    # (a request that did not say whether someone was there, as every request before 1.5.3) only next to a slot in
+    # which the browser did something, so that a tab left open, idle or hidden, does not count all day and night.
+    counted: set[tuple[str, datetime]] = set()
+    estimated_minutes = 0
+    estimated_until: datetime | None = None
+    near = (timedelta(minutes=-SLOT_MINUTES), timedelta(0), timedelta(minutes=SLOT_MINUTES))
+    for kind, browser, account_id, at, date, stage in presence:
+        if (browser, at) in counted:
+            continue
+        if kind == "open":
+            if not any(at + step in done[browser] for step in near):
+                continue
+            estimated_minutes += SLOT_MINUTES
+            estimated_until = at if estimated_until is None else max(estimated_until, at)
+        counted.add((browser, at))
+        stats = account_stats(account_id)
+        browsers.add(browser)
+        stats["browsers"].add(browser)
+        stats["open_minutes"] += SLOT_MINUTES
+        stats["stage_minutes"][stage] += SLOT_MINUTES
+        totals[f"stage:{stage}"] += SLOT_MINUTES
+        hour_open[at.hour].add((date, browser))
+        if (today := day.get(date)) is not None:
+            today["open"].add(browser)
+            today["accounts"].add(account_id)
+        if long:
+            per_day[(account_id, date, "minutes in the app")] += SLOT_MINUTES
+
     def account_row(account_id: str, stats: dict[str, Any]) -> dict[str, Any]:
         return {
             **{key: value for key, value in stats.items() if not isinstance(value, set)},
@@ -419,6 +483,12 @@ def report(window: Window, tag: str | None = None, long: bool = False) -> dict[s
         **window.describe(),
         "tag": tag,
         "slot_minutes": SLOT_MINUTES,
+        # how much of the time in the app is estimated from what was done (pages from before 1.5.3), and up to when
+        "presence": {
+            "estimated_minutes": estimated_minutes,
+            # the moment itself (the slots above are in local time)
+            "estimated_until": (estimated_until - window.shift).isoformat() if estimated_until else None,
+        },
         "totals": {
             "browsers": len(browsers),
             "accounts": len(accounts),
