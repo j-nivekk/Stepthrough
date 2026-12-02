@@ -6892,6 +6892,41 @@ button:disabled {
   line-height: 1.2;
 }
 
+/* The display menu: what the figure shows besides its boxes (notes, detours, times, title and legend), behind one
+   button that says what is not as it starts. */
+.pathway-display {
+  position: relative;
+}
+
+.pathway-display-caret {
+  font-size: 10px;
+  text-decoration: none;
+}
+
+.pathway-display-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 10px);
+  z-index: 18;
+  display: grid;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  background: var(--analysis-surface);
+  color: var(--ink);
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+}
+
+.pathway-display-popover .pathway-control {
+  flex-wrap: wrap;
+}
+
+.pathway-display-popover .pathway-control-label {
+  min-width: 52px;
+}
+
 /* Changes to the selected box of the pathway, in a strip above the figure. It stays in view while a long
    chart scrolls, so a box picked further down can still be changed. */
 .pathway-editor {
@@ -12153,6 +12188,7 @@ button:disabled {
 [data-theme="dark"] .app-settings-panel,
 [data-theme="dark"] .analysis-toolbar-popover,
 [data-theme="dark"] .candidate-export-popover,
+[data-theme="dark"] .pathway-display-popover,
 [data-theme="dark"] .analysis-hint-float,
 [data-theme="dark"] .analysis-log-popover,
 [data-theme="dark"] .screen-choice-popover,

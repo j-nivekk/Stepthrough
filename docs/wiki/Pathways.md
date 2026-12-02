@@ -152,10 +152,10 @@ step and a move with the `origin` `researcher`, which no step leads to.
 | take a change back | **⌘Z** (Ctrl+Z), or **undo** above the chart |
 | keep the main way through on one row | **row** for a box (under **⋯**): **next to** the screen before it, or **on a row below** |
 | say that a trip went back where no step shows it | **return to** for its last screen or step (under **⋯**, or right-click) |
-| count only the steps an activity needs | **detours: left out**: trips off the main way that come back to it drop out of the counts and the numbers: their steps get letters, such as 13a |
+| count only the steps an activity needs | **display**, then **detours: left out**: trips off the main way that come back to it drop out of the counts and the numbers: their steps get letters, such as 13a |
 | name the parts of the walkthrough | select boxes and choose **phase…**, or **phases** above the chart |
-| move the notes | **notes: under screens**, **in a key** below the chart, or **off** |
-| leave out the times, or the title and legend | **show: times** and **title and legend** |
+| move the notes | **display**, then **notes: under screens**, **in a key** below the chart, or **off** |
+| leave out the times, or the title and legend | **display**, then **show: times** and **title and legend**. The **display** button says what is not as it starts, such as *notes in a key, no times* |
 | change the size on the page, and how many screens fit on a row | the slider: the smaller, the more screens on a row; **fit** goes back to the width of the window at a readable size. Beyond 100% the rows stay as they are, and the chart can be moved sideways |
 | save the chart | **download: svg** or **png** |
 

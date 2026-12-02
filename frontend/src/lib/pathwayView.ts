@@ -45,3 +45,18 @@ export function savePathwayView(view: PathwayView): void {
     // storage can be unavailable (private window, blocked site data); the view still works for this visit
   }
 }
+
+/** What the display button says: what the figure shows differently from how it starts, or "default". */
+export function pathwayDisplaySummary(view: PathwayView, hasDetours: boolean): string {
+  const changed: string[] = [];
+  if (view.notes !== defaultPathwayView.notes) {
+    changed.push(view.notes === 'key' ? 'notes in a key' : view.notes === 'hidden' ? 'no notes' : 'notes under screens');
+  }
+  if (hasDetours && view.countDetours !== defaultPathwayView.countDetours) {
+    changed.push(view.countDetours ? 'detours counted' : 'detours left out');
+  }
+  if (view.times !== defaultPathwayView.times) changed.push(view.times ? 'times' : 'no times');
+  if (view.caption !== defaultPathwayView.caption) changed.push(view.caption ? 'title and legend' : 'no title or legend');
+  if (!changed.length) return 'default';
+  return changed.length > 2 ? `${changed.length} changes` : changed.join(', ');
+}

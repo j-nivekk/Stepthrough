@@ -13,6 +13,7 @@ import { renderPathwayPng } from '../../lib/pathwayPng';
 import {
   clampPathwayZoom,
   loadPathwayView,
+  pathwayDisplaySummary,
   PATHWAY_ZOOM_MAX,
   PATHWAY_ZOOM_MIN,
   savePathwayView,
@@ -21,7 +22,7 @@ import {
 import { rangeFillStyle } from '../../lib/rangeFill';
 import { pathwayQueryOptions } from '../../lib/pathwayQuery';
 import { recordingAspect } from '../../lib/stepLayout';
-import { splitFilename } from '../../lib/utils';
+import { isCommandBarInput, splitFilename } from '../../lib/utils';
 import type { CandidateChanges, Pathway, PathwayDetail, PathwayStep, RecordingSummary, RunDetail } from '../../types';
 import { useElementWidth } from '../analysis/useElementWidth';
 import { holdPlace, keepPlace, type HeldPlace } from './holdPlace';
@@ -128,6 +129,28 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
   const [tutorialFromInvite, setTutorialFromInvite] = useState(false);
   // The phases panel, open on its list, on a stretch of steps for a new phase, or on a phase to change.
   const [phases, setPhases] = useState<PhaseRequest | null>(null);
+  // The display menu: notes, detours, times, title and legend. It closes with a click elsewhere, Escape, or the
+  // focus leaving it.
+  const [displayOpen, setDisplayOpen] = useState(false);
+  const displayRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!displayOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !displayRef.current?.contains(event.target)) setDisplayOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isCommandBarInput(event.target)) return;
+      event.stopPropagation();
+      setDisplayOpen(false);
+      displayRef.current?.querySelector<HTMLButtonElement>('[data-display-toggle]')?.focus();
+    };
+    window.addEventListener('pointerdown', closeOutside, true);
+    document.addEventListener('keydown', closeOnEscape, true);
+    return () => {
+      window.removeEventListener('pointerdown', closeOutside, true);
+      document.removeEventListener('keydown', closeOnEscape, true);
+    };
+  }, [displayOpen]);
 
   useEffect(() => {
     savePathwayView(view);
@@ -449,58 +472,89 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
               </button>
             ))}
           </div>
-          <div aria-label="where notes go" className="pathway-control" role="group">
-            <span className="pathway-control-label">notes</span>
-            {NOTES.map(([value, label, hint]) => (
-              <button
-                aria-pressed={view.notes === value}
-                className={`candidate-filter-tab ${view.notes === value ? 'active' : ''}`}
-                key={value}
-                onClick={() => setView((current) => ({ ...current, notes: value }))}
-                title={hint}
-                type="button"
+          <div className="pathway-control pathway-display" ref={displayRef}>
+            <span className="pathway-control-label">display</span>
+            <button
+              aria-controls="pathway-display-options"
+              aria-expanded={displayOpen}
+              aria-haspopup="dialog"
+              className={`candidate-filter-tab pathway-display-toggle ${displayOpen ? 'active' : ''}`}
+              data-display-toggle=""
+              onClick={() => setDisplayOpen((open) => !open)}
+              title="notes, optional detours, times, title and legend"
+              type="button"
+            >
+              {pathwayDisplaySummary(view, hasDetours)}
+              <span aria-hidden="true" className="pathway-display-caret">
+                ▾
+              </span>
+            </button>
+            {displayOpen ? (
+              <div
+                aria-label="what the figure shows"
+                className="pathway-display-popover"
+                id="pathway-display-options"
+                onBlur={(event) => {
+                  // tabbing out of it closes it; a click on its own background keeps it
+                  if (event.relatedTarget instanceof Node && !displayRef.current?.contains(event.relatedTarget)) setDisplayOpen(false);
+                }}
+                role="dialog"
               >
-                {label}
-              </button>
-            ))}
-          </div>
-          {hasDetours ? (
-            <div aria-label="optional detours" className="pathway-control" role="group">
-              <span className="pathway-control-label">detours</span>
-              {DETOURS.map(([value, label, hint]) => (
-                <button
-                  aria-pressed={view.countDetours === value}
-                  className={`candidate-filter-tab ${view.countDetours === value ? 'active' : ''}`}
-                  key={label}
-                  onClick={() => setView((current) => ({ ...current, countDetours: value }))}
-                  title={hint}
-                  type="button"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <div aria-label="what else to show" className="pathway-control" role="group">
-            <span className="pathway-control-label">show</span>
-            <button
-              aria-pressed={view.times}
-              className={`candidate-filter-tab ${view.times ? 'active' : ''}`}
-              onClick={() => setView((current) => ({ ...current, times: !current.times }))}
-              title="the time of each visit, next to its step number"
-              type="button"
-            >
-              times
-            </button>
-            <button
-              aria-pressed={view.caption}
-              className={`candidate-filter-tab ${view.caption ? 'active' : ''}`}
-              onClick={() => setView((current) => ({ ...current, caption: !current.caption }))}
-              title="the title above the chart and the legend below it"
-              type="button"
-            >
-              title and legend
-            </button>
+                <div aria-label="where notes go" className="pathway-control" role="group">
+                  <span className="pathway-control-label">notes</span>
+                  {NOTES.map(([value, label, hint]) => (
+                    <button
+                      aria-pressed={view.notes === value}
+                      className={`candidate-filter-tab ${view.notes === value ? 'active' : ''}`}
+                      key={value}
+                      onClick={() => setView((current) => ({ ...current, notes: value }))}
+                      title={hint}
+                      type="button"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {hasDetours ? (
+                  <div aria-label="optional detours" className="pathway-control" role="group">
+                    <span className="pathway-control-label">detours</span>
+                    {DETOURS.map(([value, label, hint]) => (
+                      <button
+                        aria-pressed={view.countDetours === value}
+                        className={`candidate-filter-tab ${view.countDetours === value ? 'active' : ''}`}
+                        key={label}
+                        onClick={() => setView((current) => ({ ...current, countDetours: value }))}
+                        title={hint}
+                        type="button"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <div aria-label="what else to show" className="pathway-control" role="group">
+                  <span className="pathway-control-label">show</span>
+                  <button
+                    aria-pressed={view.times}
+                    className={`candidate-filter-tab ${view.times ? 'active' : ''}`}
+                    onClick={() => setView((current) => ({ ...current, times: !current.times }))}
+                    title="the time of each visit, next to its step number"
+                    type="button"
+                  >
+                    times
+                  </button>
+                  <button
+                    aria-pressed={view.caption}
+                    className={`candidate-filter-tab ${view.caption ? 'active' : ''}`}
+                    onClick={() => setView((current) => ({ ...current, caption: !current.caption }))}
+                    title="the title above the chart and the legend below it"
+                    type="button"
+                  >
+                    title and legend
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
           <div aria-label="phases of the walkthrough" className="pathway-control" role="group">
             <span className="pathway-control-label">phases</span>
