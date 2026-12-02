@@ -254,7 +254,8 @@ export function AnalysisParametersPanel({
           onClick={onStartRun}
           type="button"
         >
-          {createRunPending ? 'running...' : 'run analysis'}
+          {/* pale says it cannot run; the words say why */}
+          {createRunPending ? 'running...' : !selectedRecordingId ? 'select a video first' : 'run analysis'}
         </button>
       </div>
 

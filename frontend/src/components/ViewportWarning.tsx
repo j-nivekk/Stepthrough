@@ -20,7 +20,7 @@ export function ViewportWarning({
         <h1>stepthrough works best with a larger window.</h1>
         <p>try making your browser window larger, or zoom out (ctrl or cmd and −).</p>
         <p className="viewport-warning-meta">
-          current window {currentWidth} × {currentHeight} · recommended minimum {minimumWidth} × {minimumHeight}
+          this window is {currentWidth} × {currentHeight}; stepthrough needs at least {minimumWidth} × {minimumHeight}.
         </p>
         <button className="analysis-task-link viewport-warning-dismiss" onClick={onDismiss} type="button">
           continue anyway
