@@ -22,7 +22,7 @@ export function SetPasswordScreen({ token, onDone }: SetPasswordScreenProps) {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (password !== again) {
-      setError('The two passwords differ.');
+      setError('the two passwords differ.');
       return;
     }
     setPending(true);
@@ -30,7 +30,7 @@ export function SetPasswordScreen({ token, onDone }: SetPasswordScreenProps) {
     try {
       onDone(await setPasswordWithLink(token, password));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not set the password.');
+      setError(caught instanceof Error ? caught.message.toLocaleLowerCase() : 'could not set the password.');
     } finally {
       setPending(false);
     }

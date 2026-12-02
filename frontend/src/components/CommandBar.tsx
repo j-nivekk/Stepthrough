@@ -26,6 +26,8 @@ import { useCommandLookup, useCommands } from '../lib/commandRegistry';
 
 const HISTORY_KEY = 'stepthrough.command-history.v1';
 const HISTORY_LENGTH = 50;
+/** Dispatched by the watermark's quiet "/" keycap so mouse users can open the bar too. */
+export const OPEN_COMMAND_BAR_EVENT = 'stepthrough:open-command-bar';
 /** How long what a command did stays on screen. */
 const SAID_MS = 2600;
 
@@ -107,11 +109,8 @@ export function CommandBar() {
 
   // a slash outside a text field opens the bar (not over a dialog that holds the page)
   useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (open || event.defaultPrevented || event.isComposing || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
-      if (isTyping(event.target) || document.querySelector('[aria-modal="true"], dialog[open]')) return;
-      if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
-      event.preventDefault();
+    function openBar() {
+      if (open || document.querySelector('[aria-modal="true"], dialog[open]')) return;
       returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setLine('/');
       setPanel(null);
@@ -121,8 +120,19 @@ export function CommandBar() {
       setHistoryAt(-1);
       setOpen(true);
     }
+    function onKeyDown(event: KeyboardEvent) {
+      if (open || event.defaultPrevented || event.isComposing || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      if (isTyping(event.target) || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
+      event.preventDefault();
+      openBar();
+    }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener(OPEN_COMMAND_BAR_EVENT, openBar);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener(OPEN_COMMAND_BAR_EVENT, openBar);
+    };
   }, [open]);
 
   useEffect(() => {

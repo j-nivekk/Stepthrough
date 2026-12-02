@@ -111,23 +111,39 @@ export function AppSettings({
           </div>
         </div>
         <p className="app-settings-hint">follows your system, or stays light or dark.</p>
-        <label className="app-settings-toggle-row">
+        <div className="app-settings-toggle-row">
           <span>performance monitor</span>
-          <input
-            checked={prefs.showPerfMonitor}
-            onChange={(e) => onChangePref('showPerfMonitor', e.target.checked)}
-            type="checkbox"
-          />
-        </label>
+          <div aria-label="performance monitor" className="app-settings-theme-switch" role="group">
+            {([false, true] as const).map((option) => (
+              <button
+                aria-pressed={prefs.showPerfMonitor === option}
+                className={`app-settings-theme-btn ${prefs.showPerfMonitor === option ? 'active' : ''}`}
+                key={String(option)}
+                onClick={() => onChangePref('showPerfMonitor', option)}
+                type="button"
+              >
+                {option ? 'on' : 'off'}
+              </button>
+            ))}
+          </div>
+        </div>
         <p className="app-settings-hint">shows a live fps readout in the bottom-left corner.</p>
-        <label className="app-settings-toggle-row">
+        <div className="app-settings-toggle-row">
           <span>small-window warning</span>
-          <input
-            checked={prefs.warnSmallWindow}
-            onChange={(e) => onChangePref('warnSmallWindow', e.target.checked)}
-            type="checkbox"
-          />
-        </label>
+          <div aria-label="small-window warning" className="app-settings-theme-switch" role="group">
+            {([false, true] as const).map((option) => (
+              <button
+                aria-pressed={prefs.warnSmallWindow === option}
+                className={`app-settings-theme-btn ${prefs.warnSmallWindow === option ? 'active' : ''}`}
+                key={String(option)}
+                onClick={() => onChangePref('warnSmallWindow', option)}
+                type="button"
+              >
+                {option ? 'on' : 'off'}
+              </button>
+            ))}
+          </div>
+        </div>
         <p className="app-settings-hint">covers the page when the window is smaller than it needs.</p>
       </div>
 

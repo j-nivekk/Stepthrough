@@ -492,7 +492,18 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
         {isExpanded && (
           <>
             {!isSelected && (
-              <div className="analysis-task-bar" aria-hidden="true">
+              <div
+                className={`analysis-task-bar ${
+                  run.status === 'failed'
+                    ? 'is-failed'
+                    : run.status === 'cancelled'
+                      ? 'is-cancelled'
+                      : run.status === 'queued'
+                        ? 'is-queued'
+                        : ''
+                }`}
+                aria-hidden="true"
+              >
                 <div className="analysis-task-bar-fill" style={{ width: isDone ? '100%' : formatPercent(run.progress) }} />
               </div>
             )}
@@ -621,7 +632,7 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
               onClick={onDeleteSelectedTasks}
               type="button"
             >
-              {bulkDeletePending ? 'deleting...' : 'delete selected'}
+              {bulkDeletePending ? 'deleting…' : 'delete selected'}
             </button>
             <button
               className="analysis-task-link subtle"
@@ -629,7 +640,7 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
               onClick={onExportSelectedTasks}
               type="button"
             >
-              {bulkExportPending ? 'exporting...' : 'export selected'}
+              {bulkExportPending ? 'exporting…' : 'export selected'}
             </button>
             <button
               className="analysis-task-link subtle"

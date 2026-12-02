@@ -203,7 +203,7 @@ export function StableParametersSection({
               onClick={() => setEditingAreas((open) => !open)}
               type="button"
             >
-              {editingAreas ? 'done' : stable.ignore_regions.length ? `edit (${stable.ignore_regions.length})` : 'draw...'}
+              {editingAreas ? 'done' : stable.ignore_regions.length ? `edit (${stable.ignore_regions.length})` : 'draw…'}
             </button>
           </div>
           {resetButton('ignore_regions', 'ignore areas')}

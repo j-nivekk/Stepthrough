@@ -112,7 +112,7 @@ function ConfirmDialog({ request, onAnswer }: { request: ConfirmRequest; onAnswe
         aria-describedby={request.detail ? detailId : undefined}
         aria-labelledby={titleId}
         aria-modal="true"
-        className={`confirm-dialog ${request.caution ? 'is-caution' : ''}`}
+        className={`confirm-dialog ${request.caution ? 'is-caution' : ''} ${request.danger ? 'is-danger' : ''}`}
         ref={dialogRef}
         role="alertdialog"
       >

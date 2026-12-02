@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { APP_COMMIT, APP_VERSION, BUILD_LABEL, DOI, REPOSITORY_URL, VERSION_LABEL } from '../lib/buildInfo';
+import { OPEN_COMMAND_BAR_EVENT } from './CommandBar';
 import { HowItWorksDemo } from './howItWorks/HowItWorksDemo';
 import { PathwayTutorial } from './pathwayTutorial/PathwayTutorial';
 import { WHATS_NEW_VERSION, WhatsNewTour } from './WhatsNewTour';
@@ -128,6 +129,20 @@ export function AppWatermark({ accountLabel, withSettings = false, openPanel, on
         >
           about
         </button>
+        {withSettings ? (
+          <button
+            aria-label="open command bar"
+            className="app-watermark-command"
+            onClick={() => {
+              setPanel(null);
+              window.dispatchEvent(new Event(OPEN_COMMAND_BAR_EVENT));
+            }}
+            title="open command bar (/)"
+            type="button"
+          >
+            /
+          </button>
+        ) : null}
       </div>
       {showAbout ? (
         // The same grey panel as account and settings: a header to close it by, then its sections.

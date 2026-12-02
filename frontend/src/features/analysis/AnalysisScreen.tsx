@@ -3170,18 +3170,7 @@ export function AnalysisScreen({
               <div className="analysis-detail-copy">
                 <div className="run-title-row">
                   <h2>{selectedRecordingSummary?.filename ?? selectedRun.summary.recording_id}</h2>
-                  {!isCompletedReview ? (
-                    <span className={`status-pill ${selectedRun.summary.status}`}>
-                      {selectedRun.summary.status.replace('_', ' ')}
-                    </span>
-                  ) : null}
                 </div>
-                {!isCompletedReview && selectedRun.summary.message ? (
-                  <p className="muted">
-                    {selectedRun.summary.message}
-                    {formatAnalysisWait(selectedRun.summary) ? `; ${formatAnalysisWait(selectedRun.summary)}` : ''}
-                  </p>
-                ) : null}
               </div>
               <div className="analysis-detail-side">
                 <p className="analysis-detail-meta">{formatRunTiming(selectedRun.summary)}</p>
@@ -3208,11 +3197,57 @@ export function AnalysisScreen({
               </div>
             ) : null}
 
-            {!isCompletedReview ? (
-              <div className="analysis-task-bar" aria-hidden="true">
-                <div className="analysis-task-bar-fill" style={{ width: formatPercent(selectedRun.summary.progress) }} />
-              </div>
-            ) : null}
+            {!isCompletedReview ? (() => {
+              const status = selectedRun.summary.status;
+              const tone =
+                status === 'failed'
+                  ? 'failed'
+                  : status === 'cancelled'
+                    ? 'cancelled'
+                    : status === 'queued'
+                      ? 'queued'
+                      : 'running';
+              const statusLabel =
+                status === 'cancelled' ? 'aborted' : status === 'awaiting_fallback' ? 'awaiting fallback' : status;
+              const detailText = selectedRun.summary.message?.trim()
+                ? selectedRun.summary.message.trim().toLocaleLowerCase()
+                : formatPhase(selectedRun.summary.phase);
+              const waitText = formatAnalysisWait(selectedRun.summary);
+              const progressPct = Math.max(0, Math.min(100, Math.round(selectedRun.summary.progress * 100)));
+              const indeterminate = tone === 'queued' && progressPct === 0;
+              return (
+                <div aria-live="polite" className={`analysis-run-status is-${tone}`} role="status">
+                  <div className="analysis-run-status-head">
+                    <div className="analysis-run-status-main">
+                      <span aria-hidden="true" className="analysis-run-status-dot" />
+                      <span className="analysis-run-status-label">{statusLabel}</span>
+                      {detailText && detailText !== statusLabel ? (
+                        <span className="analysis-run-status-message">{detailText}</span>
+                      ) : null}
+                    </div>
+                    <div className="analysis-run-status-meta">
+                      {waitText ? <span className="analysis-run-status-wait">{waitText}</span> : null}
+                      {!indeterminate ? (
+                        <span className="analysis-run-status-percent">{formatPercent(selectedRun.summary.progress)}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div
+                    aria-label={`${statusLabel}, ${indeterminate ? 'waiting to start' : `${progressPct} percent`}`}
+                    aria-valuemax={100}
+                    aria-valuemin={0}
+                    aria-valuenow={indeterminate ? undefined : progressPct}
+                    className={`analysis-run-status-track ${indeterminate ? 'is-indeterminate' : ''}`}
+                    role="progressbar"
+                  >
+                    <div
+                      className="analysis-run-status-fill"
+                      style={indeterminate ? undefined : { width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })() : null}
 
             {canReviewCandidates && isCompletedReview ? (
               <div className="review-mode-bar" ref={reviewModeBarRef}>
@@ -3263,7 +3298,7 @@ export function AnalysisScreen({
                       onClick={() => togglePopover('export')}
                       type="button"
                     >
-                      {exportRunPending ? 'exporting...' : 'export'}
+                      {exportRunPending ? 'exporting…' : 'export'}
                     </button>
                     {openPopover === 'export' ? (
                       <div className="candidate-export-popover">
@@ -3571,7 +3606,7 @@ export function AnalysisScreen({
                         </>
                       ) : null}
                       {timelineCandidates.map((candidate) => {
-                        const tooltip = `${candidate.candidate_origin === 'manual' ? 'manual ' : ''}${stepNumbers.get(candidate.id)?.name ?? 'step'} • ${candidate.timestamp_tc} • ${candidate.status}`;
+                        const tooltip = `${candidate.candidate_origin === 'manual' ? 'manual ' : ''}${stepNumbers.get(candidate.id)?.name ?? 'step'} · ${candidate.timestamp_tc} · ${candidate.status}`;
                         const pinPct = Math.min(
                           100,
                           Math.max(
@@ -3602,7 +3637,7 @@ export function AnalysisScreen({
                         <span
                           aria-hidden="true"
                           className="candidate-timeline-pin pending manual-pending active"
-                          data-tooltip={`manual mark • ${formatPlaybackTimestamp(item.timestampMs)}`}
+                          data-tooltip={`manual mark · ${formatPlaybackTimestamp(item.timestampMs)}`}
                           key={item.id}
                           style={{
                             left: `${Math.min(

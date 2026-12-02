@@ -104,7 +104,7 @@ export function EditableName({
       setError('');
       return true;
     } catch (renameError) {
-      setError(renameError instanceof Error ? renameError.message : 'Could not rename.');
+      setError(renameError instanceof Error ? renameError.message.toLocaleLowerCase() : 'could not rename.');
       return false;
     } finally {
       saving.current = false;

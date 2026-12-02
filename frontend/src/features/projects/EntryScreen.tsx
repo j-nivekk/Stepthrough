@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { EditableName } from '../../components/EditableName';
+import { PlaceholderRows } from '../../components/Placeholders';
 import { StageNavigator } from '../../components/StageNavigator';
 import { formatProjectSummary } from '../../lib/formatters';
 import { projectImportsElsewhere } from '../../lib/live';
@@ -158,14 +159,14 @@ export function EntryScreen({
           </form>
 
           <div className="entry-side">
-            <p className="entry-helper-copy">or select an existing project...</p>
+            <p className="entry-helper-copy">or select an existing project…</p>
             <button
               aria-expanded={showImport}
               className="entry-helper-copy entry-helper-link"
               onClick={() => setImportOpen((open) => !open)}
               type="button"
             >
-              or import a project...
+              or import a project…
             </button>
             {showImport ? (
               <label
@@ -266,7 +267,7 @@ export function EntryScreen({
                   onClick={() => onProjectSortChange('name')}
                   type="button"
                 >
-                  a-z
+                  a–z
                 </button>
               </div>
             </div>
@@ -344,6 +345,9 @@ export function EntryScreen({
                   </div>
                 </div>
               ))}
+              {projectsLoading && !projects.length ? (
+                <PlaceholderRows count={4} label="loading projects" />
+              ) : null}
               {projectsStatusMessage && <p className="entry-empty-copy">{projectsStatusMessage}</p>}
               {!projectsStatusMessage && !projects.length && !projectsLoading && (
                 <p className="entry-empty-copy">no existing projects yet.</p>

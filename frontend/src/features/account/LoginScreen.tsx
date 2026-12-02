@@ -21,7 +21,7 @@ export function LoginScreen({ onLoggedIn, setupNeeded = false }: LoginScreenProp
     try {
       onLoggedIn(await logIn(name.trim(), password));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not log in.');
+      setError(caught instanceof Error ? caught.message.toLocaleLowerCase() : 'could not log in.');
       setPassword('');
     } finally {
       setPending(false);

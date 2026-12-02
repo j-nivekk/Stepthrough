@@ -27,6 +27,7 @@
 :root {
   color-scheme: light;
   font-family: "Inter", "Avenir Next", "Helvetica Neue", "Trebuchet MS", sans-serif;
+  --font-mono: "Maple Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   line-height: 1.5;
   font-weight: 400;
   /* Motion: three lengths and two curves for every transition (the pathway tutorial's demonstrations excepted).
@@ -211,6 +212,62 @@ input[type='range']::-moz-range-thumb {
   background: var(--accent);
 }
 
+/* Flat square checkboxes matching Stepthrough's 0px architectural grammar (steps, tasks, users, pop-up flag). */
+input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex-shrink: 0;
+  border: 1px solid rgba(var(--ink-rgb), 0.36);
+  border-radius: 0;
+  background: var(--field-bg);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  vertical-align: middle;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+
+input[type='checkbox']:hover:not(:disabled) {
+  border-color: rgba(var(--ink-rgb), 0.68);
+}
+
+input[type='checkbox']:checked,
+input[type='checkbox']:indeterminate {
+  border-color: var(--success);
+  background: var(--success);
+}
+
+input[type='checkbox']:checked::before {
+  content: '';
+  width: 8px;
+  height: 5px;
+  border-left: 1.7px solid #fff;
+  border-bottom: 1.7px solid #fff;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+input[type='checkbox']:indeterminate::before {
+  content: '';
+  width: 7px;
+  height: 1.7px;
+  background: #fff;
+}
+
+input[type='checkbox']:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.42);
+  outline-offset: 2px;
+}
+
+input[type='checkbox']:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -345,6 +402,39 @@ a {
   color: rgba(var(--ink-rgb), 0.78);
 }
 
+/* Quiet Maple Mono "/" keycap in the watermark bar so newcomers can discover the slash command bar. */
+.app-watermark-command {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid rgba(var(--ink-rgb), 0.22);
+  background: transparent;
+  color: rgba(var(--ink-rgb), 0.5);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
+}
+
+.app-watermark-command:hover,
+.app-watermark-command:focus-visible {
+  color: var(--ink);
+  border-color: rgba(var(--ink-rgb), 0.52);
+  background: rgba(var(--ink-rgb), 0.05);
+}
+
+.app-watermark-command:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.4);
+  outline-offset: 2px;
+}
+
 /* "about", in the grey panel of account and settings (.app-settings-panel): its text, its guides and links. */
 .app-about-text {
   margin: 0;
@@ -370,7 +460,7 @@ a {
   line-height: 1.4;
   color: var(--text);
   text-decoration: underline;
-  text-decoration-color: rgba(0, 0, 0, 0.3);
+  text-decoration-color: rgba(var(--ink-rgb), 0.3);
   text-underline-offset: 2px;
   cursor: pointer;
 }
@@ -404,6 +494,18 @@ a {
   place-items: center;
   padding: 16px;
   background: rgba(0, 0, 0, 0.18);
+  animation: confirm-overlay-in var(--motion-fast) var(--ease-out);
+}
+
+@keyframes confirm-overlay-in {
+  from { opacity: 0; }
+}
+
+@keyframes confirm-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 .confirm-dialog {
@@ -414,6 +516,21 @@ a {
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
   display: grid;
   gap: 8px;
+  animation: confirm-dialog-in var(--motion-base) var(--ease-out);
+}
+
+/* Destructive confirmations: a quiet 3px danger rail along the left edge gives immediate gravitas. */
+.confirm-dialog.is-danger {
+  box-shadow:
+    inset 3px 0 0 var(--danger),
+    0 12px 36px rgba(0, 0, 0, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirm-overlay,
+  .confirm-dialog {
+    animation: none;
+  }
 }
 
 .confirm-dialog-message {
@@ -1333,7 +1450,7 @@ a {
 .pt-lesson code,
 .pt-json th,
 .pt-json td {
-  font-family: 'Menlo', 'Consolas', monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
@@ -1838,6 +1955,20 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 
 /* ── app settings panel ─────────────────────────────────────────────────── */
 
+@keyframes panel-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes panel-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
 .app-settings-panel {
   position: fixed;
   right: 40px;
@@ -1850,6 +1981,13 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   display: flex;
   flex-direction: column;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+  animation: panel-rise var(--motion-fast) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-settings-panel {
+    animation: none;
+  }
 }
 
 .app-settings-header {
@@ -1928,7 +2066,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .app-settings-code {
-  font-family: 'Menlo', 'Consolas', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   background: rgba(var(--ink-rgb), 0.1);
   padding: 1px 4px;
@@ -1969,14 +2107,16 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: transparent;
   padding: 1px 7px;
   font-size: 11px;
-  border-radius: 4px;
+  border-radius: 0;
   cursor: pointer;
   color: rgba(var(--ink-rgb), 0.6);
   line-height: 1.6;
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
 }
 
 .app-settings-action-btn:hover:not(:disabled) {
   background: rgba(var(--ink-rgb), 0.06);
+  color: var(--ink);
 }
 
 .app-settings-action-btn:disabled {
@@ -1997,10 +2137,11 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: var(--danger);
   color: #fff;
   padding: 2px 9px;
-  border-radius: 4px;
+  border-radius: 0;
   font-size: 11px;
   cursor: pointer;
   line-height: 1.6;
+  transition: background-color var(--motion-fast) var(--ease-out);
 }
 
 .app-settings-danger-btn:hover:not(:disabled) {
@@ -2684,8 +2825,8 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .import-dropzone {
   position: relative;
   min-height: 107px;
-  border: 2px dashed #7a7a7a;
-  border-radius: 4px;
+  border: 1px dashed rgba(var(--ink-rgb), 0.34);
+  border-radius: 0;
   background: var(--analysis-surface);
   padding: 20px 28px;
   display: flex;
@@ -2698,6 +2839,13 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   line-height: 1.25;
   text-align: center;
   cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
+}
+
+.import-dropzone:hover:not(.disabled) {
+  border-color: rgba(var(--ink-rgb), 0.58);
 }
 
 .import-dropzone-note {
@@ -3121,13 +3269,8 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .analysis-mode-button:focus-visible,
 .analysis-tuning-summary:focus-visible,
 .analysis-video-select-button:focus-visible {
-  outline: 2px solid rgba(72, 175, 124, 0.32);
+  outline: 2px solid rgba(72, 175, 124, 0.38);
   outline-offset: 3px;
-  border-radius: 8px;
-}
-
-.analysis-tuning-summary:focus-visible {
-  border-radius: 4px;
 }
 
 .analysis-pill.success {
@@ -3910,14 +4053,30 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 
 .analysis-task-bar {
   width: 100%;
-  height: 12px;
-  background: var(--analysis-surface);
+  height: 6px;
+  background: rgba(var(--ink-rgb), 0.1);
   overflow: hidden;
 }
 
 .analysis-task-bar-fill {
   height: 100%;
   background: #48af7c;
+  transition: width var(--motion-slow) var(--ease-out);
+}
+
+.analysis-task-bar.is-failed .analysis-task-bar-fill {
+  background: var(--danger);
+}
+
+.analysis-task-bar.is-cancelled .analysis-task-bar-fill,
+.analysis-task-bar.is-queued .analysis-task-bar-fill {
+  background: rgba(var(--ink-rgb), 0.36);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-task-bar-fill {
+    transition: none;
+  }
 }
 
 /* Settings wrap as whole items: stable-screen runs list up to seven, and a fixed five-column grid
@@ -3998,6 +4157,14 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   display: grid;
   gap: 10px;
   z-index: 8;
+  animation: panel-drop var(--motion-fast) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-toolbar-popover,
+  .candidate-export-popover {
+    animation: none;
+  }
 }
 
 .analysis-toolbar-popover-right,
@@ -4277,13 +4444,17 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   height: 6px;
   background: #8c58f4;
   transform: rotate(45deg);
+  transition: transform var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out);
+}
+
+.analysis-dirty-reset:hover .analysis-dirty-reset-glyph {
+  transform: rotate(135deg) scale(1.15);
 }
 
 .analysis-dirty-reset:focus-visible,
 .analysis-star-reset:focus-visible {
-  outline: 2px solid rgba(140, 88, 244, 0.32);
+  outline: 2px solid rgba(140, 88, 244, 0.42);
   outline-offset: 4px;
-  border-radius: 6px;
 }
 
 .analysis-parameter-group {
@@ -4380,6 +4551,26 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   fill: #8c58f4;
   transform: rotate(1deg);
   transform-origin: center;
+  transition: transform var(--motion-fast) var(--ease-out), fill var(--motion-fast) var(--ease-out);
+}
+
+.analysis-star-reset:hover .analysis-star-reset-shape {
+  transform: rotate(-2deg) scale(1.03);
+}
+
+.analysis-star-reset[aria-expanded='true'] .analysis-star-reset-shape {
+  transform: rotate(3deg);
+}
+
+.analysis-star-reset:active .analysis-star-reset-shape {
+  transform: rotate(0deg) scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-dirty-reset-glyph,
+  .analysis-star-reset-shape {
+    transition: none;
+  }
 }
 
 .analysis-star-reset-label {
@@ -5202,6 +5393,176 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   font-size: 14px;
 }
 
+/* Review-area running/queued/failed/aborted status & progress strip: matches the tasks column's
+   "green means go" language, flat architectural surfaces, and tabular progress readouts. */
+.analysis-run-status {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  background: var(--analysis-surface);
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 rgba(var(--ink-rgb), 0.28);
+}
+
+.analysis-run-status.is-running {
+  background: rgba(72, 175, 124, 0.1);
+  box-shadow: inset 2px 0 0 #48af7c;
+}
+
+.analysis-run-status.is-failed {
+  background: rgba(177, 69, 60, 0.08);
+  box-shadow: inset 2px 0 0 var(--danger);
+}
+
+.analysis-run-status.is-cancelled {
+  background: var(--analysis-surface-muted);
+  box-shadow: inset 2px 0 0 rgba(var(--ink-rgb), 0.36);
+}
+
+.analysis-run-status-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
+
+.analysis-run-status-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.analysis-run-status-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(var(--ink-rgb), 0.36);
+}
+
+.analysis-run-status.is-running .analysis-run-status-dot {
+  background: #48af7c;
+  animation: analysis-task-live-dot 1.6s ease-in-out infinite;
+}
+
+.analysis-run-status.is-queued .analysis-run-status-dot {
+  background: transparent;
+  border: 1.5px solid rgba(var(--ink-rgb), 0.45);
+}
+
+.analysis-run-status.is-failed .analysis-run-status-dot {
+  border-radius: 0;
+  background: var(--danger);
+}
+
+.analysis-run-status.is-cancelled .analysis-run-status-dot {
+  border-radius: 0;
+  background: rgba(var(--ink-rgb), 0.4);
+}
+
+.analysis-run-status-label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.analysis-run-status.is-running .analysis-run-status-label {
+  color: var(--success);
+}
+
+.analysis-run-status.is-failed .analysis-run-status-label {
+  color: var(--danger);
+}
+
+.analysis-run-status.is-queued .analysis-run-status-label,
+.analysis-run-status.is-cancelled .analysis-run-status-label {
+  color: rgba(var(--ink-rgb), 0.72);
+}
+
+.analysis-run-status-message {
+  font-size: 13px;
+  line-height: 1.3;
+  color: rgba(var(--ink-rgb), 0.68);
+}
+
+.analysis-run-status-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.analysis-run-status-wait {
+  font-size: 12px;
+  color: rgba(var(--ink-rgb), 0.56);
+}
+
+.analysis-run-status-percent {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.analysis-run-status.is-running .analysis-run-status-percent {
+  color: var(--success);
+}
+
+.analysis-run-status.is-failed .analysis-run-status-percent {
+  color: var(--danger);
+}
+
+.analysis-run-status-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(var(--ink-rgb), 0.1);
+  overflow: hidden;
+}
+
+.analysis-run-status-fill {
+  height: 100%;
+  width: 0;
+  background: #48af7c;
+  transition: width var(--motion-slow) var(--ease-out);
+}
+
+.analysis-run-status.is-failed .analysis-run-status-fill {
+  background: var(--danger);
+}
+
+.analysis-run-status.is-cancelled .analysis-run-status-fill,
+.analysis-run-status.is-queued .analysis-run-status-fill {
+  background: rgba(var(--ink-rgb), 0.36);
+}
+
+.analysis-run-status-track.is-indeterminate .analysis-run-status-fill {
+  width: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(var(--ink-rgb), 0.24) 0 6px,
+    transparent 6px 12px
+  );
+  background-size: 17px 17px;
+  animation: live-stripes-drift 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-run-status.is-running .analysis-run-status-dot,
+  .analysis-run-status-track.is-indeterminate .analysis-run-status-fill {
+    animation: none;
+  }
+
+  .analysis-run-status-fill {
+    transition: none;
+  }
+}
+
 .analysis-run-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5650,16 +6011,20 @@ button:disabled {
   color: var(--danger);
 }
 
-.status-pill.pending,
-.status-pill.queued,
 .status-pill.running,
-.status-pill.info,
-.status-pill.exporting,
 .status-pill.probing,
 .status-pill.primary_scan,
 .status-pill.primary_extract {
-  background: rgba(47, 100, 130, 0.14);
-  color: var(--info);
+  background: rgba(72, 175, 124, 0.14);
+  color: var(--success);
+}
+
+.status-pill.pending,
+.status-pill.queued,
+.status-pill.info,
+.status-pill.exporting {
+  background: rgba(var(--ink-rgb), 0.08);
+  color: rgba(var(--ink-rgb), 0.72);
 }
 
 .disclosure-card {
@@ -11754,7 +12119,7 @@ button:disabled {
    app's warm ones, so that it reads as a tool laid over the page. Commands and what they take are in Maple Mono, what
    they do in Inter. Inner content is constrained to a readable width on wide monitors while the bar stays edge-to-edge. */
 .command-bar {
-  --command-mono: "Maple Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --command-mono: var(--font-mono);
   position: fixed;
   z-index: 60;
   left: 0;
@@ -12164,6 +12529,26 @@ button:disabled {
   color: var(--text);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="dark"] .confirm-dialog.is-danger {
+  box-shadow:
+    inset 3px 0 0 var(--danger),
+    0 18px 48px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="dark"] .analysis-run-status.is-running {
+  background: rgba(82, 190, 137, 0.12);
+  box-shadow: inset 2px 0 0 #52be89;
+}
+
+[data-theme="dark"] .analysis-run-status.is-running .analysis-run-status-dot,
+[data-theme="dark"] .analysis-run-status.is-running .analysis-run-status-fill {
+  background: #52be89;
+}
+
+[data-theme="dark"] .analysis-run-status.is-failed {
+  background: rgba(224, 108, 98, 0.12);
 }
 
 [data-theme="dark"] .confirm-dialog.is-caution {

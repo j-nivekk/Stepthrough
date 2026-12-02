@@ -103,8 +103,8 @@ export function ImportScreen({
             <p className="import-section-title">import videos</p>
             <p className="import-status-copy">
               {uploadedCount} {uploadedCount === 1 ? 'video' : 'videos'} imported
-              {onTheWay ? ` • ${onTheWay} uploading` : ''}
-              {failedCount ? ` • ${failedCount} failed` : ''}
+              {onTheWay ? ` · ${onTheWay} uploading` : ''}
+              {failedCount ? ` · ${failedCount} failed` : ''}
             </p>
           </div>
 
