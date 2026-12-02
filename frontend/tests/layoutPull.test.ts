@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  MIN_PULL_MS,
   PRE_SNAP_MAX,
   PULL_EVENT_MAX,
   PULL_THRESHOLD,
   SETTLE_IDLE_MS,
+  leakedPull,
   createPullState,
   normalizeUpwardDelta,
   onPullRelease,
@@ -41,7 +43,8 @@ test('pulling upward at the top slides toward workspace and snaps once threshold
   let lastVisual = 0;
   let triggered = false;
 
-  const maxTicks = Math.ceil(PULL_THRESHOLD / 40) + 2;
+  // a steady pull: 40px every 20ms, enough ticks for both the distance and the time it takes
+  const maxTicks = Math.max(Math.ceil(PULL_THRESHOLD / 40), Math.ceil(MIN_PULL_MS / 20)) + 2;
   for (let i = 0; i < maxTicks; i += 1) {
     const step = onWheelPull(state, { deltaY: -40, deltaMode: 0, scrollY: 0, nowMs: 1000 + i * 20 });
     state = step.state;
@@ -52,7 +55,7 @@ test('pulling upward at the top slides toward workspace and snaps once threshold
       assert.equal(state.pull, 0);
       break;
     }
-    assert.ok(step.visual > lastVisual);
+    assert.ok(step.visual >= lastVisual);
     assert.ok(step.visual <= PRE_SNAP_MAX);
     lastVisual = step.visual;
   }
@@ -128,4 +131,51 @@ test('a wheel event arriving at the top before the scroll event still arms the f
   const decay = onWheelPull(state, { deltaY: -18, deltaMode: 0, scrollY: 0, nowMs: 1032 });
   assert.equal(decay.visual, 0);
   assert.equal(decay.consume, false);
+});
+
+/** Feed upward ticks (deltaY, ms since the start) at the top of the page; whether it switched, and the last state. */
+function pull(ticks: Array<[number, number]>, from = createPullState(0)) {
+  let state = from;
+  for (const [deltaY, at] of ticks) {
+    const step = onWheelPull(state, { deltaY, deltaMode: 0, scrollY: 0, nowMs: 1000 + at });
+    state = step.state;
+    if (step.triggered) return { switched: true, state };
+  }
+  return { switched: false, state };
+}
+
+test('a quick burst at the top never switches, however far it goes', () => {
+  // twenty big ticks in 190ms: far past the threshold, but not for long enough
+  const burst = pull(Array.from({ length: 20 }, (_, i) => [-120, i * 10] as [number, number]));
+  assert.equal(burst.switched, false);
+  assert.ok(burst.state.pull < PULL_THRESHOLD);
+});
+
+test('a wheel spun steadily switches; the same notches spread out leak away', () => {
+  const notch = -120; // one notch of a mouse wheel, capped to PULL_EVENT_MAX
+  const steady = pull(Array.from({ length: 14 }, (_, i) => [notch, i * 50] as [number, number]));
+  assert.equal(steady.switched, true);
+  // extra notches after reaching the top, a fifth of a second apart, never add up
+  const spread = pull(Array.from({ length: 30 }, (_, i) => [notch, i * 200] as [number, number]));
+  assert.equal(spread.switched, false);
+  assert.ok(spread.state.pull < PULL_THRESHOLD / 2);
+  assert.equal(leakedPull(100, 50), 100);
+  assert.ok(Math.abs(leakedPull(100, 280) - 50) < 0.001);
+});
+
+test('an upward flick at the top coasts out without switching; a hand pulling on does switch', () => {
+  // a flick: big deltas that only get smaller, sixty a second, as a trackpad's inertia sends them
+  const flick: Array<[number, number]> = [];
+  for (let i = 0, delta = 90; delta >= 1; i += 1, delta *= 0.9) flick.push([-delta, i * 16]);
+  assert.equal(pull(flick).switched, false);
+  // a hard flick: long at the cap, then coasting on for a second; it reaches the detent but never switches
+  const hard: Array<[number, number]> = [];
+  for (let i = 0, delta = 400; delta >= 1; i += 1, delta *= 0.93) hard.push([-delta, i * 16]);
+  const coasted = pull(hard);
+  assert.equal(coasted.switched, false);
+  assert.ok(coasted.state.pull >= PULL_THRESHOLD - 1);
+  // a hand: uneven deltas, kept up for half a second
+  const hand: Array<[number, number]> = Array.from({ length: 40 }, (_, i) => [-(20 + (i % 3) * 8), i * 16]);
+  assert.equal(pull(hand).switched, true);
+  assert.equal(PULL_EVENT_MAX, 52);
 });
