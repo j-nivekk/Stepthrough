@@ -10,14 +10,15 @@ regenerate the recordings and repeat the numbers. The one exception is marked as
 apps in [section 4](#4-labels-and-screens-the-web-tester) were made by hand on a phone, and are not published.
 
 The numbers below were measured on a Mac (Apple M4) with FFmpeg 9.0.2, OpenCV 4.10 and Python 3.12.
-[Section 6](#6-reproducing-these-numbers) shows how to repeat them.
+[Section 7](#7-reproducing-these-numbers) shows how to repeat them.
 
 They were first measured on 8 November 2026 with engine version 1.0.0, and all of them again on 25 November 2026
 with version 1.2.0. The steps were the same in both, as they were with version 1.1.0 where that was measured, so only
 the labels differ. Version 1.1.0 recognises a pop-up whatever dark colour dims the screen under it, also when dark
 areas such as a header bar sit beside it, and gives a pop-up that closes a label of its own (*modal closed*). Version
 1.2.0 compares the screenshots with each other, for the labels and for which steps show the same screen.
-[Section 4](#4-labels-and-screens-the-web-tester) measures that.
+[Section 4](#4-labels-and-screens-the-web-tester) measures that. The feed baselines in [section 5](#5-feeds) were
+measured on 5 December 2026.
 
 ## Summary
 
@@ -29,13 +30,17 @@ areas such as a header bar sit beside it, and gives a pop-up that closes a label
   screenshot. The only extra step was a dialog closing, which is a real screen.
 - **Computers and tablets are weaker.** Typing into a field is split into several steps, and on a computer
   the step can show unfinished text. On a computer, scrolling through a list whose rows look alike can be
-  missed. Lowering the smallest change fixes both (see [section 5](#5-limits-and-edge-cases)).
+  missed. Lowering the smallest change fixes both (see [section 6](#6-limits-and-edge-cases)).
 - **A moving mouse pointer** lowers F1 to 0.84 on the small test recordings.
 - **Labels and screens.** On 22 recordings of mock apps in a browser, the labels of version 1.2.0 fit 93 % of the
   changes (88 % on the scripts kept apart), where those of 1.1.0 fitted 78 % (73 %). Returns to an earlier screen
   were known again 35 of 37 times (24 of 25), where 1.1.0 knew 27 (18). On the drawn scenarios, labels fit 69 to 78 %
   (62 to 64 % before), and at the sizes of phones 90 % (70 %). Labels of typing and of full-screen video swipes are
   still mostly wrong. Check labels, and treat them as hints rather than as data.
+- **Feeds.** Stable screens is not made for short-video feeds, where the video never stops: with default settings it
+  finds 1 of the 11 and 1 of the 16 items of two TikTok recordings. Ignore areas that leave only the caption strip
+  find 9 of 11 and 10 of 16, but time only 7 of 11 and 5 of 16 swipes to within 0.25 s. Feed segmentation (version
+  1.6.0) is to reach 95 % of items and 90 % of swipes (see [section 5](#5-feeds)).
 - **Test cards** confirm the timing (a countdown is found to the second, also with a dial that keeps turning),
   show that a change to another colour of the same brightness is not seen, and measure the colours of the
   working copy: within 1 level of the original for ordinary uploads, but up to 14 levels off for saturated
@@ -169,7 +174,7 @@ Detection takes 7 to 8 seconds for all 25 recordings together, where earlier ver
 - **A moving mouse pointer.** A typed chat message and two form fields are split into extra steps, two
   screenshots show the wrong state, and seven changes are missed. Four of the misses are in the "rapid"
   recordings, whose screens last 0.5 to 0.6 seconds: shorter than the computer type's 600 ms minimum. Two are
-  list scrolls, missed for the reason described under *Computers and tablets* in section 5.
+  list scrolls, missed for the reason described under *Computers and tablets* in section 6.
 - **Two misses that are not explained yet.** The plain list scroll is missed in the nearly lossless `raw` file
   but found in every compressed version. The very slow scroll (under one pixel per frame) is missed when a
   spinner is added. Both look like cases that sit right at a threshold.
@@ -306,7 +311,75 @@ Labels that fit, by the kind of change, both sets together:
   at the screenshots of one real recording of a computer. Dark mode switched on makes another screen of the same one,
   and an answer that fills the screen while it streams can too.
 
-## 5. Limits and edge cases
+## 5. Feeds
+
+Version 1.6.0 is to split screen recordings of short-video feeds (TikTok, Instagram) into the items seen: when each
+starts and ends, how long it is on screen, and detours such as a comment drawer or a profile. Stable screens is not made
+for this. In a feed the video keeps playing, so the screen is never still for long. This section sets out how feed
+segmentation is measured, and what it has to beat.
+
+**What is measured.** An answer key has one row per stretch on screen: an item, a detour, a card that is not an item
+(a suggested account), or anything else. Each starts at the first frame in which it is at least half way in: for a
+swipe, when the new item covers half the screen. Against such a key,
+[`feedscore.py`](../backend/tests/eval/feedscore.py) reports:
+
+- **items found**: an item is found when one found item covers at least half of its time on screen, one to one;
+- **extra items**: found items that find none;
+- **swipes within 0.25 s**: starts of items and cards with a found start that close, leaving out the very start of the
+  recording and the return from a detour;
+- **time on screen**: for the items found, the difference between their time on screen and the found one's, detours
+  left out of both, as a median and a 90th percentile.
+
+Feed segmentation is to reach 95 % of items found, 90 % of swipes within 0.25 s, and a median error in time on screen
+of at most 0.2 s.
+
+**What it is measured on.**
+
+- **A synthetic session** ([`feedsession.py`](../backend/tests/eval/feedsession.py)) of 35 s with 12 items, and its key
+  from the generator. Full-screen video keeps moving under an anchored name and caption strip. Three items are skipped
+  in under a second, three videos cut to another scene halfway, two items in a row come from one account, one swipe is
+  dragged halfway and held, a comment drawer is opened and closed on one item, and a suggested account comes between
+  two items.
+- **Two screen recordings of the TikTok app** on an iPhone: 35 s with 11 items and a suggested account, and 85 s with
+  16 items after 7 s in another tab. Their keys were made by hand, frame by frame. They show other people's posts and
+  names, so neither the recordings nor the keys are published, and only totals are given here. Neither has a detour.
+
+**Baselines.**
+
+- **Default**: stable screens, version 1.2.0, with the settings for a phone. Each step counts as an item, from where
+  its change began until the next step.
+- **Caption strip only**: the same, with ignore areas that leave only the strip with the name and caption (0.70 to
+  0.92 of the height, the left 88 % of the width).
+- **Prototype**: a script outside the app that reads the text in that strip twice a second with the app's text engine,
+  takes readings with the same display name as one item, and places each swipe at the largest change of the picture
+  between the last reading of one item and the first of the next.
+
+| | | items found | extra items | swipes within 0.25 s | time on screen: median error | 90th percentile |
+| --- | --- | --- | --- | --- | --- | --- |
+| default | synthetic | 1 of 12 | 1 | 1 of 12 | 17.0 s | 17.0 s |
+| | 35 s recording | 1 of 11 | 2 | 0 of 11 | 14.7 s | 14.7 s |
+| | 85 s recording | 1 of 16 | 1 | 0 of 16 | 72.4 s | 72.4 s |
+| caption strip only | synthetic | 6 of 12 | 7 | 3 of 12 | 1.00 s | 2.85 s |
+| | 35 s recording | 9 of 11 | 5 | 7 of 11 | 0.25 s | 1.26 s |
+| | 85 s recording | 10 of 16 | 12 | 5 of 16 | 1.44 s | 4.95 s |
+| prototype | synthetic | 10 of 12 | 1 | 10 of 12 | 0.02 s | 2.23 s |
+| | 35 s recording | 11 of 11 | 0 | 9 of 11 | 0.03 s | 0.25 s |
+| | 85 s recording | 13 of 16 | 10 | 15 of 16 | 0.02 s | 2.14 s |
+| **target** | | **95 %** | | **90 %** | **0.2 s** | |
+
+- **Default settings** give two or three steps for a whole feed, as the video never stops.
+- **With only the caption strip**, more items are found, but the video still shows through the strip, so steps fall
+  where the picture behind it happens to pause rather than at swipes, and long items are cut in two.
+- **The prototype** finds most items and puts most swipes within 0.1 s of where they are. It joins two items in a row
+  from one account into one, loses an item that is on screen for 0.6 s during a slow swipe, and counts the time in a
+  comment drawer as time on its item. On the 85 s recording, two items from accounts the app suggests carry the same
+  two buttons as a suggested account and are taken for one, an item whose name sits under the name of a place is cut
+  into six, and the first 7 s, in another tab, are joined to the first item.
+- **Limits.** Two recordings, from one app and one phone, both looked at while the keys were made. The synthetic
+  session is drawn by the project that will build feed segmentation. Its key and the hand-made ones place a swipe the
+  same way, but a key made by hand is only as exact as a frame (17 ms).
+
+## 6. Limits and edge cases
 
 ### What it does not see
 
@@ -449,7 +522,7 @@ text, 40 of them with four words wrong or more. Text of those versions should be
 - **Planned:** a labelled benchmark of real recordings, made with consent across phones, tablets and computers,
   with the settled screens marked by two people independently, so that their agreement can be reported too.
 
-## 6. Reproducing these numbers
+## 7. Reproducing these numbers
 
 From the `backend` folder:
 
@@ -461,6 +534,9 @@ uv run python -m tests.eval.wide
 # the web tester: record it (about four minutes, needs Chrome) and score the engine on it
 uv run python -m tests.eval.webrec --jobs 5
 uv run python -m tests.eval.webscore --set all
+# feeds: the synthetic session, with default settings and with only the caption strip (under a minute each)
+uv run python -m tests.eval.feedscore --synthetic
+uv run python -m tests.eval.feedscore --synthetic --strip 0.70,0.92
 # the fast regression checks that run with the normal tests
 uv run pytest tests/eval/ -q
 ```
@@ -476,7 +552,7 @@ uv run python -m tests.eval.wide --save-videos tests/eval/results/videos
 Each video is saved with a `.json` file listing the changes it contains and when they happen. An
 `index.csv` file lists every video.
 
-## 7. Background
+## 8. Background
 
 Detecting steps as stable screens follows the steady-state keyframe method of GIFdroid (Feng and Chen, 2022),
 which finds keyframes in GUI recordings as stretches where consecutive frames stay alike for a minimum time.

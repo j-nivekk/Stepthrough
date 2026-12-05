@@ -34,6 +34,9 @@ tests/eval/
 ├── webtruth.py           ← the steps a recording should give, from the tester's own log
 ├── webscore.py           ← the engine on those recordings: steps, labels, boxes, returns; CLI
 ├── webtext.py            ← reading text: screens of the web tester at eight sizes, and eleven languages; CLI
+├── feedscore.py          ← feeds: items found, swipes, time on screen, against an answer key; CLI
+├── feedsession.py        ← a synthetic feed session with its answer key; CLI
+├── test_eval_feed.py     ← pytest for the feed scorer, the session, and a gate for the engine on it
 ├── test_eval_stress.py   ← pytest regression gates for the stress matrix
 ├── test_eval_wide.py     ← pytest regression gates for the wider evaluation
 ├── test_eval_web.py      ← pytest for the rules in webtruth.py
@@ -234,6 +237,40 @@ what it shows through the kit: `Kit.show` and `Kit.at` for screens, `Kit.open` a
 `data-pane` and `data-field` on what scrolls and what is typed in, `Kit.set` for switches and what is folded open,
 `Kit.came` for what comes in late, `Kit.loop` for what never stops. Things left to chance go through `Kit.fixed` when
 they are drawn again, or a screen that is come back to would not look the same.
+
+## Feeds (`feedscore.py`, `feedsession.py`)
+
+Short-video feeds (TikTok, Reels) are measured by item rather than by step: which items were found, when each swipe
+happened, and how long each item was on screen. An answer key is a CSV file with one row per stretch on screen:
+
+| column | |
+|---|---|
+| `start`, `end` | seconds; a stretch starts at the first frame in which it is at least half way in (a swipe: the new item covers half the screen; a drawer: half way up; a cut: its first frame) |
+| `kind` | `item`, `detour` (a comment drawer, a profile, and back), `card` (in the feed but not an item) or `other` (another tab, loading) |
+| `item` | the item's number, for items and detours; an item left for a detour has a row before and after it with one number |
+| `display_name` | the name shown on the item, if any |
+
+`feedscore.py` scores what a run found against a key: items found (a found item covers at least half of an item's
+time on screen, one to one), extra items and what lies under them, swipes found within 0.25 s, and the median and 90th
+percentile of the error in time on screen, detours left out. What a run found can be a CSV file of the same form, a JSON
+list of rows, or the stable-screen engine's steps (each step an item from where its change began until the next).
+
+`feedsession.py` draws a 35 s session of 12 items in which the screen never stands still: full-screen video under an
+anchored name and caption strip, three items skipped in under a second, three videos with a cut inside, two items in a
+row from one account, a slow swipe, a comment drawer that returns to its item, and a suggested-account card. Its key
+comes from the generator, which labels every frame as it draws it.
+
+```bash
+python -m tests.eval.feedscore --synthetic                           # engine 1.2.0 on the synthetic session
+python -m tests.eval.feedscore --synthetic --strip 0.70,0.92         # ... ignoring all but the caption strip
+python -m tests.eval.feedsession OUT_DIR                             # keep the session and its key
+python -m tests.eval.feedscore KEY.csv --video REC.mp4 --items       # a recording of your own, with a key
+python -m tests.eval.feedscore KEY.csv found.json                    # what another method found
+```
+
+Names are printed only with `--names`, so output can be shared. Keys of real recordings hold other people's names and
+posts: keep them, and the recordings, out of the repository. `test_eval_feed.py` holds the engine at what it does on the
+session today; the results are in [docs/evaluation.md](../../../docs/evaluation.md#5-feeds).
 
 ## Adding a new scenario
 
