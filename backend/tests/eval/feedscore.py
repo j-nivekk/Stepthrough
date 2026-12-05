@@ -100,8 +100,18 @@ def stretch(row: dict[str, Any]) -> Stretch:
 
 
 def load_key(path: Path) -> list[Stretch]:
+    """Read an answer key. A row with more or fewer fields than the header is refused, as its columns would shift
+    (a note read as a link, say)."""
+    rows = []
     with open(path, newline="", encoding="utf-8-sig") as reader:
-        rows = [stretch(row) for row in csv.DictReader(reader) if (row.get("start") or "").strip()]
+        lines = csv.reader(reader)
+        header = [column.strip() for column in next(lines)]
+        for fields in lines:
+            if not any(field.strip() for field in fields):
+                continue
+            if len(fields) != len(header):
+                raise ValueError(f"{path}, line {lines.line_num}: {len(fields)} fields where the header has {len(header)}")
+            rows.append(stretch(dict(zip(header, fields))))
     return sorted(rows, key=lambda s: s.start)
 
 

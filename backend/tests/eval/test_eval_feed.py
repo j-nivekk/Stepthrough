@@ -77,6 +77,15 @@ def test_names_agree_despite_case_symbols_and_slips() -> None:
     assert (result.names_agree, result.names_compared) == (2, 3)
 
 
+def test_a_key_with_a_short_row_is_refused(tmp_path: Path) -> None:
+    key = tmp_path / "key.csv"
+    key.write_text("start,end,kind,item,display_name,link,note\n0,2,other,,,,another tab\n2,5,item,1,a,,\n", encoding="utf-8")
+    assert [(s.kind, s.item) for s in load_key(key)] == [("other", None), ("item", 1)]
+    key.write_text("start,end,kind,item,display_name,link,note\n0,2,other,,,another tab\n2,5,item,1,a,,\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="line 2: 6 fields where the header has 7"):
+        load_key(key)
+
+
 def test_engine_steps_start_where_their_change_began() -> None:
     steps = [
         {"detector_index": 0, "timestamp_ms": 200, "score_breakdown": {"event_start_ms": 0}},
