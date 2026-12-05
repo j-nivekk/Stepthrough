@@ -10392,32 +10392,40 @@ button:disabled {
   color: rgba(255, 255, 255, 0.55);
 }
 
-/* Stable-screen engine: drawing areas to ignore on a frame of the recording */
-.stable-ignore-editor {
+/* Area editor: boxes drawn on a frame of a recording, such as the areas the stable engine ignores. Drag on the empty
+   frame to draw one; press one to select it, drag it to move it, drag its edges or corners to resize it. */
+.area-editor {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin: 4px 0 6px;
 }
 
-.stable-ignore-stage {
+.area-editor-stage {
   position: relative;
+  flex: none;
   margin: 0 auto;
   max-width: 100%;
-  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 0;
   background: var(--analysis-surface-soft);
   cursor: crosshair;
+  outline: none;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.stable-ignore-stage.full {
+.area-editor-stage:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.area-editor-stage.full {
   cursor: not-allowed;
 }
 
-.stable-ignore-frame {
+.area-editor-frame {
   display: block;
   width: 100%;
   height: 100%;
@@ -10425,7 +10433,7 @@ button:disabled {
   pointer-events: none;
 }
 
-.stable-ignore-frame.placeholder {
+.area-editor-frame.placeholder {
   display: grid;
   place-items: center;
   padding: 12px;
@@ -10434,19 +10442,133 @@ button:disabled {
   text-align: center;
 }
 
-.stable-ignore-box {
+.area-editor-box {
   position: absolute;
-  border: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
   background: rgba(209, 109, 56, 0.22);
-  border-radius: 0;
+  cursor: move;
+  transition: background-color var(--motion-fast) var(--ease-out);
 }
 
-.stable-ignore-box.draft {
-  border-style: dashed;
+.area-editor-box:hover {
+  background: rgba(209, 109, 56, 0.3);
 }
 
-.stable-ignore-box.status-bar {
-  border-color: rgba(37, 31, 24, 0.45);
+.area-editor-box.selected {
+  z-index: 2;
+  outline-width: 2px;
+  outline-offset: -2px;
+  background: rgba(209, 109, 56, 0.34);
+}
+
+.area-editor-box:focus-visible {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 0 3px var(--accent-strong);
+}
+
+.area-editor-box.draft {
+  z-index: 3;
+  outline-style: dashed;
+  pointer-events: none;
+}
+
+/* Grips on the selected area: most of each lies outside the area, so that even a small area can still be moved by
+   pressing inside it. The visible knob sits on the line. */
+.area-editor-handle {
+  --hit: 22px;
+  --inside: 6px;
+  --knob: 8px;
+  position: absolute;
+  touch-action: none;
+}
+
+.area-editor-handle::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  width: var(--knob);
+  height: var(--knob);
+  border: 1.5px solid var(--accent);
+  background: #fff;
+}
+
+@media (pointer: coarse) {
+  .area-editor-handle {
+    --hit: 32px;
+    --inside: 8px;
+    --knob: 11px;
+  }
+}
+
+.area-editor-handle.n,
+.area-editor-handle.s {
+  left: var(--inside);
+  right: var(--inside);
+  height: var(--hit);
+  cursor: ns-resize;
+}
+
+.area-editor-handle.e,
+.area-editor-handle.w {
+  top: var(--inside);
+  bottom: var(--inside);
+  width: var(--hit);
+  cursor: ew-resize;
+}
+
+.area-editor-handle.nw,
+.area-editor-handle.ne,
+.area-editor-handle.se,
+.area-editor-handle.sw {
+  width: var(--hit);
+  height: var(--hit);
+}
+
+.area-editor-handle.n,
+.area-editor-handle.nw,
+.area-editor-handle.ne { top: calc(var(--inside) - var(--hit)); }
+.area-editor-handle.s,
+.area-editor-handle.sw,
+.area-editor-handle.se { bottom: calc(var(--inside) - var(--hit)); }
+.area-editor-handle.w,
+.area-editor-handle.nw,
+.area-editor-handle.sw { left: calc(var(--inside) - var(--hit)); }
+.area-editor-handle.e,
+.area-editor-handle.ne,
+.area-editor-handle.se { right: calc(var(--inside) - var(--hit)); }
+
+.area-editor-handle.nw,
+.area-editor-handle.se { cursor: nwse-resize; }
+.area-editor-handle.ne,
+.area-editor-handle.sw { cursor: nesw-resize; }
+
+.area-editor-handle.n::after { left: 50%; bottom: var(--inside); transform: translate(-50%, 50%); }
+.area-editor-handle.s::after { left: 50%; top: var(--inside); transform: translate(-50%, -50%); }
+.area-editor-handle.w::after { top: 50%; right: var(--inside); transform: translate(50%, -50%); }
+.area-editor-handle.e::after { top: 50%; left: var(--inside); transform: translate(-50%, -50%); }
+.area-editor-handle.nw::after { right: var(--inside); bottom: var(--inside); transform: translate(50%, 50%); }
+.area-editor-handle.ne::after { left: var(--inside); bottom: var(--inside); transform: translate(-50%, 50%); }
+.area-editor-handle.se::after { left: var(--inside); top: var(--inside); transform: translate(-50%, -50%); }
+.area-editor-handle.sw::after { right: var(--inside); top: var(--inside); transform: translate(50%, -50%); }
+
+/* While dragging, the cursor stays what the drag is, wherever the pointer passes. */
+.area-editor-stage[data-drag] * { cursor: inherit; }
+.area-editor-stage[data-drag="draw"] { cursor: crosshair; }
+.area-editor-stage[data-drag="move"] { cursor: move; }
+.area-editor-stage[data-drag="n"],
+.area-editor-stage[data-drag="s"] { cursor: ns-resize; }
+.area-editor-stage[data-drag="e"],
+.area-editor-stage[data-drag="w"] { cursor: ew-resize; }
+.area-editor-stage[data-drag="nw"],
+.area-editor-stage[data-drag="se"] { cursor: nwse-resize; }
+.area-editor-stage[data-drag="ne"],
+.area-editor-stage[data-drag="sw"] { cursor: nesw-resize; }
+
+/* Boxes that are shown but cannot be changed here, such as the phone's status bar. */
+.area-editor-fixed {
+  position: absolute;
+  outline: 1px solid rgba(37, 31, 24, 0.45);
+  outline-offset: -1px;
   background: repeating-linear-gradient(
     45deg,
     rgba(37, 31, 24, 0.28) 0,
@@ -10454,9 +10576,11 @@ button:disabled {
     transparent 2px,
     transparent 6px
   );
+  overflow: hidden;
+  pointer-events: none;
 }
 
-.stable-ignore-box.status-bar span {
+.area-editor-fixed span {
   position: absolute;
   right: 4px;
   bottom: 1px;
@@ -10465,28 +10589,7 @@ button:disabled {
   text-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
 }
 
-.stable-ignore-remove {
-  position: absolute;
-  top: -1px;
-  right: -1px;
-  width: 18px;
-  height: 18px;
-  border: none;
-  border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
-  font-size: 13px;
-  line-height: 18px;
-  padding: 0;
-  cursor: pointer;
-}
-
-.stable-ignore-remove:hover,
-.stable-ignore-remove:focus-visible {
-  background: var(--accent-hover);
-}
-
-.stable-ignore-scrub {
+.area-editor-scrub {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -10494,23 +10597,106 @@ button:disabled {
   color: var(--muted);
 }
 
-.stable-ignore-scrub input {
+.area-editor-scrub input {
   flex: 1;
+  min-width: 0;
 }
 
-.stable-ignore-scrub-time {
+.area-editor-scrub-time {
   min-width: 3.5em;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.stable-ignore-footer {
+.area-editor-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.area-editor-actions {
+  display: flex;
+  gap: 12px;
+  margin-left: auto;
+}
+
+/* The enlarged view: the same editor on a frame that uses most of the window. */
+.area-editor-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.18);
+  animation: confirm-overlay-in var(--motion-fast) var(--ease-out);
+}
+
+.area-editor-dialog {
+  /* sized by the window, never by the frame inside, which is itself sized to fit the dialog */
+  width: min(1400px, 100%);
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px;
+  background: #f3f3f3;
+  color: var(--ink);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
+  animation: confirm-dialog-in var(--motion-base) var(--ease-out);
+}
+
+.area-editor-dialog-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
+  gap: 12px;
+}
+
+.area-editor-dialog-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.area-editor-well {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* room for the grips that stand out past the frame's edge */
+  padding: 12px;
+}
+
+@media (max-width: 640px) {
+  .area-editor-overlay {
+    padding: 0;
+  }
+
+  .area-editor-dialog {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .area-editor-overlay,
+  .area-editor-dialog {
+    animation: none;
+  }
+
+  .area-editor-box {
+    transition: none;
+  }
 }
 
 /* ── accounts: login and link pages, account panel, admin panel ──────────────────────────────────────────
@@ -12522,6 +12708,17 @@ button:disabled {
 
 [data-theme="dark"] .confirm-overlay {
   background: rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="dark"] .area-editor-overlay {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="dark"] .area-editor-dialog {
+  background: #252528;
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
 }
 
 [data-theme="dark"] .confirm-dialog {
