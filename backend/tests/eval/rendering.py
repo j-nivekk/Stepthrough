@@ -1054,6 +1054,18 @@ def slide_vertical(
     return result
 
 
+def push_vertical(frame_a: np.ndarray, frame_b: np.ndarray, progress: float) -> np.ndarray:
+    """Swipe up as in a short-video feed: the old frame moves up and out while the new one follows it in from below.
+    progress=0 -> frame_a, progress=1 -> frame_b."""
+    h = frame_a.shape[0]
+    offset = round(h * max(0.0, min(1.0, progress)))
+    if offset <= 0:
+        return frame_a.copy()
+    if offset >= h:
+        return frame_b.copy()
+    return np.vstack([frame_a[offset:], frame_b[:offset]])
+
+
 # ---------------------------------------------------------------------------
 # Video I/O helpers
 # ---------------------------------------------------------------------------
