@@ -4,10 +4,13 @@ On a server that uses password logins (``STEPTHROUGH_AUTH=password``, the defaul
 this is how the first administrator is made; after that, administrators can also use the admin panel in the app.
 In Docker, run it inside the container: ``docker compose exec stepthrough python -m app.users list``.
 
-  add NAME [--admin] [--tag TAG ...] [--display-name TEXT] [--delete-after DATE] [--password | --password-stdin]
+  add NAME [--admin] [--tag TAG ...] [--display-name TEXT] [--delete-after DATE]
+      [--password | --password-stdin | --external]
   import FILE.csv [--tag TAG ...] [--delete-after DATE]     (prints a CSV of names and links)
   list [--tag TAG]
   link NAME                    a new link to set a password (the old one stops working)
+  password NAME local|external where the password lives: here, or in another system such as 4CAT
+                               (only where STEPTHROUGH_EXTERNAL_ACCOUNTS is on; see app/external_accounts.py)
   tag NAME [--add TAG ...] [--remove TAG ...]
   disable NAME / enable NAME   switch an account off (it is logged out at once) or on again
   delete NAME [--yes]          delete the account and the projects only it owns
@@ -27,6 +30,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import external_accounts
 from .accounts import User, UserLink, link_url, new_user_link, password_problem
 from .config import public_url
 from .database import ADMIN_TAG, LOCAL_USER_ID, init_db
@@ -39,7 +43,10 @@ from .user_admin import (
     create_account,
     delete_account,
     delete_expired_accounts,
+    external_tags_problem,
     import_accounts,
+    password_source_problem,
+    switch_password_source,
     visitor_deletion_date,
 )
 
@@ -97,7 +104,12 @@ def cmd_add(args: argparse.Namespace) -> None:
     password = _read_password(args.password_stdin, args.name) if args.password or args.password_stdin else None
     tags = [*args.tag, *([ADMIN_TAG] if args.admin else [])]
     row, link = create_account(
-        args.name, display_name=args.display_name, tags=tags, delete_after=args.delete_after, password=password
+        args.name,
+        display_name=args.display_name,
+        tags=tags,
+        delete_after=args.delete_after,
+        password=password,
+        password_source=external_accounts.EXTERNAL if args.external else external_accounts.LOCAL,
     )
     user = User.from_row(row)
     _out(f"Made the account {user.name}" + (f" (tags: {', '.join(user.tags)})" if user.tags else "") + ".")
@@ -131,6 +143,7 @@ def cmd_list(args: argparse.Namespace) -> None:
         state = (
             "switched off" if row["is_disabled"]
             else "built in" if user.is_builtin
+            else f"{_label()} password" if user.is_external
             else "password set" if row["has_password"]
             else f"{row['open_link'] or 'no'} link open"
         )
@@ -145,15 +158,41 @@ def cmd_list(args: argparse.Namespace) -> None:
     _say(f"{_count(len(rows), 'account')}.")
 
 
+def _label() -> str:
+    service = external_accounts.service()
+    return service.label if service else "external"
+
+
 def cmd_link(args: argparse.Namespace) -> None:
     row = _user(args.name)
+    if User.from_row(row).is_external:
+        raise AccountError(
+            f"{row['name']} signs in with their {_label()} password, so there is no password here to set. "
+            f"Use `password {row['name']} local` first to give them one."
+        )
     _show_link(row["name"], new_user_link(row["id"]))
+
+
+def cmd_password(args: argparse.Namespace) -> None:
+    row = _user(args.name)
+    if problem := password_source_problem(args.source, User.from_row(row).tags):
+        raise AccountError(problem)
+    if not switch_password_source(row, args.source):
+        _out(f"{row['name']} already signs in with {'their ' + _label() if args.source == 'external' else 'a Stepthrough'} password.")
+        return
+    if args.source == external_accounts.EXTERNAL:
+        _out(f"{row['name']} now signs in with their {_label()} password; their Stepthrough password and sessions are gone.")
+    else:
+        _out(f"{row['name']} now needs a Stepthrough password, and is logged out.")
+        _show_link(row["name"], new_user_link(row["id"]))
 
 
 def cmd_tag(args: argparse.Namespace) -> None:
     row = _user(args.name)
     old = User.from_row(row).tags
     tags = account_tags((set(old) | set(clean_tags(args.add))) - set(args.remove))
+    if User.from_row(row).is_external and (problem := external_tags_problem(tags)):
+        raise AccountError(problem)
     user = User.from_row(update_user(row["id"], tags=tags, delete_after=visitor_deletion_date(old, tags, row.get("delete_after"))))
     _out(f"{user.name}: {', '.join(user.tags) or 'no tags'}")
 
@@ -206,6 +245,7 @@ def build_parser() -> argparse.ArgumentParser:
     choose = add.add_mutually_exclusive_group()
     choose.add_argument("--password", action="store_true", help="type a password now instead of making a link")
     choose.add_argument("--password-stdin", action="store_true", help="read the password from standard input")
+    choose.add_argument("--external", action="store_true", help="sign in with another system's password, such as 4CAT's")
     add.set_defaults(run=cmd_add)
 
     bulk = commands.add_parser("import", help="make accounts from a CSV list (4CAT's layout)")
@@ -221,6 +261,11 @@ def build_parser() -> argparse.ArgumentParser:
     link = commands.add_parser("link", help="a new link to set a password")
     link.add_argument("name")
     link.set_defaults(run=cmd_link)
+
+    password = commands.add_parser("password", help="where the password lives: here (local) or in another system")
+    password.add_argument("name")
+    password.add_argument("source", choices=(external_accounts.LOCAL, external_accounts.EXTERNAL))
+    password.set_defaults(run=cmd_password)
 
     tag = commands.add_parser("tag", help="add or remove tags")
     tag.add_argument("name")
@@ -254,6 +299,11 @@ def main(argv: list[str] | None = None) -> int:
     # what the administrators chose in the admin panel, such as the visitors' deletion date
     from . import server_settings
 
+    try:
+        external_accounts.configure_from_env()  # connects nowhere: only to know whether it is on, and its name
+    except (RuntimeError, ValueError) as error:
+        _say(str(error))
+        return 1
     server_settings.load(None)
     try:
         args.run(args)

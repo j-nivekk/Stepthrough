@@ -85,7 +85,11 @@ export function Root() {
   if (session?.mode === 'password' && !session.user) {
     return (
       <>
-        <LoginScreen onLoggedIn={enter} setupNeeded={Boolean(session.setup_needed)} />
+        <LoginScreen
+          external={session.external_accounts ?? null}
+          onLoggedIn={enter}
+          setupNeeded={Boolean(session.setup_needed)}
+        />
         <AppWatermark />
       </>
     );

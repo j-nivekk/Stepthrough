@@ -146,6 +146,8 @@ CREATE TABLE IF NOT EXISTS run_events (
 -- People who use the app. `name` is what they log in with (any case); `tags` is a JSON list, and the `admin` tag
 -- makes an administrator. `password_hash` is empty until they set a password from their invitation link.
 -- `delete_after` is a date (YYYY-MM-DD) from which the account and the projects only it owns are deleted.
+-- `password_source` says where the password lives: `local` (here) or `external` (in another system, such as 4CAT,
+-- whose view is asked at every sign-in; app/external_accounts.py). An external account has no `password_hash`.
 -- The standalone app has one built-in user (LOCAL_USER_ID) and no login.
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -157,17 +159,20 @@ CREATE TABLE IF NOT EXISTS users (
     notes TEXT,
     password_hash TEXT,
     created_at TEXT NOT NULL,
-    last_seen_at TEXT
+    last_seen_at TEXT,
+    password_source TEXT NOT NULL DEFAULT 'local'
 );
 
 -- Logged-in browsers. The cookie holds a random token; only its SHA-256 is stored, so a copy of the database
--- cannot be used to log in.
+-- cannot be used to log in. `external_fingerprint`: for an external account, a fingerprint of the hash the other
+-- system had when the session began; a change ends the session (app/external_accounts.py).
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    external_fingerprint TEXT
 );
 
 -- One-time links to set a password: `invite` for a new account, `reset` for a forgotten password. At most one per
@@ -433,6 +438,8 @@ def init_db() -> None:
         _ensure_column(conn, "recordings", "working_path", "TEXT")
         _ensure_column(conn, "users", "notes", "TEXT")
         _ensure_column(conn, "users", "password_hash", "TEXT")
+        _ensure_column(conn, "users", "password_source", "TEXT NOT NULL DEFAULT 'local'")
+        _ensure_column(conn, "sessions", "external_fingerprint", "TEXT")
         _backfill_detection_run_phase(conn)
         _number_runs(conn)
         _ensure_local_user(conn)

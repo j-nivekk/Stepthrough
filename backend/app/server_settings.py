@@ -19,6 +19,15 @@ database once an administrator changes it, so it outlasts restarts. Changes take
   limit.
 - ``visitor_account_days``: the deletion date an account gets, so many days on, when it is given the visitor tag
   without one; null: none.
+
+Only while signing in with another system's accounts is on (``app/external_accounts.py``), and absent otherwise:
+
+- ``external_accounts_paused``: sign-ins through the other system are refused and its database is not contacted;
+  open sessions continue, as during an outage.
+- ``external_accounts_create``: someone the other system knows, without an account here, gets one at their first
+  sign-in; otherwise an administrator makes it.
+- ``external_accounts_tags``: the tags such an account gets (never admin, shared or visitor).
+- ``external_accounts_delete_after``: the deletion date (YYYY-MM-DD) such an account gets; null: none.
 """
 
 from __future__ import annotations
@@ -27,10 +36,12 @@ import json
 import os
 from typing import Any
 
-from fastapi import APIRouter, Request
+from datetime import date
+
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import traffic, usage
+from . import external_accounts, traffic, usage
 from .report_window import MAX_DAYS
 from .accounts import CurrentUser, require_admin
 from .repository import get_server_settings, set_server_settings
@@ -44,7 +55,19 @@ DEFAULT_VISITOR_UPLOAD_MB = 500
 DEFAULT_VISITOR_STORAGE_MB = 2000
 DEFAULT_VISITOR_ACCOUNT_DAYS = 14
 # Settings that may be null on purpose (sent as null, unlike one left out, which stays as it is).
-NULLABLE = {"usage_keep_days", "visitor_upload_mb", "visitor_storage_mb", "visitor_account_days"}
+NULLABLE = {
+    "usage_keep_days",
+    "visitor_upload_mb",
+    "visitor_storage_mb",
+    "visitor_account_days",
+    "external_accounts_delete_after",
+}
+EXTERNAL_DEFAULTS: dict[str, Any] = {
+    "external_accounts_paused": False,
+    "external_accounts_create": False,
+    "external_accounts_tags": [],
+    "external_accounts_delete_after": None,
+}
 
 _changed: dict[str, Any] = {}
 _configured_analyses: int | None = None
@@ -60,7 +83,7 @@ def _default_text_threads() -> int:
 
 
 def defaults() -> dict[str, Any]:
-    return {
+    known = {
         "analyses_at_a_time": _configured_analyses or 0,
         "text_readers": DEFAULT_TEXT_READERS,
         "text_threads": _default_text_threads(),
@@ -72,6 +95,9 @@ def defaults() -> dict[str, Any]:
         "visitor_storage_mb": DEFAULT_VISITOR_STORAGE_MB,
         "visitor_account_days": DEFAULT_VISITOR_ACCOUNT_DAYS,
     }
+    if external_accounts.is_on():
+        known |= {key: list(value) if isinstance(value, list) else value for key, value in EXTERNAL_DEFAULTS.items()}
+    return known
 
 
 def load(configured_analyses: int | None) -> None:
@@ -95,6 +121,11 @@ def analyses_limit() -> int | None:
     return value("analyses_at_a_time") or None
 
 
+def external_setting(key: str) -> Any:
+    """A setting for external accounts, whether or not they are on (off, each has its default)."""
+    return _changed.get(key, EXTERNAL_DEFAULTS[key])
+
+
 def compression_enabled() -> bool:
     return bool(value("compression"))
 
@@ -115,10 +146,34 @@ class ServerSettingsUpdate(BaseModel):
     visitor_upload_mb: int | None = Field(default=None, ge=1, le=1_000_000)  # null: the server's limit
     visitor_storage_mb: int | None = Field(default=None, ge=1, le=10_000_000)  # null: no limit
     visitor_account_days: int | None = Field(default=None, ge=1, le=3650)  # null: no date
+    external_accounts_paused: bool | None = None
+    external_accounts_create: bool | None = None
+    external_accounts_tags: list[str] | None = Field(default=None, max_length=20)
+    external_accounts_delete_after: str | None = Field(default=None, max_length=40)  # null: no date
 
 
 def _describe() -> dict[str, dict[str, Any]]:
     return {key: {"value": value(key), "default": default} for key, default in defaults().items()}
+
+
+def _check_external(changes: dict[str, Any]) -> None:
+    """The tags and deletion date for accounts made at a first sign-in: tags an external account may have, and a
+    date still to come (an account made with a date gone by would be deleted within the hour)."""
+    from .user_admin import AccountError, clean_date, clean_tags, external_tags_problem
+
+    try:
+        if "external_accounts_tags" in changes:
+            tags = clean_tags(changes["external_accounts_tags"] or [])
+            if problem := external_tags_problem(tags):
+                raise AccountError(problem)
+            changes["external_accounts_tags"] = tags
+        if changes.get("external_accounts_delete_after") is not None:
+            day = clean_date(changes["external_accounts_delete_after"])
+            if day is not None and day <= date.today().isoformat():
+                raise AccountError("Choose a deletion date after today.")
+            changes["external_accounts_delete_after"] = day
+    except AccountError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
 
 
 router = APIRouter()
@@ -136,6 +191,9 @@ def change_server_settings(payload: ServerSettingsUpdate, request: Request, user
     known = defaults()
     sent = payload.model_dump(exclude_unset=True)
     changes = {key: new for key, new in sent.items() if new is not None or key in NULLABLE}
+    if any(key not in known for key in changes):
+        raise HTTPException(status_code=422, detail="Signing in with another system's accounts is not switched on here.")
+    _check_external(changes)
     # A value equal to the configuration's is not stored, so a later change of the configuration applies again.
     set_server_settings({key: None if new == known[key] else json.dumps(new) for key, new in changes.items()})
     load(_configured_analyses)

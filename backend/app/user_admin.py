@@ -21,16 +21,20 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any
 
+from . import external_accounts
 from .accounts import MAX_PASSWORD_LENGTH, UserLink, new_user_link, password_problem, set_password
 from .database import ADMIN_TAG, LOCAL_USER_ID, SHARED_TAG, VISITOR_TAG
 from .repository import (
     create_user,
     delete_expired_sessions_and_links,
     delete_project_record,
+    delete_user_links,
     delete_user_record,
+    delete_user_sessions,
     find_user_by_name,
     project_has_active_runs,
     projects_owned_only_by,
+    set_password_source,
     users_due_for_deletion,
 )
 from .storage import project_dir
@@ -98,6 +102,46 @@ def account_tags(raw: Iterable[str]) -> list[str]:
     return tags
 
 
+# Accounts that sign in with another system's password can be none of these: administrators must get in while that
+# system is down, and shared and visitor accounts are used by many people with one password of Stepthrough's own.
+LOCAL_ONLY_TAGS = (ADMIN_TAG, SHARED_TAG, VISITOR_TAG)
+
+
+def external_tags_problem(tags: Iterable[str]) -> str | None:
+    """Why an external account cannot have these tags, or ``None``."""
+    found = [tag for tag in LOCAL_ONLY_TAGS if tag in tags]
+    if not found:
+        return None
+    label = external_accounts.service().label if external_accounts.service() else "another system's"
+    return (
+        f"An account that signs in with its {label} password cannot have the {' or '.join(found)} tag: "
+        "administrators, shared and visitor accounts keep a Stepthrough password."
+    )
+
+
+def password_source_problem(source: str, tags: Iterable[str]) -> str | None:
+    """Why an account with these tags cannot have its password in ``source``, or ``None``."""
+    if source != external_accounts.EXTERNAL:
+        return None
+    if not external_accounts.is_on():
+        return "Signing in with another system's accounts is not switched on for this server."
+    return external_tags_problem(tags)
+
+
+def switch_password_source(row: dict[str, Any], source: str) -> bool:
+    """Move an account's password to ``source`` (``local`` or ``external``); whether anything changed. Its old
+    password, open link and sessions belong to the old way of signing in, so all go: one made local needs a link to
+    choose a password. Check ``password_source_problem`` first."""
+    if row["id"] == LOCAL_USER_ID:
+        raise AccountError("The built-in account cannot be changed.")
+    if (row.get("password_source") or external_accounts.LOCAL) == source:
+        return False
+    set_password_source(row["id"], source)
+    delete_user_links(row["id"])
+    delete_user_sessions(row["id"])
+    return True
+
+
 def visitor_deletion_date(old_tags: Iterable[str], new_tags: Iterable[str], delete_after: str | None) -> str | None:
     """The deletion date an account ends up with: an account that gets the visitor tag now, without a date, gets the
     one the administrators chose for visitors (app/visitors.py); every other account keeps what it was given, also
@@ -130,22 +174,35 @@ def create_account(
     delete_after: str | date | None = None,
     notes: str | None = None,
     password: str | None = None,
+    password_source: str = external_accounts.LOCAL,
 ) -> tuple[dict[str, Any], UserLink | None]:
     """Make an account. Without a password it gets an invitation link, which is returned with it. A password given
-    here comes from an administrator and is kept as given (see the module's description)."""
+    here comes from an administrator and is kept as given (see the module's description). An external account
+    (``password_source="external"``) signs in with another system's password, so it gets neither."""
     name = clean_name(name)
     if find_user_by_name(name):
         raise AccountError(f"There is already an account called {name}.")
     if password is not None and len(password) > MAX_PASSWORD_LENGTH:
         raise AccountError(f"Password for {name}: use at most {MAX_PASSWORD_LENGTH} characters.")
     clean = account_tags(tags)
+    external = password_source == external_accounts.EXTERNAL
+    if external:
+        if not external_accounts.is_on():
+            raise AccountError("Signing in with another system's accounts is not switched on for this server.")
+        if password is not None:
+            raise AccountError("An account that signs in with another system's password gets no password here.")
+        if problem := external_tags_problem(clean):
+            raise AccountError(problem)
     row = create_user(
         name,
         display_name=clean_display_name(display_name),
         tags=clean,
         delete_after=visitor_deletion_date((), clean, clean_date(delete_after)),
         notes=(notes or "").strip() or None,
+        password_source=external_accounts.EXTERNAL if external else external_accounts.LOCAL,
     )
+    if external:
+        return row, None
     if password is not None:
         set_password(row["id"], password)
         return row, None

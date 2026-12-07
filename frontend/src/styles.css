@@ -11071,6 +11071,12 @@ button:disabled {
   font-size: 12px;
 }
 
+/* An account whose password lives in another system, such as 4CAT: its name, small and quiet. */
+.users-row-source {
+  color: rgba(var(--ink-rgb), 0.55);
+  font-size: 12px;
+}
+
 .users-row-meta {
   color: rgba(var(--ink-rgb), 0.6);
   font-size: 12px;

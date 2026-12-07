@@ -7,12 +7,14 @@ import type {
   CandidateStatus,
   ExportBundle,
   ExportMode,
+  ExternalAccountsStatus,
   HealthResponse,
   LinkDetails,
   LivePresenceTarget,
   LiveState,
   Pathway,
   PathwayDetail,
+  PasswordSource,
   Project,
   ProjectDetail,
   RecordingDetail,
@@ -532,12 +534,24 @@ export function listUsers(): Promise<AdminUser[]> {
   return request<AdminUser[]>('/admin/users');
 }
 
+/** Make an account: with a link to choose a password, or (``external``) signing in with another system's. */
 export function createUser(payload: {
   name: string;
   tags: string[];
   delete_after: string | null;
-}): Promise<{ user: AdminUser; link: UserLink }> {
+  password_source?: PasswordSource;
+}): Promise<{ user: AdminUser; link: UserLink | null }> {
   return request('/admin/users', jsonBody('POST', payload));
+}
+
+/** The other system whose accounts may sign in, and how its database last answered; asks it nothing. */
+export function getExternalAccountsStatus(): Promise<ExternalAccountsStatus> {
+  return request<ExternalAccountsStatus>('/admin/external-accounts');
+}
+
+/** Ask the other system's database now whether the connection, the role and the view work. */
+export function checkExternalAccounts(): Promise<ExternalAccountsStatus> {
+  return request<ExternalAccountsStatus>('/admin/external-accounts/check', { method: 'POST' });
 }
 
 export function importUsers(file: File, tags: string, deleteAfter: string): Promise<UserImportResult> {
