@@ -11071,10 +11071,21 @@ button:disabled {
   font-size: 12px;
 }
 
-/* An account whose password lives in another system, such as 4CAT: its name, small and quiet. */
+/* An account whose password lives in another system, such as 4CAT: its name as a small square badge in the app's
+   accent orange (a selected run's), white on it. A switched-off account's fades with its name. */
 .users-row-source {
-  color: rgba(var(--ink-rgb), 0.55);
-  font-size: 12px;
+  align-self: center;
+  padding: 1px 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.users-row.switched-off .users-row-source {
+  opacity: 0.45;
 }
 
 .users-row-meta {
