@@ -181,42 +181,53 @@ export function AddPeoplePanel({ external = null, onChanged }: AddPeoplePanelPro
               />
             </div>
           ) : (
-            <div className="analysis-parameter-group">
-              <label className="analysis-parameter-row">
-                <span>name</span>
-                <input
-                  autoCapitalize="none"
-                  className="users-control"
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="what they log in with"
-                  spellCheck={false}
-                  value={name}
-                />
-              </label>
-              <span className="analysis-parameter-annotation">
-                {asExternal
-                  ? `the name they have in ${externalName}. they sign in with their ${externalName} password, so there is no link to send.`
-                  : 'they get a link to choose their own password.'}
-              </span>
+            <>
+              <div className="analysis-parameter-group">
+                <label className="analysis-parameter-row">
+                  <span>name</span>
+                  <input
+                    autoCapitalize="none"
+                    className="users-control"
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="what they log in with"
+                    spellCheck={false}
+                    value={name}
+                  />
+                </label>
+                {external ? (
+                  asExternal ? (
+                    <span className="analysis-parameter-annotation">the name they have in {externalName}.</span>
+                  ) : null
+                ) : (
+                  <span className="analysis-parameter-annotation">they get a link to choose their own password.</span>
+                )}
+              </div>
               {external ? (
-                <div className="analysis-mode-row">
-                  <span>password</span>
-                  <div className="analysis-mode-toggle">
-                    {(['local', 'external'] as const).map((option) => (
-                      <button
-                        aria-pressed={passwordSource === option}
-                        className={`analysis-mode-button ${passwordSource === option ? 'active' : ''}`}
-                        key={option}
-                        onClick={() => setPasswordSource(option)}
-                        type="button"
-                      >
-                        {option === 'local' ? 'a link' : externalName}
-                      </button>
-                    ))}
+                <div className="analysis-parameter-group">
+                  <div className="analysis-mode-row">
+                    <span>password</span>
+                    <div className="analysis-mode-toggle">
+                      {(['local', 'external'] as const).map((option) => (
+                        <button
+                          aria-pressed={passwordSource === option}
+                          className={`analysis-mode-button ${passwordSource === option ? 'active' : ''}`}
+                          key={option}
+                          onClick={() => setPasswordSource(option)}
+                          type="button"
+                        >
+                          {option === 'local' ? 'a link' : externalName}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <span className="analysis-parameter-annotation">
+                    {asExternal
+                      ? `they sign in with their ${externalName} password, so there is no link to send.`
+                      : 'they get a link to choose their own password.'}
+                  </span>
                 </div>
               ) : null}
-            </div>
+            </>
           )}
 
           <div className="analysis-parameter-group">
