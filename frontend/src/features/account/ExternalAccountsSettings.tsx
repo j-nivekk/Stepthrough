@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { checkExternalAccounts, getExternalAccountsStatus } from '../../api';
-import { externalLabel, externalTagProblem } from '../../lib/externalAccounts';
+import { deletionDateHasCome, externalLabel, externalTagProblem, utcDay } from '../../lib/externalAccounts';
 import { formatRelativeTime } from '../../lib/formatters';
 import type { ExternalAccountsInfo, ExternalAccountsStatus } from '../../types';
 import { useServerSettings } from './ServerSettingsPanel';
@@ -64,6 +64,8 @@ export function ExternalAccountsSettings({ external }: { external: ExternalAccou
   }
 
   const status = statusQuery.data;
+  const nowMs = Date.now();
+  const dateHasCome = create.value && deletionDateHasCome(deleteAfter.value, nowMs);
   return (
     <section className="analysis-column users-server-column">
       <div className="analysis-column-head">
@@ -152,6 +154,7 @@ export function ExternalAccountsSettings({ external }: { external: ExternalAccou
             <span>deleted on</span>
             <input
               className="users-control"
+              min={utcDay(nowMs, 1)}
               onChange={(event) => save({ external_accounts_delete_after: event.target.value || null })}
               type="date"
               value={deleteAfter.value ?? ''}
@@ -161,6 +164,11 @@ export function ExternalAccountsSettings({ external }: { external: ExternalAccou
             for accounts made at a first sign-in, with the projects only they own. empty: kept until an administrator
             deletes them.
           </span>
+          {dateHasCome ? (
+            <p className="analysis-guidance-copy warning">
+              this date has come, so no accounts are made at a first sign-in any more until it is changed.
+            </p>
+          ) : null}
         </div>
 
         <div className="analysis-parameter-group">
@@ -177,8 +185,11 @@ export function ExternalAccountsSettings({ external }: { external: ExternalAccou
             </button>
           </div>
           <span className={`analysis-parameter-annotation ${status?.reachable === false ? 'users-error' : ''}`}>
-            {status ? describeStatus(status, Date.now()) : statusQuery.isError ? statusQuery.error.message.toLocaleLowerCase() : 'loading…'}
+            {status ? describeStatus(status, nowMs) : statusQuery.isError ? statusQuery.error.message.toLocaleLowerCase() : 'loading…'}
           </span>
+          {check.isError ? (
+            <p className="analysis-guidance-copy users-error">could not check: {check.error.message.toLocaleLowerCase()}</p>
+          ) : null}
         </div>
       </div>
       {message && (

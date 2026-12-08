@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { AccountPanel } from '../src/features/account/AccountPanel';
-import { describeStatus } from '../src/features/account/ExternalAccountsSettings';
+import { ExternalAccountsSettings, describeStatus } from '../src/features/account/ExternalAccountsSettings';
 import { LoginScreen } from '../src/features/account/LoginScreen';
 import { UserRow, describeUser } from '../src/features/account/UserRow';
-import { externalLabel, externalTagProblem, isExternal } from '../src/lib/externalAccounts';
-import type { AdminUser, ExternalAccountsInfo, ExternalAccountsStatus, SessionUser } from '../src/types';
+import { deletionDateHasCome, externalLabel, externalTagProblem, isExternal, utcDay } from '../src/lib/externalAccounts';
+import type { AdminUser, ExternalAccountsInfo, ExternalAccountsStatus, ServerSettings, SessionUser } from '../src/types';
 
 const FOURCAT: ExternalAccountsInfo = { label: '4CAT', website: 'https://4cat.example.org', paused: false };
 const NOW = Date.parse('2026-12-07T12:00:00Z');
@@ -109,4 +110,36 @@ test('the database\'s last answer reads as a line', () => {
   assert.match(describeStatus(answered, NOW), /^answered .+; the view lists 2 names\.$/);
   const down = { ...base, reachable: false, checked_at: '2026-12-07T11:59:30Z', problem: 'ConnectionTimeout: connection timeout expired\nmore' };
   assert.match(describeStatus(down, NOW), /^could not be reached .+: ConnectionTimeout: connection timeout expired$/);
+});
+
+test('the deletion date for new accounts is read in UTC, as the server reads it', () => {
+  const lateEvening = Date.parse('2026-12-07T23:30:00Z');
+  assert.equal(utcDay(lateEvening), '2026-12-07');
+  assert.equal(utcDay(lateEvening, 1), '2026-12-08');
+  assert.equal(deletionDateHasCome(null, lateEvening), false);
+  assert.equal(deletionDateHasCome('2026-12-08', lateEvening), false);
+  assert.equal(deletionDateHasCome('2026-12-07', lateEvening), true); // the server makes none on the day itself
+  assert.equal(deletionDateHasCome('2026-11-30', lateEvening), true);
+});
+
+function settingsColumn(create: boolean, deleteAfter: string | null): string {
+  const client = new QueryClient();
+  const settings = {
+    external_accounts_paused: { value: false, default: false },
+    external_accounts_create: { value: create, default: true },
+    external_accounts_tags: { value: [], default: [] },
+    external_accounts_delete_after: { value: deleteAfter, default: null },
+  } as unknown as ServerSettings;
+  client.setQueryData(['server-settings'], settings);
+  return renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(ExternalAccountsSettings, { external: FOURCAT })),
+  );
+}
+
+test('the settings say when the deletion date has come and no accounts are made any more', () => {
+  const passed = settingsColumn(true, '2020-01-01');
+  assert.match(passed, /this date has come, so no accounts are made at a first sign-in any more until it is changed\./);
+  assert.doesNotMatch(settingsColumn(false, '2020-01-01'), /this date has come/); // none are made anyway
+  assert.doesNotMatch(settingsColumn(true, '2099-01-01'), /this date has come/);
+  assert.match(settingsColumn(true, null), new RegExp(`min="${utcDay(Date.now(), 1)}"`)); // the picker starts tomorrow
 });

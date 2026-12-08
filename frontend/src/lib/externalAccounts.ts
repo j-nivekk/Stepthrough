@@ -19,3 +19,13 @@ export function externalTagProblem(tags: string[], label: string): string | null
   if (!found.length) return null;
   return `an account with a ${label} password cannot be ${found.join(' or ')}: those keep a stepthrough password.`;
 }
+
+/** The day `days` after the one `nowMs` falls on, as YYYY-MM-DD in UTC: the server reads deletion dates in UTC. */
+export function utcDay(nowMs: number, days = 0): string {
+  return new Date(nowMs + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Whether the deletion date for accounts made at a first sign-in has come, so that the server makes none any more. */
+export function deletionDateHasCome(deleteAfter: string | null | undefined, nowMs: number): boolean {
+  return Boolean(deleteAfter) && (deleteAfter as string) <= utcDay(nowMs);
+}
