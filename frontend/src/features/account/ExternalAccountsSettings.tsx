@@ -59,9 +59,8 @@ export function ExternalAccountsSettings({ external }: { external: ExternalAccou
   }
 
   function saveSession(changes: { external_accounts_paused: boolean }) {
-    save(changes);
-    // the login page says whether sign-ins through it are paused
-    void queryClient.invalidateQueries({ queryKey: ['session'] });
+    // the login page says whether sign-ins through it are paused: asked again once the server has the change
+    save(changes, () => void queryClient.invalidateQueries({ queryKey: ['session'] }));
   }
 
   const status = statusQuery.data;

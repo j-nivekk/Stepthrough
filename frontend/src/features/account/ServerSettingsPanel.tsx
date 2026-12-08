@@ -249,9 +249,10 @@ export function useServerSettings() {
     onError: (error: Error) => setMessage({ tone: 'error', text: error.message.toLocaleLowerCase() }),
   });
 
-  function save(changes: ServerSettingsChanges) {
+  /** Saves the changes; ``onSaved`` runs once the server has them, for what depends on them elsewhere. */
+  function save(changes: ServerSettingsChanges, onSaved?: () => void) {
     setMessage(null);
-    mutation.mutate(changes);
+    mutation.mutate(changes, onSaved ? { onSuccess: () => onSaved() } : undefined);
   }
 
   return { settingsQuery, settings: settingsQuery.data, save, message, pending: mutation.isPending };
