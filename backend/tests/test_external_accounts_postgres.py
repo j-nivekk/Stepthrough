@@ -29,7 +29,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo  # noqa: E402
 from app import account_routes, accounts, external_accounts, main, server_settings  # noqa: E402
 from app.accounts import LoginLimiter  # noqa: E402
 from app.account_routes import recheck_external_sessions  # noqa: E402
-from app.external_accounts import ExternalAccounts, ExternalAccountsUnavailable, ExternalConfig, PostgresDirectory, fingerprint  # noqa: E402
+from app.external_accounts import ExternalAccounts, ExternalAccountsUnavailable, ExternalConfig, PostgresDirectory  # noqa: E402
 from app.repository import find_user_by_name, get_password_hash  # noqa: E402
 from app.user_admin import create_account  # noqa: E402
 
@@ -119,7 +119,7 @@ def fourcat() -> Iterator[Made]:
                 )
             conn.execute(VIEW)
             role_id = sql.Identifier(role)
-            conn.execute(sql.SQL('CREATE ROLE {} LOGIN PASSWORD {} CONNECTION LIMIT 5').format(role_id, sql.Literal(role_password)))
+            conn.execute(sql.SQL('CREATE ROLE {} LOGIN PASSWORD {} CONNECTION LIMIT 10').format(role_id, sql.Literal(role_password)))
             conn.execute(sql.SQL('ALTER ROLE {} SET default_transaction_read_only = on').format(role_id))
             conn.execute(sql.SQL('GRANT CONNECT ON DATABASE {} TO {}').format(sql.Identifier(database), role_id))
             conn.execute(sql.SQL('GRANT USAGE ON SCHEMA public TO {}').format(role_id))
@@ -264,59 +264,3 @@ def test_when_the_database_cannot_be_reached_administrators_still_sign_in(fourca
     assert sign_in('ada', ADMIN_PASSWORD)[1] == 200
     assert recheck_external_sessions() == 0  # open sessions continue
     assert anna.get('/auth/session').json()['user']['name'] == 'anna@example.org'
-
-
-# ── the function alternative ─────────────────────────────────────────────────────────────────────────────────
-
-# As the wiki page has it: the database checks the password itself with pgcrypto and gives back only the name, and
-# the fingerprint of the hash for the ten-minute recheck. pgcrypto's crypt() does not take 4CAT's $2b$ hashes, so
-# the functions read them as $2a$: the same for passwords under 256 bytes.
-FUNCTIONS = """
-CREATE FUNCTION stepthrough_check(asked_name text, asked_password text)
-RETURNS TABLE (name text, fingerprint text)
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp
-AS $$
-  SELECT u.name, left(encode(sha256(convert_to(u.password, 'UTF8')), 'hex'), 32)
-  FROM public.users AS u
-  WHERE lower(u.name) = lower(asked_name)
-    AND NOT u.is_deactivated
-    AND u.password LIKE '$2%'
-    AND public.crypt(asked_password, '$2a$' || substr(u.password, 5)) = '$2a$' || substr(u.password, 5)
-$$;
-
-CREATE FUNCTION stepthrough_fingerprints(asked_names text[])
-RETURNS TABLE (asked text, name text, fingerprint text)
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp
-AS $$
-  SELECT q.asked, u.name, left(encode(sha256(convert_to(u.password, 'UTF8')), 'hex'), 32)
-  FROM unnest(asked_names) AS q(asked)
-  JOIN public.users AS u ON lower(u.name) = lower(q.asked)
-  WHERE NOT u.is_deactivated
-    AND u.password LIKE '$2%'
-$$;
-
-REVOKE ALL ON FUNCTION stepthrough_check(text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION stepthrough_fingerprints(text[]) FROM PUBLIC;
-"""
-
-
-def test_the_function_alternative_checks_4cat_hashes_inside_the_database(fourcat: Made) -> None:
-    with psycopg.connect(fourcat.owner, autocommit=True) as conn:
-        conn.execute('CREATE EXTENSION IF NOT EXISTS pgcrypto')
-        conn.execute(FUNCTIONS)
-        for function in ('stepthrough_check(text, text)', 'stepthrough_fingerprints(text[])'):
-            conn.execute(sql.SQL('GRANT EXECUTE ON FUNCTION {} TO {}').format(sql.SQL(function), sql.Identifier(fourcat.reader_role)))
-        anna_hash = conn.execute("SELECT password FROM users WHERE name = 'anna@example.org'").fetchone()[0]
-    with psycopg.connect(fourcat.reader, autocommit=True) as conn:
-        check = 'SELECT name, fingerprint FROM stepthrough_check(%s, %s)'
-        assert conn.execute(check, ('ANNA@example.org', 'anna in 4cat')).fetchall() == [('anna@example.org', fingerprint(anna_hash))]
-        assert conn.execute(check, ('anna@example.org', 'anna in stepthrough')).fetchall() == []
-        assert conn.execute(check, ('carol@example.org', 'carol in 4cat')).fetchall() == []
-        assert conn.execute(check, ('nobody@example.org', 'anything')).fetchall() == []
-        rows = conn.execute('SELECT asked, name, fingerprint FROM stepthrough_fingerprints(%s)', (['anna@example.org', 'carol@example.org'],)).fetchall()
-        assert rows == [('anna@example.org', 'anna@example.org', fingerprint(anna_hash))]
-        # The functions give back no hash, and the table stays closed to the role.
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            conn.execute('SELECT password FROM users')

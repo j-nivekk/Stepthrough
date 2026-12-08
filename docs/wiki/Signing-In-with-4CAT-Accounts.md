@@ -3,8 +3,23 @@ not need two sets of passwords. 4CAT keeps the passwords. Stepthrough reads one 
 through a role that may read nothing else, and checks the password itself. It is off unless switched on, and works
 the same for any system that keeps its users in PostgreSQL with bcrypt hashes; 4CAT is the example on this page.
 
-This page has two parts: what the person who runs 4CAT's database sets up, and what the person who runs Stepthrough
-sets up. The two may be the same person.
+## What Stepthrough needs
+
+One view (or table) in 4CAT's database, readable by a role of Stepthrough's own, with two columns:
+
+- `name` (text): the name people sign in with.
+- `password` (text): its bcrypt hash, such as `$2b$12$…`.
+
+Rows without a usable bcrypt hash are ignored. Names are compared ignoring case, so a name that matches two rows
+that way cannot sign in.
+
+**The view is the only gate.** Stepthrough lets in whoever the view lists, with the password it lists, and asks
+nothing else. Whoever runs 4CAT decides who that is in the view's own definition: leave out switched-off or expired
+users there. Someone dropped from the view cannot sign in from then on, and their Stepthrough sessions end within
+about ten minutes.
+
+The rest of this page has two parts: what the person who runs 4CAT's database sets up, and what the person who runs
+Stepthrough sets up. The two may be the same person.
 
 ## How it works
 
@@ -12,14 +27,14 @@ sets up. The two may be the same person.
   for any account. Only the password check moves: an account is marked as signing in with a Stepthrough password
   (as today) or with a 4CAT password. No password or hash is copied into Stepthrough.
 - **At a sign-in** with a 4CAT account, Stepthrough asks the view for that one name, checks the password against the
-  hash it gets back, and forgets the hash. Names are compared ignoring case, so `Anna@Example.org` in 4CAT is
+  hash it gets back, and forgets the hash. As names are compared ignoring case, `Anna@Example.org` in 4CAT is
   `anna@example.org` in Stepthrough.
 - **A 4CAT password never opens an account with a Stepthrough password of its own.** If both have the same name, the
   sign-in is refused and logged; an administrator can switch that account to 4CAT on purpose. Administrators, shared
   and visitor accounts always keep a Stepthrough password, so 4CAT never makes anyone an administrator here, and
   administrators can sign in while 4CAT's database is down.
-- **About every ten minutes,** the people signed in with a 4CAT password are looked up again. Someone who is gone from
-  the view (switched off in 4CAT, say) or whose password changed is logged out.
+- **About every ten minutes,** the people signed in with a 4CAT password are looked up again. Someone the view no
+  longer lists, or whose password changed, is logged out.
 - **4CAT's rules govern the password.** Changing it in Stepthrough, and Stepthrough's password links, are refused
   with a pointer to 4CAT. A forgotten password is reset in 4CAT.
 - Wrong passwords count towards the same login limits as any other. A name the view does not have takes as long to
@@ -34,7 +49,7 @@ person who runs Stepthrough.
 ### The view
 
 A view is a saved query that looks like a table. It runs with its owner's rights, so the role that reads it needs no
-access to `users` itself.
+access to `users` itself. An example for 4CAT's `users` table, to adapt:
 
 ```sql
 CREATE VIEW stepthrough_users WITH (security_barrier) AS
@@ -44,9 +59,9 @@ CREATE VIEW stepthrough_users WITH (security_barrier) AS
     AND password LIKE '$2%';
 ```
 
-The `WHERE` decides who can sign in to Stepthrough: here everyone who can sign in to 4CAT, leaving out switched-off
-users, people invited who never set a password, and 4CAT's own `anonymous` and `autologin` users. To let in only
-some, add a condition, for example only users with a tag in 4CAT:
+Here the `WHERE` lets in everyone who can sign in to 4CAT, leaving out switched-off users, people invited who never
+set a password, and 4CAT's own `anonymous` and `autologin` users. Add whatever else should keep someone out, such as
+an expiry, or let in only some, for example only users with a tag in 4CAT:
 
 ```sql
     AND tags ? 'stepthrough'
@@ -58,7 +73,7 @@ use a function of their own to see rows the view leaves out.
 ### The role
 
 ```sql
-CREATE ROLE stepthrough_reader LOGIN PASSWORD 'a long random password' CONNECTION LIMIT 5;
+CREATE ROLE stepthrough_reader LOGIN PASSWORD 'a long random password' CONNECTION LIMIT 10;
 ALTER ROLE stepthrough_reader SET default_transaction_read_only = on;
 
 GRANT CONNECT ON DATABASE fourcat TO stepthrough_reader;
@@ -66,10 +81,16 @@ GRANT USAGE ON SCHEMA public TO stepthrough_reader;
 GRANT SELECT ON stepthrough_users TO stepthrough_reader;
 ```
 
-The role may connect, look in the schema and read the view; nothing else. Its transactions are read-only, and it
-may hold at most five connections (Stepthrough opens one briefly per sign-in and per ten-minute check). Make the
-password long and random, for example with `openssl rand -base64 24`, and with `password_encryption` at
-`scram-sha-256` (the default since PostgreSQL 14) before you set it.
+The role may connect, look in the schema and read the view; nothing else. Its transactions are read-only by default.
+Stepthrough opens a short connection of its own for each sign-in (up to four at once), for the ten-minute check and
+for **check now**, so ten leaves room to spare. If the limit is reached anyway, Stepthrough takes it for an outage
+and pauses 4CAT sign-ins for 30 seconds. Make the password long and random, for example with
+`openssl rand -base64 24`, and with `password_encryption` at `scram-sha-256` (the default since PostgreSQL 14) before
+you set it.
+
+On PostgreSQL 14 or older, every role may also create objects in the `public` schema, and the read-only default is
+one the role can switch off itself. There, consider `REVOKE CREATE ON SCHEMA public FROM PUBLIC;`, after checking
+that 4CAT's own role does not rely on it (the schema's owner keeps the right).
 
 To check, connect as the role:
 
@@ -86,13 +107,14 @@ ones (the first line that matches decides), with the address of Stepthrough's se
 ```
 # TYPE   DATABASE  USER                ADDRESS          METHOD
 hostssl  fourcat   stepthrough_reader  192.0.2.10/32    scram-sha-256
-host     all       stepthrough_reader  0.0.0.0/0        reject
+host     all       stepthrough_reader  all              reject
 ```
 
 The first lets the role in from that one address, only over an encrypted connection (`hostssl`) and with its
-password. The second turns it away from anywhere else. Then reload: `SELECT pg_reload_conf();`. PostgreSQL must also
-listen on an address Stepthrough can reach (`listen_addresses` in `postgresql.conf`), have `ssl = on` with a
-certificate, and a firewall should open port 5432 to Stepthrough's address only.
+password. The second turns it away from anywhere else; `all` covers IPv6 addresses too. Then reload:
+`SELECT pg_reload_conf();`. PostgreSQL must also listen on an address Stepthrough can reach (`listen_addresses` in
+`postgresql.conf`), have `ssl = on` with a certificate, and a firewall should open port 5432 to Stepthrough's
+address only.
 
 Send the person who runs Stepthrough the host, the port, the database, the role's name and password (by a safe
 channel), the view's name, and the certificate of the authority that signed the database's certificate (or the
@@ -121,10 +143,12 @@ postgresql://stepthrough_reader:PASSWORD@db.example.org:5432/fourcat?sslmode=ver
 
 - `sslmode=verify-full` encrypts the connection and checks that the certificate belongs to `db.example.org`, signed
   by the authority in `sslrootcert`. `sslmode=require` only encrypts, without checking who answers; use it only on
-  a network you trust. Never leave it out across a network.
+  a network you trust. Never leave it out across a network: at start-up, Stepthrough warns in its log when the
+  database is on another machine and the string does not ask for `require`, `verify-ca` or `verify-full`.
 - The password may also come from `PGPASSWORD` or a password file (`PGPASSFILE`) instead of the string. Either way,
   keep `.env` readable only by you (`chmod 600 .env`). A password with special characters must be percent-encoded
-  in the string (`@` as `%40`, for example).
+  in the string (`@` as `%40`, for example). With Docker, a password file must belong to uid 10001 (the user
+  Stepthrough runs as in the container) and have mode 0600, or libpq ignores it.
 
 With Docker, give the container the certificate in a `compose.override.yaml` next to `compose.yaml`:
 
@@ -153,7 +177,8 @@ runs:
 - **at a first sign-in**: whether someone in the view who has no Stepthrough account yet gets one when they first
   sign in (**make one**), or is told to ask an administrator (**turn away**, the default).
 - **their tags** and **deleted on**: the tags and deletion date of the accounts made that way. `admin`, `shared` and
-  `visitor` cannot be among them. After the deletion date, no more accounts are made.
+  `visitor` cannot be among them. Once the deletion date has come, no more accounts are made, and the column says so
+  until the date is changed.
 
 ### Accounts
 
@@ -177,6 +202,9 @@ password.
 - Signing in with a 4CAT password fails with a message that says so; Stepthrough's own accounts can still sign in.
   Stepthrough waits 30 seconds before trying the database again, so a room full of people signing in during an
   outage is not kept waiting.
+- These attempts still count towards the login limits, though not as failed sign-ins in the usage report. After an
+  outage, a room of people behind one address may have reached the limit for that address; it clears after 15
+  minutes, or at once when Stepthrough restarts.
 - People already signed in stay signed in; the ten-minute check waits until the database answers again.
 - All administrators keep a Stepthrough password, so they can always sign in.
 - The log says `Could not reach the 4CAT database to check passwords:` with the reason (the password in the
@@ -185,58 +213,8 @@ password.
 Checking a bcrypt password costs about a quarter of a second of processor time, so Stepthrough checks only a few at
 once. When many people sign in at the same moment, some may be asked to try again a moment later.
 
-## The function alternative
+## A function instead of a view
 
-The view hands 4CAT's password hashes to Stepthrough, one name at a time, and anyone who has the role's password can
-read all of them. The alternative is a function that checks the password inside PostgreSQL and answers only with
-the name, so no hash ever leaves 4CAT's database. **Stepthrough does not support this yet**: it would need a small
-change, so tell the person who runs Stepthrough if you prefer it.
-
-It needs the `pgcrypto` extension, and one detail: pgcrypto's `crypt()` does not take the `$2b$` hashes 4CAT makes
-(tested with PostgreSQL 17). It gives a wrong answer even for the right password. Read as `$2a$`, which only differs
-for passwords longer than 255 bytes, they work. The functions, the first to check a password and the second for the
-ten-minute check (a fingerprint of the hash, which shows that it changed and is no use for anything else):
-
-```sql
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
-CREATE FUNCTION stepthrough_check(asked_name text, asked_password text)
-RETURNS TABLE (name text, fingerprint text)
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp
-AS $$
-  SELECT u.name, left(encode(sha256(convert_to(u.password, 'UTF8')), 'hex'), 32)
-  FROM public.users AS u
-  WHERE lower(u.name) = lower(asked_name)
-    AND NOT u.is_deactivated
-    AND u.password LIKE '$2%'
-    AND public.crypt(asked_password, '$2a$' || substr(u.password, 5)) = '$2a$' || substr(u.password, 5)
-$$;
-
-CREATE FUNCTION stepthrough_fingerprints(asked_names text[])
-RETURNS TABLE (asked text, name text, fingerprint text)
-LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp
-AS $$
-  SELECT q.asked, u.name, left(encode(sha256(convert_to(u.password, 'UTF8')), 'hex'), 32)
-  FROM unnest(asked_names) AS q(asked)
-  JOIN public.users AS u ON lower(u.name) = lower(q.asked)
-  WHERE NOT u.is_deactivated
-    AND u.password LIKE '$2%'
-$$;
-
-REVOKE ALL ON FUNCTION stepthrough_check(text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION stepthrough_fingerprints(text[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION stepthrough_check(text, text) TO stepthrough_reader;
-GRANT EXECUTE ON FUNCTION stepthrough_fingerprints(text[]) TO stepthrough_reader;
-```
-
-The role then needs no `SELECT` on any view. What changes:
-
-- **No hash leaves the database**, and someone with the role's password can only try passwords one by one, as at
-  4CAT's own login page.
-- **The password itself goes to the database**, so the connection must be encrypted, and the database's logs must
-  not keep the values in queries: if it logs statements or slow queries, set
-  `ALTER ROLE stepthrough_reader SET log_parameter_max_length = 0;` as a superuser.
-- **The database does the work:** each check costs 4CAT's database server about a sixth of a second of processor
-  time, instead of Stepthrough's server.
+A function that checks the password inside PostgreSQL would keep the hashes in 4CAT's database, answering only with
+the name. Stepthrough does not support this. Should anyone try it: pgcrypto's `crypt()` does not take the `$2b$`
+hashes 4CAT makes, but reads them correctly when given as `$2a$`.
