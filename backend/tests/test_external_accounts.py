@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import account_routes, accounts, external_accounts, main, server_settings, user_admin
-from app.accounts import SESSION_COOKIE, LoginLimiter
+from app.accounts import LoginLimiter
 from app.account_routes import recheck_external_sessions
 from app.external_accounts import ExternalAccounts, ExternalAccountsUnavailable, ExternalConfig, config_from_env
 from app.repository import find_user_by_name, get_password_hash, list_users
@@ -175,6 +175,35 @@ def test_the_configuration_comes_from_the_environment() -> None:
         }
     )
     assert (config.view, config.label, config.website) == ('public.people', 'Other', 'https://other.example.org')
+
+
+def test_a_connection_that_may_go_unencrypted_across_the_network_is_warned_of(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    hosts = external_accounts.unencrypted_remote_hosts
+    assert hosts('postgresql://reader:pw@db.example.org/fourcat', {}) == ['db.example.org']
+    assert hosts('postgresql://reader@db.example.org/fourcat?sslmode=prefer', {}) == ['db.example.org']
+    assert hosts('postgresql://reader@db.example.org/fourcat?sslmode=verify-full', {}) == []
+    assert hosts('postgresql://reader@db.example.org/fourcat', {'PGSSLMODE': 'require'}) == []
+    assert hosts('dbname=fourcat', {'PGHOST': 'db.example.org'}) == ['db.example.org']
+    for local in ('postgresql://reader@localhost/fourcat', 'postgresql://reader@[::1]:5432/fourcat', 'dbname=fourcat',
+                  'host=/var/run/postgresql dbname=fourcat'):
+        assert hosts(local, {}) == [], local
+
+    started: list[str] = []
+    monkeypatch.setattr(external_accounts.threading, 'Thread', lambda **kwargs: type('T', (), {'start': lambda self: started.append(kwargs['name'])})())
+    monkeypatch.setenv('STEPTHROUGH_EXTERNAL_ACCOUNTS', 'on')
+    monkeypatch.setenv('STEPTHROUGH_EXTERNAL_ACCOUNTS_DATABASE', 'postgresql://reader:not-to-be-logged@db.example.org/fourcat')
+    try:
+        with caplog.at_level(logging.INFO, logger='stepthrough.accounts'):
+            external_accounts.configure_from_env(for_server=False)  # the command line: no warning, no hash made
+            assert caplog.text == '' and started == []
+            external_accounts.configure_from_env()
+        assert 'db.example.org' in caplog.text and 'sslmode=verify-full' in caplog.text
+        assert 'not-to-be-logged' not in caplog.text
+        assert started == ['stepthrough-external-warm']
+    finally:
+        external_accounts.configure(None)
 
 
 # ── signing in ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -499,7 +528,7 @@ def test_administrators_see_whether_the_database_answers(view: FakeView) -> None
 
 
 def test_the_command_line_switches_and_lists_accounts(view: FakeView, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(external_accounts, 'configure_from_env', lambda: external_accounts.service())
+    monkeypatch.setattr(external_accounts, 'configure_from_env', lambda **kwargs: external_accounts.service())
     create_account('bob@example.org', password=LOCAL_PASSWORD)
     assert users_cli.main(['password', 'bob@example.org', 'external']) == 0
     assert 'now signs in with their 4CAT password' in capsys.readouterr().out

@@ -380,9 +380,32 @@ def configure(service: ExternalAccounts | None) -> None:
     _service = service
 
 
-def configure_from_env() -> ExternalAccounts | None:
-    """At startup: switch external accounts on if the environment says so. Fails with a clear message if the
-    packages are missing, so that a misconfigured server does not start as if all were well."""
+# Hosts that are this machine, and the sslmode values with which libpq never talks without encryption.
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+ENCRYPTED_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
+
+
+def unencrypted_remote_hosts(database: str, environ: Mapping[str, str] = os.environ) -> list[str]:
+    """The hosts in a connection string that are not this machine, if the string does not insist on encryption, so
+    that the hashes could cross the network readable; empty when all is well. As libpq does, ``PGHOST``,
+    ``PGHOSTADDR`` and ``PGSSLMODE`` count where the string says nothing. No host at all, or a directory, is a Unix
+    socket on this machine. Only names hosts: never the rest of the string, which may hold the password."""
+    from psycopg.conninfo import conninfo_to_dict
+
+    params = conninfo_to_dict(database)
+    sslmode = str(params.get("sslmode") or environ.get("PGSSLMODE") or "prefer").strip().lower()
+    if sslmode in ENCRYPTED_SSLMODES:
+        return []
+    named = f"{params.get('host') or environ.get('PGHOST') or ''},{params.get('hostaddr') or environ.get('PGHOSTADDR') or ''}"
+    hosts = [host.strip() for host in named.split(",")]
+    return [host for host in hosts if host and not host.startswith(("/", "@")) and host.lower() not in LOCAL_HOSTS]
+
+
+def configure_from_env(*, for_server: bool = True) -> ExternalAccounts | None:
+    """Switch external accounts on if the environment says so. Fails with a clear message if the packages are
+    missing, so that a misconfigured server does not start as if all were well. For the server (``for_server``), it
+    also warns of a connection that may go unencrypted across the network and makes the made-up hash ahead of the
+    first sign-in; the command line only needs to know whether it is on, and its name."""
     config = config_from_env()
     if config is None:
         configure(None)
@@ -395,7 +418,17 @@ def configure_from_env() -> ExternalAccounts | None:
             "Install the packages with `uv sync --group external-accounts`."
         ) from error
     configure(service)
+    if not for_server:
+        return service
     logger.info("Signing in with %s accounts is on, through the view %s.", config.label, config.view)
+    if hosts := unencrypted_remote_hosts(config.database):
+        logger.warning(
+            "The %s database is on another machine (%s), and STEPTHROUGH_EXTERNAL_ACCOUNTS_DATABASE does not insist on "
+            "encryption: the password hashes it sends could be read on the way. Add sslmode=verify-full to it (or at "
+            "least sslmode=require).",
+            config.label,
+            ", ".join(hosts),
+        )
     # The made-up hash for names the view does not have costs a check's time to make: make it now, not at a sign-in.
     threading.Thread(target=service.warm, name="stepthrough-external-warm", daemon=True).start()
     return service

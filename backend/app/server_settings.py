@@ -36,7 +36,7 @@ import json
 import os
 from typing import Any
 
-from datetime import date
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -169,7 +169,8 @@ def _check_external(changes: dict[str, Any]) -> None:
             changes["external_accounts_tags"] = tags
         if changes.get("external_accounts_delete_after") is not None:
             day = clean_date(changes["external_accounts_delete_after"])
-            if day is not None and day <= date.today().isoformat():
+            # in UTC, as the first sign-in that reads it (account_routes.py)
+            if day is not None and day <= datetime.now(timezone.utc).date().isoformat():
                 raise AccountError("Choose a deletion date after today.")
             changes["external_accounts_delete_after"] = day
     except AccountError as error:

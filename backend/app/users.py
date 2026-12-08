@@ -300,7 +300,8 @@ def main(argv: list[str] | None = None) -> int:
     from . import server_settings
 
     try:
-        external_accounts.configure_from_env()  # connects nowhere: only to know whether it is on, and its name
+        # connects nowhere and makes no hash: only to know whether it is on, and its name
+        external_accounts.configure_from_env(for_server=False)
     except (RuntimeError, ValueError) as error:
         _say(str(error))
         return 1
