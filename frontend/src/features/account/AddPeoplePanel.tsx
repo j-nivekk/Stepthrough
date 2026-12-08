@@ -6,7 +6,6 @@ import { listTagProblems, tagProblem, visitorDeletionDate, visitorRowsWithoutDat
 import { useServerSettings } from './ServerSettingsPanel';
 import type { UserImportResult, UserLink } from '../../types';
 import { LinkBox } from './LinkBox';
-import { VisitorSettings } from './VisitorSettings';
 
 type Source = 'list' | 'person';
 
@@ -305,8 +304,6 @@ export function AddPeoplePanel({ onChanged }: AddPeoplePanelProps) {
           </button>
         </div>
       )}
-
-      <VisitorSettings />
     </section>
   );
 }

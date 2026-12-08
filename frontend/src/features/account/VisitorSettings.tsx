@@ -7,9 +7,9 @@ import { deletionDate, deletionLine } from '../../lib/visitors';
 import { NumberSetting, OptionalNumberSetting, useServerSettings } from './ServerSettingsPanel';
 
 /**
- * The settings for visitor accounts (backend/app/visitors.py), with the people, under adding them: how long their
- * projects are kept, their largest upload and how much each may keep. Saved for everyone at once, as the server's
- * settings are. In the two text styles of the fields above: the rows' labels and the notes under them.
+ * The settings for visitor accounts (backend/app/visitors.py), a column of the admin panel's settings: how long their
+ * projects are kept, their largest upload and how much each may keep, and under them the visitors' projects. Saved
+ * for everyone at once, as the server's settings are.
  */
 export function VisitorSettings() {
   const { settings, save, message } = useServerSettings();
@@ -35,72 +35,95 @@ export function VisitorSettings() {
     save({ visitor_keep_hours: hours });
   }
 
-  if (!settings) return null;
   return (
-    <div className="users-visitor-settings">
-      <div className="analysis-parameter-box">
-        <div className="analysis-parameter-group">
-          <NumberSetting
-            key={`keep-${keepResets}`}
-            label="visitors' projects kept"
-            max={24 * 365}
-            min={1}
-            onSave={(value) => void saveKeep(value)}
-            step={1}
-            unit="h"
-            value={settings.visitor_keep_hours.value}
-          />
-          <span className="analysis-parameter-annotation">
-            accounts tagged visitor: shared accounts whose projects are deleted this long after they are made. default{' '}
-            {settings.visitor_keep_hours.default} hours.
-          </span>
-        </div>
-
-        <div className="analysis-parameter-group">
-          <OptionalNumberSetting
-            empty="server's"
-            label="visitors' largest upload"
-            max={1_000_000}
-            onSave={(value) => save({ visitor_upload_mb: value })}
-            unit="MB"
-            value={settings.visitor_upload_mb.value}
-          />
-          <span className="analysis-parameter-annotation">
-            per video. empty: the server's own limit.
-          </span>
-        </div>
-
-        <div className="analysis-parameter-group">
-          <OptionalNumberSetting
-            empty="no date"
-            label="visitor accounts kept"
-            max={3650}
-            onSave={(value) => save({ visitor_account_days: value })}
-            unit="d"
-            value={settings.visitor_account_days.value}
-          />
-          <span className="analysis-parameter-annotation">
-            for an account given the visitor tag without a deletion date of its own. empty: no date.
-          </span>
-        </div>
-
-        <div className="analysis-parameter-group">
-          <OptionalNumberSetting
-            empty="no limit"
-            label="each visitor keeps at most"
-            max={10_000_000}
-            onSave={(value) => save({ visitor_storage_mb: value })}
-            unit="MB"
-            value={settings.visitor_storage_mb.value}
-          />
-          <span className="analysis-parameter-annotation">
-            per account, videos and screenshots together. empty: no limit.
-          </span>
-        </div>
+    <section className="analysis-column users-server-column">
+      <div className="analysis-column-head">
+        <p>visitors</p>
       </div>
+      <div className="analysis-divider" />
+      {settings ? <VisitorLimits keepResets={keepResets} save={save} saveKeep={saveKeep} settings={settings} /> : null}
       {message ? <p className={`analysis-guidance-copy ${message.tone === 'error' ? 'users-error' : ''}`}>{message.text}</p> : null}
       <VisitorProjects />
       {dialog}
+    </section>
+  );
+}
+
+type ServerSettingsState = ReturnType<typeof useServerSettings>;
+
+/** The four limits of visitor accounts, in the two text styles of the other settings: the rows' labels and the notes
+ *  under them. */
+function VisitorLimits({
+  keepResets,
+  save,
+  saveKeep,
+  settings,
+}: {
+  keepResets: number;
+  save: ServerSettingsState['save'];
+  saveKeep: (hours: number) => Promise<void>;
+  settings: NonNullable<ServerSettingsState['settings']>;
+}) {
+  return (
+    <div className="analysis-parameter-box">
+      <div className="analysis-parameter-group">
+        <NumberSetting
+          key={`keep-${keepResets}`}
+          label="visitors' projects kept"
+          max={24 * 365}
+          min={1}
+          onSave={(value) => void saveKeep(value)}
+          step={1}
+          unit="h"
+          value={settings.visitor_keep_hours.value}
+        />
+        <span className="analysis-parameter-annotation">
+          accounts tagged visitor: shared accounts whose projects are deleted this long after they are made. default{' '}
+          {settings.visitor_keep_hours.default} hours.
+        </span>
+      </div>
+
+      <div className="analysis-parameter-group">
+        <OptionalNumberSetting
+          empty="server's"
+          label="visitors' largest upload"
+          max={1_000_000}
+          onSave={(value) => save({ visitor_upload_mb: value })}
+          unit="MB"
+          value={settings.visitor_upload_mb.value}
+        />
+        <span className="analysis-parameter-annotation">
+          per video. empty: the server's own limit.
+        </span>
+      </div>
+
+      <div className="analysis-parameter-group">
+        <OptionalNumberSetting
+          empty="no date"
+          label="visitor accounts kept"
+          max={3650}
+          onSave={(value) => save({ visitor_account_days: value })}
+          unit="d"
+          value={settings.visitor_account_days.value}
+        />
+        <span className="analysis-parameter-annotation">
+          for an account given the visitor tag without a deletion date of its own. empty: no date.
+        </span>
+      </div>
+
+      <div className="analysis-parameter-group">
+        <OptionalNumberSetting
+          empty="no limit"
+          label="each visitor keeps at most"
+          max={10_000_000}
+          onSave={(value) => save({ visitor_storage_mb: value })}
+          unit="MB"
+          value={settings.visitor_storage_mb.value}
+        />
+        <span className="analysis-parameter-annotation">
+          per account, videos and screenshots together. empty: no limit.
+        </span>
+      </div>
     </div>
   );
 }

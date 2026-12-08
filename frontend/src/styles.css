@@ -10956,14 +10956,15 @@ button:disabled {
   color: var(--ink);
 }
 
-/* The people column fills the window down to just above the watermark, and its list scrolls inside it, whatever
-   the select mode's bar above the list takes. */
-/* The left column: adding people, and below it what an administrator can change about the server. */
-.users-side {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  min-width: 0;
+/* The settings that hold for everyone (the server and visitors) in columns side by side, as wide as adding people
+   is beside the people; on a narrow window they wrap. */
+.users-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  row-gap: 28px;
+  margin-inline: -43px;
+  margin-top: 16px;
+  align-items: start;
 }
 
 .users-server-number {
@@ -11000,13 +11001,6 @@ button:disabled {
   white-space: nowrap;
 }
 
-/* The settings for visitor accounts, in a box of their own under adding people. */
-.users-visitor-settings {
-  display: grid;
-  gap: 8px;
-  margin-top: 20px;
-}
-
 /* Rows of a list of people that would be skipped, shown before it is imported. */
 .users-list-issues {
   display: flex;
@@ -11025,6 +11019,8 @@ button:disabled {
   color: var(--muted);
 }
 
+/* The people column fills the window down to just above the watermark, and its list scrolls inside it, whatever
+   the select mode's bar above the list takes. */
 .users-people-column {
   height: calc(100dvh - 76px - 72px);
 }

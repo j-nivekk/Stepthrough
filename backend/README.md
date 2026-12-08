@@ -278,7 +278,7 @@ reset deletes projects but keeps accounts.
 ## Server settings and compression
 
 `app/server_settings.py` holds what an administrator changes while the server runs (`GET` and `PATCH
-/admin/server-settings`, shown in the admin panel under **server**). Each starts from the configuration and is stored
+/admin/server-settings`, shown in the admin panel under **settings**). Each starts from the configuration and is stored
 in `server_settings` once changed, unless changed back to the configuration's value:
 
 - `analyses_at_a_time` (0: no limit) sets the job manager's limit at once; with a higher limit, runs waiting start.

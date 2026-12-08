@@ -258,7 +258,7 @@ export function useServerSettings() {
 }
 
 /** What an administrator can change while the server runs (backend/app/server_settings.py); takes effect at once.
- *  The settings for visitor accounts are with the people (VisitorSettings). */
+ *  The first column of the admin panel's settings, beside the visitors' (VisitorSettings). */
 export function ServerSettingsPanel() {
   const { settingsQuery, settings, save, message, pending } = useServerSettings();
 

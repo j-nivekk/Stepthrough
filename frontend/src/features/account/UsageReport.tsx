@@ -440,7 +440,7 @@ export function UsageReport({ filter, onFilterChange, tags }: ReportProps) {
         their own (someone who logs in on two browsers, or logs out and in again, counts twice). recorded on this server for accounts
         that are not administrators: when someone is in the app (in {report.slot_minutes}-minute slots) and on which page, what they
         do (such as an analysis, a decision, a correction or an export) and how far the tutorial goes; never names, addresses, files or
-        what anyone writes. {keptNote(report.keep_days)} (admin panel, under server).
+        what anyone writes. {keptNote(report.keep_days)} (admin panel, settings).
       </p>
     </div>
   );

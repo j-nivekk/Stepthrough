@@ -141,7 +141,7 @@ x86-64 and ARM alike, the models included, so nothing is downloaded. Reading nev
   the next. A reader uses up to 1 GB while there is something to read, and ends a minute after.
 - What is still to be read survives a restart.
 
-Administrators set how many readers there may be and how many threads each uses in the admin panel under **server**;
+Administrators set how many readers there may be and how many threads each uses in the admin panel under **settings**;
 0 readers turns text recognition off. The default is one reader with half the processor's cores, at most four. More
 threads make one run faster, more readers keep more runs going; on an Apple M4, one reader with four threads reads
 a phone screenshot in 0.2 seconds and a full desktop window in 0.8.

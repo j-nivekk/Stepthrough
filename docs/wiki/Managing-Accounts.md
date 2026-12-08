@@ -15,16 +15,16 @@ Administrators look after accounts in the admin panel: open the menu with your n
 - **Deletion dates.** From an account's deletion date, the account and the projects only it owns are deleted.
   People see a notice in the month before. Accounts without a date are kept until an administrator deletes them.
 - **Shared and visitor accounts.** The `shared` tag makes an account for a group that works under one login. The
-  `visitor` tag makes a shared account for people from elsewhere, with limits: each of its projects is deleted a
-  set time after it was made (72 hours by default), its uploads and what it keeps are capped, and every page of
-  its projects says when they go and offers the project file to keep the work. An account has one of the two
-  tags, never both, and administrators have neither: the panel, a list and the command line all refuse it. Under
-  **add people**, administrators set for everyone at once how long visitors' projects are kept, in hours from when
-  each was made (a shorter time asks first; projects older than it go within a few minutes), the largest video a
-  visitor may upload (empty: the server's own limit, `STEPTHROUGH_MAX_UPLOAD_MB`), how much each visitor
-  account may keep at once (empty: no limit), and for how many days an account given the visitor tag without a
-  deletion date is deleted (14 by default; empty: no date). Below them, the visitors' projects are listed with
-  when each is deleted, and **+1 day** keeps one a day longer, for a workshop that runs over. See
+  `visitor` tag makes a shared account for people from elsewhere, with limits: each of its projects is deleted a set
+  time after it was made (72 hours by default), its uploads and what it keeps are capped, and every page of its
+  projects says when they go and offers the project file to keep the work. An account has one of the two tags, never
+  both, and administrators have neither: the panel, a list and the command line all refuse it. Under **settings**, in
+  **visitors**, administrators set for everyone at once how long visitors' projects are kept, in hours from when each
+  was made (a shorter time asks first; projects older than it go within a few minutes), the largest video a visitor
+  may upload (empty: the server's own limit, `STEPTHROUGH_MAX_UPLOAD_MB`), how much each visitor account may keep at
+  once (empty: no limit), and for how many days an account given the visitor tag without a deletion date is deleted
+  (14 by default; empty: no date). Below them, the visitors' projects are listed with when each is deleted, and
+  **+1 day** keeps one a day longer, for a workshop that runs over. See
   [Shared and visitor accounts](Shared-and-Visitor-Accounts.md) for how they behave for users.
 - **Switching off** an account logs it out at once and keeps its projects.
 - **Guessing.** After too many wrong passwords, further attempts wait 15 minutes; see the log for who and from
@@ -45,7 +45,8 @@ docker compose exec stepthrough python -m app.users --help                 # eve
 
 ## Server settings
 
-Under **server** in the admin panel, administrators change, while Stepthrough runs and for everyone at once:
+Under **settings** in the admin panel, the column **server** has what administrators change, while Stepthrough runs
+and for everyone at once:
 
 - how many analyses run at a time (it starts as `STEPTHROUGH_MAX_CONCURRENT_RUNS` has it),
 - how many text readers run and how many threads each uses (0 turns text recognition off),
@@ -71,7 +72,7 @@ The changes are kept in the database and outlast restarts; each says when it dif
   changes each day, and the same per account; each can be downloaded as CSV for a report, also as one long table of
   every account, day and measure. People are counted by their login in each browser, so the several people working
   under one shared account count separately. It records accounts that are not administrators, never names,
-  addresses, files or what anyone writes, and deletes everything after 14 days unless set otherwise under **server**.
+  addresses, files or what anyone writes, and deletes everything after 14 days unless set otherwise under **settings**.
   Stepthrough without logins records nothing. Time is counted in 5-minute stretches: someone is **in the app** for a
   stretch in which they used the page, with a click, a key, scrolling, the pointer, a video playing or an upload in the
   5 minutes before, while the page was in front; a tab left open and unused, or in the background, does not count.

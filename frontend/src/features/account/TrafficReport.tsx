@@ -228,7 +228,7 @@ export function TrafficReport({ filter, onFilterChange, tags }: ReportProps) {
       <p className="analysis-parameter-annotation usage-privacy">
         every request is counted as it goes over the network (compressed), for the account logged in, administrators
         included; requests before a login count for nobody. kept as totals per hour, account and kind, never single
-        requests, addresses or files; {keptNote(report.keep_days)} (admin panel, under server).
+        requests, addresses or files; {keptNote(report.keep_days)} (admin panel, settings).
       </p>
     </div>
   );

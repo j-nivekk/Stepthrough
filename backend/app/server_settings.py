@@ -1,4 +1,4 @@
-"""Settings an administrator changes while the server runs, in the admin panel under **server**.
+"""Settings an administrator changes while the server runs, in the admin panel under **settings**.
 
 Each starts as the server's configuration has it (``app/config.py``, from environment variables) and is stored in the
 database once an administrator changes it, so it outlasts restarts. Changes take effect at once:

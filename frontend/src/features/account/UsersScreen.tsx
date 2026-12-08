@@ -9,6 +9,7 @@ import { TrafficReport } from './TrafficReport';
 import { UsageReport } from './UsageReport';
 import { UserBatchBar } from './UserBatchBar';
 import { UserRow } from './UserRow';
+import { VisitorSettings } from './VisitorSettings';
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -19,13 +20,14 @@ export interface UsersScreenProps {
   onBack: () => void;
 }
 
-/** The administrators' page, built like the analysis page: a column to add people, and the people themselves. */
+/** The administrators' page, built like the analysis page: under users a column to add people and the people
+ *  themselves; under settings what holds for everyone, in columns side by side; and the reports. */
 export function UsersScreen({ currentUserId, onBack }: UsersScreenProps) {
   const queryClient = useQueryClient();
   const usersQuery = useQuery({ queryKey: ['admin-users'], queryFn: listUsers });
   const users = usersQuery.data ?? [];
   const [notice, setNotice] = useState('');
-  const [view, setView] = useState<'users' | 'progress' | 'usage' | 'traffic'>('users');
+  const [view, setView] = useState<'users' | 'progress' | 'usage' | 'traffic' | 'settings'>('users');
   // One period and class for every report, so switching between them keeps the question asked.
   const [filter, setFilter] = useState<ReportFilter>({ period: { days: 7 }, tag: '' });
   const [search, setSearch] = useState('');
@@ -92,7 +94,7 @@ export function UsersScreen({ currentUserId, onBack }: UsersScreenProps) {
               projects
             </button>
             <span aria-hidden="true" className="stage-pill-sep">·</span>
-            {(['users', 'progress', 'usage', 'traffic'] as const).map((page, index) => (
+            {(['users', 'progress', 'usage', 'traffic', 'settings'] as const).map((page, index) => (
               <span className="stage-pill-group" key={page}>
                 {index ? <span aria-hidden="true" className="stage-pill-sep">·</span> : null}
                 <button
@@ -112,17 +114,20 @@ export function UsersScreen({ currentUserId, onBack }: UsersScreenProps) {
         {view === 'progress' ? <ProgressReport {...reportProps} /> : null}
         {view === 'usage' ? <UsageReport {...reportProps} /> : null}
         {view === 'traffic' ? <TrafficReport {...reportProps} /> : null}
+        {view === 'settings' ? (
+          <div className="users-settings-grid">
+            <ServerSettingsPanel />
+            <VisitorSettings />
+          </div>
+        ) : null}
 
         <div className="users-grid" hidden={view !== 'users'}>
-          <div className="users-side">
-            <AddPeoplePanel
-              onChanged={() => {
-                setNotice('');
-                return refresh();
-              }}
-            />
-            <ServerSettingsPanel />
-          </div>
+          <AddPeoplePanel
+            onChanged={() => {
+              setNotice('');
+              return refresh();
+            }}
+          />
 
           <section className="analysis-column users-people-column">
             <div className="analysis-column-head">

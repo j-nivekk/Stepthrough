@@ -84,8 +84,8 @@ point:
 - It serves the interface and the API from one address, so no cross-origin settings are needed.
 - People log in (`STEPTHROUGH_AUTH=password`); from source, the app has no logins unless that is set.
 - The database reset in **settings** is switched off.
-- At most `STEPTHROUGH_MAX_CONCURRENT_RUNS` analyses run at once (or what an administrator set under **server**); later
-  ones show as `queued` and start in order.
+- At most `STEPTHROUGH_MAX_CONCURRENT_RUNS` analyses run at once (or what an administrator set in the admin panel
+  under **settings**); later ones show as `queued` and start in order.
 - It runs as one process, because live progress and the run queue are kept in memory. Restarting ends active runs.
 - The container runs as an unprivileged user with no extra Linux capabilities. Logs go to Docker
   (`docker compose logs -f`), rotated at 5 × 10 MB.

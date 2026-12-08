@@ -15,7 +15,7 @@ What is recorded, and what is not:
   view or the presence a shared account sends by itself). Requests without that header (a page from before 1.5.3
   still open, a video's own requests) leave ``open``, which the report counts only next to something done: before
   1.5.3 every request did, and a tab left open, idle or hidden, counted as being in the app all day and night.
-- Events are kept ``usage_keep_days`` days (14 unless an administrator changes it under **server**; 0 records
+- Events are kept ``usage_keep_days`` days (14 unless an administrator changes it under **settings**; 0 records
   nothing, null keeps them for ever), then deleted every hour.
 
 Events are queued in memory and written in batches, so recording costs a request nothing noticeable.

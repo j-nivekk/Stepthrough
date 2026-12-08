@@ -34,7 +34,7 @@ def usage_from_browser(payload: ClientEvents, user: CurrentUser) -> Response:
 def _window(what: str, earliest: Any, days: int | None, start: date | None, end: date | None, tz: int) -> Window:
     keep = server_settings.keep_days()
     if keep == 0:
-        raise HTTPException(status_code=409, detail=f"{what} is not recorded: it is kept for 0 days (under server).")
+        raise HTTPException(status_code=409, detail=f"{what} is not recorded: it is kept for 0 days (admin panel, settings).")
     try:
         return make_window(
             days=days, start=start, end=end, tz_minutes=tz, keep_days=keep, earliest=lambda: parse_moment(earliest())
