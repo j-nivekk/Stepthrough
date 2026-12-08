@@ -140,17 +140,18 @@ them; `uv sync --no-group external-accounts` leaves them out, for a server that 
 Stepthrough does not load them.
 
 After a restart, the log says `Signing in with 4CAT accounts is on, through the view stepthrough_users.`, and in the
-admin panel the section **4cat accounts**, under the server settings, has **check now**, which asks the database how
-many names the view lists.
+admin panel, under **settings**, the column **4cat accounts** has **check now**, which asks the database how many names
+the view lists.
 
 ### Settings in the admin panel
 
-Under **4cat accounts**, administrators change, while Stepthrough runs:
+In the admin panel, under **settings**, the column **4cat accounts** has what administrators change while Stepthrough
+runs:
 
 - **signing in**: on, or paused. Paused, Stepthrough does not contact 4CAT's database at all: 4CAT passwords do not
   work and the login page says so, while people already signed in stay signed in.
 - **at a first sign-in**: whether someone in the view who has no Stepthrough account yet gets one when they first
-  sign in (**make the account**), or is told to ask an administrator (**turn away**, the default).
+  sign in (**make one**), or is told to ask an administrator (**turn away**, the default).
 - **their tags** and **deleted on**: the tags and deletion date of the accounts made that way. `admin`, `shared` and
   `visitor` cannot be among them. After the deletion date, no more accounts are made.
 

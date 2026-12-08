@@ -110,7 +110,7 @@ export function ExternalAccountsSettings({ external }: { external: ExternalAccou
                   onClick={() => create.value !== option && save({ external_accounts_create: option })}
                   type="button"
                 >
-                  {option ? 'make the account' : 'turn away'}
+                  {option ? 'make one' : 'turn away'}
                 </button>
               ))}
             </div>

@@ -10956,8 +10956,8 @@ button:disabled {
   color: var(--ink);
 }
 
-/* The settings that hold for everyone (the server and visitors) in columns side by side, as wide as adding people
-   is beside the people; on a narrow window they wrap. */
+/* The settings that hold for everyone (the server, visitors and, where it is on, another system's accounts) in
+   columns side by side, as wide as adding people is beside the people; on a narrow window they wrap. */
 .users-settings-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
