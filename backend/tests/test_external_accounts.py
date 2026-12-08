@@ -16,12 +16,12 @@ import bcrypt
 import pytest
 from fastapi.testclient import TestClient
 
-from app import account_routes, accounts, external_accounts, main, server_settings
+from app import account_routes, accounts, external_accounts, main, server_settings, user_admin
 from app.accounts import SESSION_COOKIE, LoginLimiter
 from app.account_routes import recheck_external_sessions
 from app.external_accounts import ExternalAccounts, ExternalAccountsUnavailable, ExternalConfig, config_from_env
 from app.repository import find_user_by_name, get_password_hash, list_users
-from app.user_admin import create_account
+from app.user_admin import AccountError, create_account
 from app import users as users_cli
 
 ADMIN_PASSWORD = 'correct horse battery'
@@ -222,6 +222,18 @@ def test_a_first_sign_in_makes_the_account_with_the_chosen_tags_and_date(view: F
     assert listed['password_source'] == 'external' and not listed['has_password'] and listed['open_link'] is None
     # a second sign-in opens the same account
     assert sign_in(browser(), 'anna@example.org', 'anna in 4cat').json()['user']['id'] == row['id']
+
+
+def test_two_first_sign_ins_at_once_share_one_account(view: FakeView, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The other sign-in made the account after this one looked for it: this one opens the same account, and an
+    administrator adding a name at that moment is told it exists, as either would be a moment later."""
+    set_settings(admin_browser(), external_accounts_create=True)
+    made = create_account('anna@example.org', password_source='external')[0]
+    monkeypatch.setattr(user_admin, 'find_user_by_name', lambda name: None)  # looked before it was there
+    assert account_routes._first_external_sign_in('anna@example.org', 'testclient')['id'] == made['id']
+    with pytest.raises(AccountError, match='already an account'):
+        create_account('anna@example.org')
+    assert [user['name'] for user in list_users()].count('anna@example.org') == 1
 
 
 def test_a_deletion_date_gone_by_makes_no_account(view: FakeView, monkeypatch: pytest.MonkeyPatch) -> None:

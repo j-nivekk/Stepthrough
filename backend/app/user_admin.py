@@ -16,6 +16,7 @@ import csv
 import io
 import re
 import shutil
+import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -193,14 +194,19 @@ def create_account(
             raise AccountError("An account that signs in with another system's password gets no password here.")
         if problem := external_tags_problem(clean):
             raise AccountError(problem)
-    row = create_user(
-        name,
-        display_name=clean_display_name(display_name),
-        tags=clean,
-        delete_after=visitor_deletion_date((), clean, clean_date(delete_after)),
-        notes=(notes or "").strip() or None,
-        password_source=external_accounts.EXTERNAL if external else external_accounts.LOCAL,
-    )
+    try:
+        row = create_user(
+            name,
+            display_name=clean_display_name(display_name),
+            tags=clean,
+            delete_after=visitor_deletion_date((), clean, clean_date(delete_after)),
+            notes=(notes or "").strip() or None,
+            password_source=external_accounts.EXTERNAL if external else external_accounts.LOCAL,
+        )
+    except sqlite3.IntegrityError:
+        # Made by another request between the look above and this one: two administrators adding the same name, or
+        # two first sign-ins with another system's password at the same moment.
+        raise AccountError(f"There is already an account called {name}.") from None
     if external:
         return row, None
     if password is not None:
