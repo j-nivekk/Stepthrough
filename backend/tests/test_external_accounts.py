@@ -270,9 +270,27 @@ def test_a_name_the_view_does_not_have_still_costs_a_bcrypt_check(view: FakeView
     assert sign_in(browser(), 'anonymous', '').status_code == 401  # 4CAT's built-in user with no password
     assert sign_in(browser(), 'anna@example.org', 'wrong').status_code == 401
     assert len(checked) == 3
-    made_up = service._made_up_hash(4)
+    made_up = service._made_up_hash()
     assert checked[:2] == [made_up, made_up]
     assert checked[2] != made_up
+
+
+def test_an_odd_hash_in_the_view_leaves_other_sign_ins_working(view: FakeView) -> None:
+    """A cost bcrypt refuses (03, 32, 99), or a wrong password against a hash of another cost, does not change the
+    cost of the made-up hash: names the view does not have are still refused, as quickly as before."""
+    service = external_accounts.service()
+    rest = bcrypt_hash('x')[7:]
+    for odd in ('03', '32', '99'):
+        view.users[f'odd{odd}@example.org'] = f'$2b${odd}${rest}'
+        assert sign_in(browser(), f'odd{odd}@example.org', 'anything').status_code == 401
+    view.users['eve@example.org'] = bcrypt.hashpw(b'eve in 4cat', bcrypt.gensalt(5)).decode()
+    assert service.check('eve@example.org', 'wrong').outcome == 'no_match'
+    assert service._cost == 4
+    assert sign_in(browser(), 'nobody@example.org', 'whatever').status_code == 401
+    # a hash that lets someone in sets the cost, within bounds
+    assert service.check('eve@example.org', 'eve in 4cat').matched
+    assert service._cost == 5
+    assert sign_in(browser(), 'nobody@example.org', 'whatever').status_code == 401
 
 
 def test_names_that_differ_only_in_case_are_refused(view: FakeView, caplog: pytest.LogCaptureFixture) -> None:

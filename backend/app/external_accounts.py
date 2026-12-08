@@ -70,8 +70,13 @@ RECHECK_SECONDS = 10 * 60
 QUEUE_SECONDS = 15
 # bcrypt uses the first 72 bytes of a password; newer versions of the package refuse longer ones instead.
 BCRYPT_MAX_BYTES = 72
-BCRYPT_RE = re.compile(r"^\$2[aby]\$(\d\d)\$[./A-Za-z0-9]{53}$")
+# A bcrypt hash: its version, its cost (04 to 31, as bcrypt allows) and 53 characters of salt and hash.
+BCRYPT_RE = re.compile(r"^\$2[aby]\$(0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}$")
 DEFAULT_COST = 12
+# The made-up hash for names the view does not have takes the cost of a hash that let someone in, within these
+# bounds: an odd hash in the view must not make every refusal slow, or fail.
+LEARNED_COST_MIN = 4
+LEARNED_COST_MAX = 16
 # Names are looked up in batches of at most this many when sessions are checked again.
 RECHECK_BATCH = 500
 
@@ -230,6 +235,9 @@ class ExternalAccounts:
         self._turns = threading.BoundedSemaphore(checks_at_once or _default_checks_at_once())
         self._lock = threading.Lock()
         self._retry_at = 0.0
+        # The cost of the made-up hash, and the made-up hashes by cost, under a lock of their own so that a slow
+        # bcrypt never waits for the status, nor the status for bcrypt.
+        self._hash_lock = threading.Lock()
         self._cost = DEFAULT_COST
         self._made_up: dict[int, bytes] = {}
         self.reachable: bool | None = None  # not asked yet
@@ -281,28 +289,38 @@ class ExternalAccounts:
 
     # bcrypt
 
-    def _made_up_hash(self, cost: int) -> bytes:
-        made = self._made_up.get(cost)
+    def _made_up_hash(self) -> bytes:
+        """A hash of a random password at the usual cost, made once per cost. Two made at once for the same cost:
+        the first kept wins, both are as good."""
+        with self._hash_lock:
+            cost = self._cost
+            made = self._made_up.get(cost)
         if made is None:
             made = self._bcrypt.hashpw(os.urandom(16).hex().encode(), self._bcrypt.gensalt(cost))
-            self._made_up[cost] = made
+            with self._hash_lock:
+                made = self._made_up.setdefault(cost, made)
         return made
 
     def warm(self) -> None:
-        self._made_up_hash(self._cost)
+        self._made_up_hash()
 
     def _matches(self, password: str, password_hash: str | None) -> bool:
         """bcrypt's check, against a made-up hash of the usual cost when there is no usable one."""
         secret = password.encode("utf-8")[:BCRYPT_MAX_BYTES]
         if not _usable(password_hash):
-            self._bcrypt.checkpw(secret, self._made_up_hash(self._cost))
+            self._bcrypt.checkpw(secret, self._made_up_hash())
             return False
         assert password_hash is not None
-        self._cost = int(BCRYPT_RE.match(password_hash).group(1))  # type: ignore[union-attr]
         try:
-            return self._bcrypt.checkpw(secret, password_hash.encode("ascii"))
+            matched = self._bcrypt.checkpw(secret, password_hash.encode("ascii"))
         except ValueError:
             return False
+        cost = int(BCRYPT_RE.match(password_hash).group(1))  # type: ignore[union-attr]
+        if matched and LEARNED_COST_MIN <= cost <= LEARNED_COST_MAX:
+            # The other system's own cost, now that a real hash of it let someone in.
+            with self._hash_lock:
+                self._cost = cost
+        return matched
 
     def check(self, name: str, password: str) -> Check:
         """Whether ``password`` is the one the view has for ``name``. Takes as long for a name it does not have."""
