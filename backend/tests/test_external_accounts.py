@@ -177,6 +177,13 @@ def test_the_configuration_comes_from_the_environment() -> None:
     assert (config.view, config.label, config.website) == ('public.people', 'Other', 'https://other.example.org')
 
 
+def test_the_tag_refusal_reads_well_whatever_the_system_is_called(passwords: TestClient) -> None:
+    assert external_accounts.service() is None
+    assert user_admin.external_tags_problem(['admin']).startswith(
+        'An account whose password lives in another system cannot have the admin tag'
+    )
+
+
 def test_a_connection_that_may_go_unencrypted_across_the_network_is_warned_of(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

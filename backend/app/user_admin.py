@@ -113,9 +113,10 @@ def external_tags_problem(tags: Iterable[str]) -> str | None:
     found = [tag for tag in LOCAL_ONLY_TAGS if tag in tags]
     if not found:
         return None
-    label = external_accounts.service().label if external_accounts.service() else "another system's"
+    service = external_accounts.service()
+    where = service.label if service is not None else "another system"
     return (
-        f"An account that signs in with its {label} password cannot have the {' or '.join(found)} tag: "
+        f"An account whose password lives in {where} cannot have the {' or '.join(found)} tag: "
         "administrators, shared and visitor accounts keep a Stepthrough password."
     )
 
