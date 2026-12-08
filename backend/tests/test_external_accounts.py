@@ -392,6 +392,19 @@ def test_while_the_database_is_down_only_stepthrough_accounts_sign_in(view: Fake
     assert status['reachable'] is False and 'connection refused' in status['problem']
 
 
+def test_an_outage_counts_towards_the_limits_but_is_no_failed_sign_in(view: FakeView, monkeypatch: pytest.MonkeyPatch) -> None:
+    failures: list[int] = []
+    monkeypatch.setattr(account_routes.usage, 'record_login_failure', lambda: failures.append(1))
+    guesser = browser()
+    assert sign_in(guesser, 'nobody@example.org', 'guess').status_code == 401
+    assert failures == [1]
+    view.down = True
+    for _ in range(9):
+        assert sign_in(guesser, 'nobody@example.org', 'guess').status_code == 503
+    assert sign_in(guesser, 'nobody@example.org', 'guess').status_code == 429  # the limit holds all the same
+    assert failures == [1]
+
+
 def test_sign_ins_wait_their_turn_and_too_long_a_queue_is_turned_away(view: FakeView, monkeypatch: pytest.MonkeyPatch) -> None:
     service = ExternalAccounts(ExternalConfig(database='postgresql://unused'), view, checks_at_once=1)
     service._cost = 4

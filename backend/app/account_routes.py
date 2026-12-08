@@ -205,8 +205,9 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> S
     check = service.check(name, payload.password) if service is not None and name else None
     if check is not None and check.matched:
         return _external_sign_in(name, address, row, check, request, response)
+    # Counted towards the limits even when the other system could not answer: a wrong guess at a Stepthrough
+    # account is answered the same way then, and must not go uncounted.
     login_limiter.failed(name, address)
-    usage.record_login_failure()
     if check is not None and check.outcome in ("unavailable", "busy"):
         logger.warning("Could not check %r from %s against %s: %s.", name, address, _label(), check.outcome)
         if check.outcome == "busy":
@@ -218,6 +219,8 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> S
                 "sign in: if you have one, check its name and password."
             ),
         )
+    # Only here a failed sign-in in the usage report: an outage or a queue is nobody's mistake.
+    usage.record_login_failure()
     logger.warning("Wrong password for %r from %s%s.", name, address, "" if row else " (no such account)")
     raise HTTPException(status_code=401, detail=WRONG_LOGIN)
 
