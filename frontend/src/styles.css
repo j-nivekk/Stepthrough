@@ -212,7 +212,7 @@ input[type='range']::-moz-range-thumb {
   background: var(--accent);
 }
 
-/* Flat square checkboxes matching Stepthrough's 0px architectural grammar (steps, tasks, users, pop-up flag). */
+/* Flat checkboxes with slightly rounded corners, like the buttons beside them (steps, tasks, users, pop-up flag). */
 input[type='checkbox'] {
   -webkit-appearance: none;
   appearance: none;
@@ -221,7 +221,7 @@ input[type='checkbox'] {
   margin: 0;
   flex-shrink: 0;
   border: 1px solid rgba(var(--ink-rgb), 0.36);
-  border-radius: 0;
+  border-radius: 3px;
   background: var(--field-bg);
   display: inline-grid;
   place-content: center;
@@ -2107,7 +2107,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: transparent;
   padding: 1px 7px;
   font-size: 11px;
-  border-radius: 0;
+  border-radius: 4px;
   cursor: pointer;
   color: rgba(var(--ink-rgb), 0.6);
   line-height: 1.6;
@@ -2137,7 +2137,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: var(--danger);
   color: #fff;
   padding: 2px 9px;
-  border-radius: 0;
+  border-radius: 4px;
   font-size: 11px;
   cursor: pointer;
   line-height: 1.6;
@@ -2826,7 +2826,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   position: relative;
   min-height: 107px;
   border: 1px dashed rgba(var(--ink-rgb), 0.34);
-  border-radius: 0;
+  border-radius: 4px;
   background: var(--analysis-surface);
   padding: 20px 28px;
   display: flex;
@@ -3271,6 +3271,11 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .analysis-video-select-button:focus-visible {
   outline: 2px solid rgba(72, 175, 124, 0.38);
   outline-offset: 3px;
+  border-radius: 8px;
+}
+
+.analysis-tuning-summary:focus-visible {
+  border-radius: 4px;
 }
 
 .analysis-pill.success {
@@ -4455,6 +4460,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .analysis-star-reset:focus-visible {
   outline: 2px solid rgba(140, 88, 244, 0.42);
   outline-offset: 4px;
+  border-radius: 6px;
 }
 
 .analysis-parameter-group {
