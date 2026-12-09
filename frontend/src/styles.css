@@ -4549,6 +4549,12 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  /* The star and its label lift off the page together when pointed at or while its menu is open,
+     and press back down when clicked; the shadow under the star grows with the lift. */
+  --star-shadow-rest: rgba(60, 24, 140, 0);
+  --star-shadow-lift: rgba(60, 24, 140, 0.3);
+  --star-shadow-press: rgba(60, 24, 140, 0.18);
+  transition: transform var(--motion-base) var(--ease-out);
 }
 
 .analysis-star-reset-shape {
@@ -4557,23 +4563,33 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   fill: #8c58f4;
   transform: rotate(1deg);
   transform-origin: center;
-  transition: transform var(--motion-fast) var(--ease-out), fill var(--motion-fast) var(--ease-out);
+  filter: drop-shadow(0 1px 1px var(--star-shadow-rest));
+  transition: filter var(--motion-base) var(--ease-out), fill var(--motion-fast) var(--ease-out);
 }
 
-.analysis-star-reset:hover .analysis-star-reset-shape {
-  transform: rotate(-2deg) scale(1.03);
+.analysis-star-reset:hover,
+.analysis-star-reset[aria-expanded='true'] {
+  transform: translateY(-1px) scale(1.04);
 }
 
+.analysis-star-reset:hover .analysis-star-reset-shape,
 .analysis-star-reset[aria-expanded='true'] .analysis-star-reset-shape {
-  transform: rotate(3deg);
+  filter: drop-shadow(0 4px 5px var(--star-shadow-lift));
+}
+
+.analysis-star-reset:active {
+  transform: translateY(0) scale(0.99);
+  transition-duration: var(--motion-fast);
 }
 
 .analysis-star-reset:active .analysis-star-reset-shape {
-  transform: rotate(0deg) scale(0.97);
+  filter: drop-shadow(0 1px 1px var(--star-shadow-press));
+  transition-duration: var(--motion-fast);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .analysis-dirty-reset-glyph,
+  .analysis-star-reset,
   .analysis-star-reset-shape {
     transition: none;
   }
@@ -12875,6 +12891,12 @@ button:disabled {
 /* Signature purple reset star, dirty diamonds, purple popover & manual comparison marks. */
 [data-theme="dark"] .analysis-star-reset-shape {
   fill: #9868f8;
+}
+
+[data-theme="dark"] .analysis-star-reset {
+  --star-shadow-rest: rgba(0, 0, 0, 0);
+  --star-shadow-lift: rgba(0, 0, 0, 0.7);
+  --star-shadow-press: rgba(0, 0, 0, 0.45);
 }
 
 [data-theme="dark"] .analysis-dirty-reset-glyph {
