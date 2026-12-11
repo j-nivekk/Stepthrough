@@ -47,8 +47,8 @@ const STOPS: Stop[] = [
     title: 'workspace and review',
     text: (
       <>
-        opening a finished run puts the page in <b>review</b> mode, tucking the videos, parameters and tasks away so
-        the steps have the page. switch back to <b>workspace</b> at the top whenever you need them.
+        scroll down to the steps of a finished run and the videos, parameters and tasks tuck away, so the steps have
+        the page. switch back to <b>workspace</b> at the top whenever you need them.
       </>
     ),
     find: () => one('.analysis-layout-switch'),

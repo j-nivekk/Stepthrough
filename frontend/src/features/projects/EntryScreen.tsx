@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { EditableName } from '../../components/EditableName';
+import { EntryBackdrop } from '../../components/EntryBackdrop';
 import { PlaceholderRows } from '../../components/Placeholders';
 import { StageNavigator } from '../../components/StageNavigator';
 import { formatProjectSummary } from '../../lib/formatters';
@@ -113,6 +114,7 @@ export function EntryScreen({
 
   return (
     <div className="entry-screen">
+      <EntryBackdrop />
       <div className="entry-shell">
         <div className="entry-stage-nav">
           <StageNavigator

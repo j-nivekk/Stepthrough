@@ -40,9 +40,9 @@ first run on a new recording can take longer, because it also waits for the work
 
 ## Step 4: review the steps
 
-When the run is done, click its name under **tasks**. The page switches to **review** mode so the steps have the
-full page (switch back to **workspace** in the top bar whenever you need the videos, parameters or tasks). Below
-the timeline, each step is shown as a card with its screenshot, time, label and status.
+When the run is done, click its name under **tasks** and scroll down to its steps. The page switches to **review**
+mode so the steps have the full page (switch back to **workspace** in the top bar whenever you need the videos,
+parameters or tasks). Below the timeline, each step is shown as a card with its screenshot, time, label and status.
 
 For each step, ask yourself:
 

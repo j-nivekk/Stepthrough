@@ -64,6 +64,12 @@ import { downloadExportBundle, jumpToAnchor, sleep, triggerDownload } from './li
 import { stepToReturnTo } from './lib/lastStep';
 import { useCommands } from './lib/commandRegistry';
 import { applyThemeToDocument, parseThemeArg, resolveTheme, systemPrefersDark } from './lib/theme';
+import {
+  applyBackdropCommand,
+  BACKDROP_SCENE_NOTES,
+  BACKDROP_SCENES,
+  getEntryBackdropState,
+} from './lib/entryBackdrop';
 import { CommandBar } from './components/CommandBar';
 import { formatCalendarDate } from './lib/formatters';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
@@ -111,7 +117,8 @@ import type {
 } from './types';
 
 type PendingTaskNavigation = {
-  anchorId: 'analysis-candidate-review' | 'analysis-run-detail';
+  /** Where the page goes once the run has loaded; null leaves it where it is (a run or video clicked in the workspace). */
+  anchorId: 'analysis-candidate-review' | 'analysis-run-detail' | null;
   runId: string;
 };
 
@@ -152,8 +159,8 @@ function App({ session, onSessionChange }: AppProps) {
   const [videoListFocus, setVideoListFocus] = useState<{ recordingId: string; nonce: number } | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [pendingTaskNavigation, setPendingTaskNavigation] = useState<PendingTaskNavigation | null>(null);
-  // The step a run opened at because its review was left there (see lib/lastStep.ts).
-  const [returnedTo, setReturnedTo] = useState<{ runId: string; candidateId: string } | null>(null);
+  // The step the review of a run was left at (see lib/lastStep.ts): `reached` when the page went there on opening it.
+  const [returnedTo, setReturnedTo] = useState<{ runId: string; candidateId: string; reached: boolean } | null>(null);
   const [runSettings, setRunSettingsState] = useState<RunSettings>(defaultRunSettings);
   const [settingsFeedback, setSettingsFeedback] = useState('');
   const [importQueue, setImportQueue] = useState<ImportQueueItem[]>([]);
@@ -604,9 +611,15 @@ function App({ session, onSessionChange }: AppProps) {
         ? stepToReturnTo(runId, selectedRun.candidates.map((candidate) => candidate.id))
         : null;
 
+    if (pendingTaskNavigation.anchorId === null) {
+      setReturnedTo(back ? { runId, candidateId: back, reached: false } : null);
+      setPendingTaskNavigation(null);
+      return;
+    }
+
     window.setTimeout(() => {
       if (back && jumpToAnchor(`candidate-${back}`)) {
-        setReturnedTo({ runId, candidateId: back });
+        setReturnedTo({ runId, candidateId: back, reached: true });
         return;
       }
       setReturnedTo(null);
@@ -1295,19 +1308,13 @@ function App({ session, onSessionChange }: AppProps) {
     createProjectMutation.mutate(projectName.trim());
   }
 
-  function setAnalysisSelection(recordingId: string, jumpToRunDetail: boolean) {
+  /** Select a video, with its latest run: the page stays where it is. */
+  function handleSelectRecording(recordingId: string) {
     const latestRun = latestRunByRecordingId.get(recordingId) ?? null;
     setSelectedRecordingId(recordingId);
     focusVideoInTasks(recordingId);
     setSelectedRunId(latestRun?.id ?? null);
-    setPendingTaskNavigation(null);
-    if (latestRun && jumpToRunDetail) {
-      jumpToAnalysisAnchor('analysis-run-detail');
-    }
-  }
-
-  function handleSelectRecording(recordingId: string) {
-    setAnalysisSelection(recordingId, true);
+    setPendingTaskNavigation(latestRun ? { runId: latestRun.id, anchorId: null } : null);
   }
 
   function handlePreviewRecording(recordingId: string) {
@@ -1539,10 +1546,22 @@ function App({ session, onSessionChange }: AppProps) {
     window.setTimeout(() => jumpToAnchor(anchorId), 0);
   }
 
-  function handleSelectTaskRun(recordingId: string, runId: string, anchorId = 'analysis-run-detail') {
+  /** Open a run; without an anchor to go to, the page stays where it is. */
+  function handleSelectTaskRun(
+    recordingId: string,
+    runId: string,
+    anchorId: PendingTaskNavigation['anchorId'] = null,
+  ) {
     setSelectedRecordingId(recordingId);
     setSelectedRunId(runId);
-    setPendingTaskNavigation({ runId, anchorId: anchorId === 'analysis-candidate-review' ? anchorId : 'analysis-run-detail' });
+    setPendingTaskNavigation({ runId, anchorId });
+  }
+
+  /** Go to the step the review of the open run was left at. */
+  function handleGoToLeftStep() {
+    if (returnedTo && jumpToAnchor(`candidate-${returnedTo.candidateId}`)) {
+      setReturnedTo({ ...returnedTo, reached: true });
+    }
   }
 
   function handleImportFileSelection(files: FileList | File[]) {
@@ -2025,6 +2044,34 @@ function App({ session, onSessionChange }: AppProps) {
         return next === 'system' ? `theme: system (${sysDark ? 'dark' : 'light'})` : `theme: ${next}`;
       },
     },
+    backdrop: {
+      choices: () => {
+        const current = getEntryBackdropState();
+        return [
+          { value: 'on', note: `show start backdrop (${current.scene})` },
+          { value: 'off', note: 'hide start backdrop for this session' },
+          { value: 'random', note: 'pick a different random scene' },
+          ...BACKDROP_SCENES.map((scene) => ({ value: scene, note: BACKDROP_SCENE_NOTES[scene] })),
+        ];
+      },
+      current: () => {
+        const current = getEntryBackdropState();
+        return current.enabled ? current.scene : 'off';
+      },
+      describe: (value) => {
+        if (!value.trim()) {
+          const current = getEntryBackdropState();
+          return current.enabled ? 'turn off start backdrop' : `turn on start backdrop (${current.scene})`;
+        }
+        return null;
+      },
+      run: (value) => {
+        const result = applyBackdropCommand(value);
+        if (!result) return { problem: `${value} is not a valid backdrop option` };
+        const onStartScreen = !showUsers && (workflowStage === 'projects' || !hasSelectedProject);
+        return onStartScreen ? result.message : `${result.message} (shown on start screen)`;
+      },
+    },
     about: { run: () => setCornerPanel('about') },
   });
 
@@ -2199,6 +2246,7 @@ function App({ session, onSessionChange }: AppProps) {
         onSaveUniversalPreset={handleSaveUniversalDefault}
         onSelectRecording={handleSelectRecording}
         onSelectRun={handleSelectTaskRun}
+        onGoToLeftStep={handleGoToLeftStep}
         onStartRun={handleStartAnalysisRun}
         onUpdateCandidate={(candidateId, payload) => updateCandidateMutation.mutate({ candidateId, payload })}
         returnedTo={returnedTo}

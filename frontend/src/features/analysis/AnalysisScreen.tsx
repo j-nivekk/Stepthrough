@@ -116,6 +116,7 @@ import { StepNumbersProvider } from '../../components/StepNumbers';
 import type { StepMenuContext } from '../../lib/stepMenu';
 import { candidateNumber, returnLinks, reviewNumbers, START } from '../../lib/stepNumbers';
 import { useStable } from '../../lib/useStable';
+import { TUCK_IDLE_MS, scrolledIntoReview } from '../../lib/workspaceTuck';
 import { rememberStep, stepToReturnTo } from '../../lib/lastStep';
 
 
@@ -176,7 +177,8 @@ export interface AnalysisScreenProps {
   onSaveProjectPreset: () => void;
   onSaveUniversalPreset: () => void;
   onSelectRecording: (recordingId: string) => void;
-  onSelectRun: (recordingId: string, runId: string, anchorId?: string) => void;
+  /** Opens a run; the page goes to the anchor, or stays where it is without one. */
+  onSelectRun: (recordingId: string, runId: string, anchorId?: 'analysis-candidate-review' | 'analysis-run-detail') => void;
   onStartRun: () => void;
   onUpdateCandidate: (
     candidateId: string,
@@ -184,8 +186,9 @@ export interface AnalysisScreenProps {
   ) => void;
   /** Changes to several steps at once. */
   onUpdateCandidates: (runId: string, recordingId: string, changes: Array<[string, CandidateChanges]>) => Promise<void>;
-  /** The step a run opened at because its review was left there (lib/lastStep.ts): the review says so. */
-  returnedTo: { runId: string; candidateId: string } | null;
+  /** The step the review of the run was left at (lib/lastStep.ts), and whether the page went there: the review says so. */
+  returnedTo: { runId: string; candidateId: string; reached: boolean } | null;
+  onGoToLeftStep: () => void;
   ocrAvailable: boolean;
   ocrStatusMessage: string | null;
   ocrProblem: string | null;
@@ -322,6 +325,7 @@ export function AnalysisScreen({
   onUpdateCandidate,
   onUpdateCandidates,
   returnedTo,
+  onGoToLeftStep,
   ocrAvailable,
   onReadText,
   onStopReadingText,
@@ -420,12 +424,12 @@ export function AnalysisScreen({
   const [stepLayout, setStepLayout] = useState<StepLayout>(() => loadStepLayout());
   const [reviewMode, setReviewMode] = useState<'steps' | 'pathway'>('steps');
   const reviewModeBarRef = useRef<HTMLDivElement | null>(null);
-  // The videos, parameters and tasks shelf can be tucked away while a finished run is reviewed using the
-  // workspace / review switcher in the top navigation bar.
+  // The videos, parameters and tasks shelf is tucked away while a finished run is reviewed: by scrolling past it, or
+  // with the workspace / review switcher in the top navigation bar.
   const [setupFolded, setSetupFolded] = useState(false);
   const setupRef = useRef<HTMLDivElement | null>(null);
   const setupAnimRef = useRef<Animation | null>(null);
-  const setupFoldedForRef = useRef<string | null>(null);
+  const setupRunRef = useRef<string | null>(null);
   // Where the page was when steps and pathway were switched, to keep the tabs where they were (see below).
   const reviewSwitchRef = useRef<number | null>(null);
   const [stepAreaRef, stepAreaWidth] = useElementWidth<HTMLDivElement>();
@@ -650,7 +654,8 @@ export function AnalysisScreen({
     [selectedRun?.candidates, selectedRun?.accepted_steps],
   );
   const backLinks = useMemo(() => returnLinks(selectedRun?.candidates ?? [], stepNumbers), [selectedRun?.candidates, stepNumbers]);
-  // "back at step 30": the run opened where its review was left (App, lib/lastStep.ts), until another step is taken up.
+  // "back at step 30": the run opened where its review was left (App, lib/lastStep.ts), or a link "back to step 30"
+  // when the page stayed where it was, until another step is taken up.
   const returnNote =
     returnedTo && selectedRun && !showPathway && returnedTo.runId === selectedRun.summary.id && activeCandidateId === returnedTo.candidateId
       ? stepNumbers.get(returnedTo.candidateId)?.name ?? null
@@ -910,23 +915,80 @@ export function AnalysisScreen({
     if (section instanceof HTMLElement) section.style.minHeight = '';
   }, [selectedRun?.summary.id]);
 
-  // Opening a finished run with steps folds the videos, parameters and tasks, so that its review has the page; opening a
-  // run still at work, or none, opens them. At once (no animation): the page scrolls to the run right after, and must
-  // know where it will be. A run that finishes while open leaves them as they are.
+  // Opening a run leaves the videos, parameters and tasks as they are: a click on a video or a run never tucks them
+  // away. A run still at work, or none, has no review to make room for and opens them.
   const setupFoldable = Boolean(
     selectedRun && !selectedRunStale && selectedRun.summary.status === 'completed' && selectedRun.candidates.length > 0,
   );
   useLayoutEffect(() => {
     const id = selectedRun?.summary.id ?? null;
     if (!id) {
-      setupFoldedForRef.current = null;
+      setupRunRef.current = null;
       setSetupFolded(false);
       return;
     }
-    if (selectedRunStale || setupFoldedForRef.current === id) return;
-    setupFoldedForRef.current = id;
-    setSetupFolded(setupFoldable);
+    if (selectedRunStale || setupRunRef.current === id) return;
+    setupRunRef.current = id;
+    if (!setupFoldable) setSetupFolded(false);
   }, [selectedRun?.summary.id, selectedRunStale]);
+
+  // Scrolling past them, down into the review, tucks them away (lib/workspaceTuck.ts): once the page is still, and with
+  // nothing in sight moving, as they are all above the window by then. Only at the end of a page too short for that
+  // does the review slide up over what is left of them.
+  useEffect(() => {
+    if (!setupFoldable || setupFolded) return;
+    let seen = false;
+    let timer: number | undefined;
+
+    function tuckWhenPast() {
+      const shell = setupRef.current;
+      // not there while two runs are compared: they are chosen in the tasks list
+      const review = document.getElementById('analysis-run-detail');
+      if (!shell || !review) return;
+      const position = {
+        workspaceBottom: shell.getBoundingClientRect().bottom,
+        reviewTop: review.getBoundingClientRect().top,
+        windowHeight: window.innerHeight,
+        atEnd: window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
+        seen,
+      };
+      const focused = shell.contains(document.activeElement) ? document.activeElement : null;
+      // not from under someone typing in it
+      if (!scrolledIntoReview(position) || isEditableElement(focused)) return;
+      const root = document.documentElement;
+      // the browser's own scroll anchoring would move the page a second time
+      root.style.overflowAnchor = 'none';
+      setupAnimRef.current?.cancel();
+      flushSync(() => setSetupFolded(true));
+      window.scrollBy({ top: review.getBoundingClientRect().top - position.reviewTop, behavior: 'instant' });
+      const left = position.reviewTop - review.getBoundingClientRect().top;
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (left > 1 && !still && typeof shell.animate === 'function') {
+        const style = getComputedStyle(root);
+        setupAnimRef.current = shell.animate([{ height: `${left}px` }, { height: '0px' }], {
+          duration: parseFloat(style.getPropertyValue('--motion-slow')) || 320,
+          easing: style.getPropertyValue('--ease-move').trim() || 'ease-in-out',
+        });
+      }
+      if (focused) review.focus({ preventScroll: true });
+      window.requestAnimationFrame(() => {
+        root.style.overflowAnchor = '';
+      });
+    }
+
+    function handleScroll() {
+      if (!seen) seen = (setupRef.current?.getBoundingClientRect().bottom ?? 0) > 0;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tuckWhenPast, TUCK_IDLE_MS);
+    }
+
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [setupFoldable, setupFolded]);
 
   /** Switch between workspace (videos, parameters and tasks shown) and review (tucked away into the top bar). */
   function foldSetup(folded: boolean) {
@@ -1683,8 +1745,7 @@ export function AnalysisScreen({
     onExpandTaskRun: (runId: string) => setExpandedTaskRunId((current) => (current === runId ? null : runId)),
     onExportAllCompletedTasks: () => void handleExportAllCompletedTasks(),
     onExportSelectedTasks: () => void handleExportSelectedTasks(),
-    onReviewTaskOutputs: handleReviewTaskOutputs,
-    onSelectRun,
+    onSelectRun: handleSelectTaskRun,
     onSetTaskFilter: setTaskFilter,
     onToggleTaskSelection: toggleTaskSelection,
   });
@@ -1807,6 +1868,12 @@ export function AnalysisScreen({
     const first = filteredCandidates[0];
     if (first) setActiveCandidateId(first.id);
     jumpToAnchor('analysis-run-detail');
+  }
+
+  /** A run clicked in the tasks list opens below them, and the page stays where it is. */
+  function handleSelectTaskRun(recordingId: string, runId: string) {
+    setActiveCandidateFilter('all');
+    onSelectRun(recordingId, runId);
   }
 
   function handleReviewTaskOutputs(recordingId: string, runId: string) {
@@ -2115,9 +2182,11 @@ export function AnalysisScreen({
   const runTitleOf = (run: RunSummary) => formatRunTitle(run, runNumberById.get(run.id));
   const runNumberOf = (run: RunSummary) => run.run_number ?? runNumberById.get(run.id);
 
+  /** From the command bar: in workspace mode like a click on the run, in review mode at its steps. */
   function openRun(item: AnalysisTaskItem) {
     const finished = ['completed', 'failed', 'cancelled'].includes(item.run.status) && item.run.candidate_count > 0;
-    if (finished) handleReviewTaskOutputs(item.recording.id, item.run.id);
+    if (!setupFolded) handleSelectTaskRun(item.recording.id, item.run.id);
+    else if (finished) handleReviewTaskOutputs(item.recording.id, item.run.id);
     else onSelectRun(item.recording.id, item.run.id, 'analysis-run-detail');
     return `opened ${runTitleOf(item.run)}`;
   }
@@ -2186,6 +2255,7 @@ export function AnalysisScreen({
         const recording = namedVideo(name);
         if ('problem' in recording) return recording;
         onSelectRecording(recording.id);
+        if (setupFolded) window.setTimeout(() => jumpToAnchor('analysis-run-detail'), 0);
         return `selected ${recording.filename}`;
       },
     } : undefined,
@@ -3219,7 +3289,6 @@ export function AnalysisScreen({
                 <div aria-live="polite" className={`analysis-run-status is-${tone}`} role="status">
                   <div className="analysis-run-status-head">
                     <div className="analysis-run-status-main">
-                      <span aria-hidden="true" className="analysis-run-status-dot" />
                       <span className="analysis-run-status-label">{statusLabel}</span>
                       {detailText && detailText !== statusLabel ? (
                         <span className="analysis-run-status-message">{detailText}</span>
@@ -3787,10 +3856,23 @@ export function AnalysisScreen({
                     ) : null}
                     {returnNote ? (
                       <span className="candidate-review-context" role="status">
-                        <span className="candidate-review-context-text">back at {returnNote}</span>
-                        <button className="analysis-task-link subtle" onClick={returnToStart} type="button">
-                          to the start
-                        </button>
+                        {returnedTo?.reached ? (
+                          <>
+                            <span className="candidate-review-context-text">back at {returnNote}</span>
+                            <button className="analysis-task-link subtle" onClick={returnToStart} type="button">
+                              to the start
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            className="analysis-task-link subtle"
+                            onClick={onGoToLeftStep}
+                            title="where you left off in this run"
+                            type="button"
+                          >
+                            back to {returnNote}
+                          </button>
+                        )}
                       </span>
                     ) : toolbarStuck ? (
                       <span

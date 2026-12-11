@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { logIn } from '../../api';
+import { EntryBackdrop } from '../../components/EntryBackdrop';
 import { externalLabel } from '../../lib/externalAccounts';
 import type { ExternalAccountsInfo, SessionInfo } from '../../types';
 
@@ -34,6 +35,7 @@ export function LoginScreen({ onLoggedIn, setupNeeded = false, external = null }
 
   return (
     <div className="entry-screen">
+      <EntryBackdrop />
       <form className="account-gate" onSubmit={handleSubmit}>
         <p className="account-gate-heading">log in to stepthrough</p>
         <input

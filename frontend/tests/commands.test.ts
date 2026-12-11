@@ -50,6 +50,8 @@ test('short forms are typed as they are, names in any case, and a number alone i
   assert.equal(findCommand('undo')?.name, 'undo');
   assert.equal(findCommand('theme')?.name, 'theme');
   assert.equal(findCommand('darkmode')?.name, 'theme');
+  assert.equal(findCommand('backdrop')?.name, 'backdrop');
+  assert.equal(findCommand('bg')?.name, 'backdrop');
   for (const key of ['j', 'k', 'i', 'l']) assert.equal(findCommand(key), null);
   assert.equal(findCommand('w')?.name, 'export');
   assert.equal(findCommand('q')?.name, 'closepreview');
@@ -120,6 +122,16 @@ test('what an argument needs is said before Enter, including semantic step keywo
   assert.equal(argProblem(findCommand('theme')!, 'light', []), null);
   assert.equal(argProblem(findCommand('theme')!, 'system', []), null);
   assert.equal(argProblem(findCommand('theme')!, 'auto', ['dark', 'light', 'system', 'auto']), null);
+  assert.equal(argProblem(findCommand('backdrop')!, '', []), null);
+  assert.equal(argProblem(findCommand('backdrop')!, 'off', []), null);
+  assert.equal(argProblem(findCommand('backdrop')!, 'random', []), null);
+  assert.equal(argProblem(findCommand('backdrop')!, 'fields', []), null);
+  assert.equal(argProblem(findCommand('backdrop')!, 'cards', []), null);
+  assert.equal(argProblem(findCommand('backdrop')!, 'trails', []), null);
+  assert.equal(argProblem(findCommand('backdrop')!, 'strips', []), null);
+  assert.equal(argProblem(findCommand('backdrop')!, 'scan', []), null);
+  assert.equal(argProblem(findCommand('backdrop')!, 'topo', []), null);
+  assert.notEqual(argProblem(findCommand('backdrop')!, 'matrix', []), null);
   assert.equal(argProblem(findCommand('note')!, '', []), '/note needs text');
   assert.equal(argProblem(findCommand('size')!, 'fit', []), null);
   assert.equal(argProblem(findCommand('top')!, 'now', []), '/top takes nothing after it');

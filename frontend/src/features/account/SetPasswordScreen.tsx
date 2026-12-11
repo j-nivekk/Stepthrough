@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getLinkDetails, setPasswordWithLink } from '../../api';
+import { EntryBackdrop } from '../../components/EntryBackdrop';
 import type { SessionInfo } from '../../types';
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -39,6 +40,7 @@ export function SetPasswordScreen({ token, onDone }: SetPasswordScreenProps) {
   if (linkQuery.isError) {
     return (
       <div className="entry-screen">
+        <EntryBackdrop />
         <div className="account-gate">
           <p className="account-gate-heading">{linkQuery.error.message.toLocaleLowerCase()}</p>
           <button className="analysis-task-link account-gate-link" onClick={() => onDone(null)} type="button">
@@ -52,6 +54,7 @@ export function SetPasswordScreen({ token, onDone }: SetPasswordScreenProps) {
   const tooShort = password.length > 0 && password.length < MIN_PASSWORD_LENGTH;
   return (
     <div className="entry-screen">
+      <EntryBackdrop />
       <form className="account-gate" onSubmit={handleSubmit}>
         <p className="account-gate-heading">
           {link ? (
