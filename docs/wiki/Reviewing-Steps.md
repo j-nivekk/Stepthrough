@@ -2,14 +2,14 @@ Once an analysis finishes, click the run under **tasks** to review its steps.
 
 ## Workspace, review mode, and navigating long runs
 
-- **Workspace and review modes:** Opening a finished run puts the page in **review** mode, tucking the **videos**,
-  **parameters** and **tasks** columns out of the way so the steps have the full page. Switch between **workspace**
-  and **review** in the top navigation bar whenever you want them back (opening a run that is still running, or no
-  run, leaves the workspace open).
+- **Workspace and review modes:** Clicking a video or a run opens it below the **videos**, **parameters** and
+  **tasks** columns, which stay where they are. Scroll down past them to a finished run's steps and the page goes into
+  **review** mode: the columns tuck away so the steps have the full page. Switch between **workspace** and **review**
+  in the top navigation bar whenever you want them back.
 - **Sticky review toolbar:** The filters, selection and layout controls stay at the top of the window as you scroll,
   and decisions, titles and notes show on screen immediately.
-- **Resuming where you left off:** A finished run reopens at the last step you worked on (**back at step N**, with a
-  link **to the start**).
+- **Resuming where you left off:** A finished run remembers the last step you worked on: **back to step N** in the bar
+  over the steps takes you there.
 - **Back to the top:** Once you scroll down, an orange **↑ top** tab slides out beside the watermark at the bottom
   right to jump straight back to the top without scrolling or opening the [command bar](Command-Bar-and-Shortcuts.md).
 
@@ -79,7 +79,7 @@ estimate from how long the server's earlier analyses took for recordings of that
 or more, more often too soon than too late. Runs of the same recording are grouped; click
 the arrow next to a recording's name to fold its runs away or show them again. While a video is selected, the
 runs of the other videos are folded away until you open them or select another video. Resting the pointer on a finished
-run preloads it; click a run's name to open it, at its steps once it has any. **compare** sets two runs of a recording
+run preloads it; click a run's name to open it below. **compare** sets two runs of a recording
 side by side (see [Comparing runs](#comparing-runs)), and **select** lets you delete or export several runs at once.
 
 **⋯** next to a run, or a right click on it, has **details**, **rename**, **duplicate** and **delete**. **details**

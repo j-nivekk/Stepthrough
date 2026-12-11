@@ -9749,6 +9749,13 @@ button:disabled {
   }
 }
 
+/* The keys also make room for the way back to the step a run was left at, which is there only until it is used. */
+@container review-toolbar (max-width: 1460px) {
+  .candidate-review-nav-group:has(.candidate-review-context button) .candidate-review-key-hint {
+    display: none;
+  }
+}
+
 .candidate-key-badge {
   display: inline-flex;
   align-items: center;

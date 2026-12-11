@@ -88,8 +88,7 @@ export interface AnalysisTasksPanelProps {
   onExportSelectedTasks: () => void;
   /** Opens the comparison of two finished runs of a recording. */
   onCompareRuns: (recordingId: string) => void;
-  onReviewTaskOutputs: (recordingId: string, runId: string) => void;
-  onSelectRun: (recordingId: string, runId: string, anchorId?: string) => void;
+  onSelectRun: (recordingId: string, runId: string) => void;
   onSetTaskFilter: (filter: AnalysisTaskFilter) => void;
   onToggleTaskSelection: (runId: string) => void;
   projectDefaultSettings: RunSettings;
@@ -130,7 +129,6 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
   onExportAllCompletedTasks,
   onExportSelectedTasks,
   onCompareRuns,
-  onReviewTaskOutputs,
   onSelectRun,
   onSetTaskFilter,
   onToggleTaskSelection,
@@ -383,7 +381,7 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
       .filter(Boolean)
       .join(' ');
 
-    // The title opens the run: at its steps once it has any and has stopped, else at the run itself.
+    // The title opens the run below; a run that has stopped with steps has a review, loaded ahead.
     const opensReview = hasCandidates && ['completed', 'failed', 'cancelled'].includes(run.status);
 
     return (
@@ -411,13 +409,7 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
                 disabled={busy}
                 displayButtonClassName={`analysis-task-title ${isError ? 'error' : ''}`}
                 editRequestToken={renameRequest?.id === run.id ? renameRequest.nonce : null}
-                onDisplayClick={() => {
-                  if (opensReview) {
-                    onReviewTaskOutputs(item.recording.id, run.id);
-                  } else {
-                    onSelectRun(item.recording.id, run.id, 'analysis-run-detail');
-                  }
-                }}
+                onDisplayClick={() => onSelectRun(item.recording.id, run.id)}
                 // Typing the number back (or the name away) takes the name away: the run is called by its number again.
                 onSave={(nextValue, previousValue) => {
                   const nextName = nextValue === numberLabel ? '' : nextValue;
