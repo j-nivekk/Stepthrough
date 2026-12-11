@@ -64,6 +64,12 @@ import { downloadExportBundle, jumpToAnchor, sleep, triggerDownload } from './li
 import { stepToReturnTo } from './lib/lastStep';
 import { useCommands } from './lib/commandRegistry';
 import { applyThemeToDocument, parseThemeArg, resolveTheme, systemPrefersDark } from './lib/theme';
+import {
+  applyBackdropCommand,
+  BACKDROP_SCENE_NOTES,
+  BACKDROP_SCENES,
+  getEntryBackdropState,
+} from './lib/entryBackdrop';
 import { CommandBar } from './components/CommandBar';
 import { formatCalendarDate } from './lib/formatters';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
@@ -2036,6 +2042,34 @@ function App({ session, onSessionChange }: AppProps) {
             : parsed;
         updateAppPref('theme', next);
         return next === 'system' ? `theme: system (${sysDark ? 'dark' : 'light'})` : `theme: ${next}`;
+      },
+    },
+    backdrop: {
+      choices: () => {
+        const current = getEntryBackdropState();
+        return [
+          { value: 'on', note: `show start backdrop (${current.scene})` },
+          { value: 'off', note: 'hide start backdrop for this session' },
+          { value: 'random', note: 'pick a different random scene' },
+          ...BACKDROP_SCENES.map((scene) => ({ value: scene, note: BACKDROP_SCENE_NOTES[scene] })),
+        ];
+      },
+      current: () => {
+        const current = getEntryBackdropState();
+        return current.enabled ? current.scene : 'off';
+      },
+      describe: (value) => {
+        if (!value.trim()) {
+          const current = getEntryBackdropState();
+          return current.enabled ? 'turn off start backdrop' : `turn on start backdrop (${current.scene})`;
+        }
+        return null;
+      },
+      run: (value) => {
+        const result = applyBackdropCommand(value);
+        if (!result) return { problem: `${value} is not a valid backdrop option` };
+        const onStartScreen = !showUsers && (workflowStage === 'projects' || !hasSelectedProject);
+        return onStartScreen ? result.message : `${result.message} (shown on start screen)`;
       },
     },
     about: { run: () => setCornerPanel('about') },

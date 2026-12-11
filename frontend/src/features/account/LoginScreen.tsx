@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { logIn } from '../../api';
+import { EntryBackdrop } from '../../components/EntryBackdrop';
 import type { SessionInfo } from '../../types';
 
 export interface LoginScreenProps {
@@ -30,6 +31,7 @@ export function LoginScreen({ onLoggedIn, setupNeeded = false }: LoginScreenProp
 
   return (
     <div className="entry-screen">
+      <EntryBackdrop />
       <form className="account-gate" onSubmit={handleSubmit}>
         <p className="account-gate-heading">log in to stepthrough</p>
         <input

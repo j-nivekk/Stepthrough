@@ -47,6 +47,8 @@
   --muted: #6f665a;
   --ink: #000;
   --ink-rgb: 0, 0, 0;
+  --link-underline: rgba(var(--ink-rgb), 0.36);
+  --watermark-link: rgba(var(--ink-rgb), 0.5);
   --accent: #d16d38;
   --accent-strong: #9d4d26;
   --accent-hover: #9d4d26;
@@ -94,6 +96,8 @@
   --muted: #a39c93;
   --ink: #f2f0ec;
   --ink-rgb: 242, 240, 236;
+  --link-underline: rgba(var(--ink-rgb), 0.54);
+  --watermark-link: rgba(var(--ink-rgb), 0.62);
   --accent: #cf6b36;
   --accent-strong: #e58a54;
   --accent-hover: #df7942;
@@ -390,16 +394,19 @@ a {
   border: none;
   background: transparent;
   padding: 0;
-  color: rgba(var(--ink-rgb), 0.5);
+  color: var(--watermark-link);
   font-size: 12px;
   line-height: 1.2;
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-out);
 }
 
+.app-watermark-about:hover,
+.app-watermark-about:focus-visible,
 .app-watermark-about.active {
-  color: rgba(var(--ink-rgb), 0.78);
+  color: rgba(var(--ink-rgb), 0.85);
 }
 
 /* Quiet Maple Mono "/" keycap in the watermark bar so newcomers can discover the slash command bar. */
@@ -449,9 +456,8 @@ a {
 
 .app-about-link {
   justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  display: inline-block;
+  text-align: left;
   padding: 0;
   border: 0;
   background: none;
@@ -460,13 +466,18 @@ a {
   line-height: 1.4;
   color: var(--text);
   text-decoration: underline;
-  text-decoration-color: rgba(var(--ink-rgb), 0.3);
+  text-decoration-color: var(--link-underline);
+  text-decoration-thickness: 1px;
   text-underline-offset: 2px;
   cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-out),
+    text-decoration-color var(--motion-fast) var(--ease-out);
 }
 
 .app-about-link:hover,
 .app-about-link:focus-visible {
+  color: var(--ink);
   text-decoration-color: currentColor;
 }
 
@@ -476,7 +487,9 @@ a {
 }
 
 .app-about-arrow {
-  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: -0.5px;
+  margin-left: 3px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.3;
@@ -2500,12 +2513,24 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   min-height: 100vh;
   padding: 48px 24px;
   position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
   background: var(--bg);
 }
 
+.entry-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
 .entry-stage {
+  position: relative;
+  z-index: 1;
   width: fit-content;
   max-width: 100%;
   display: grid;
@@ -2625,14 +2650,21 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .entry-project-list {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  margin-top: 8px;
-  width: 100%;
+  gap: 4px;
+  margin-top: 0;
+  margin-left: -10px;
+  width: calc(100% + 10px);
   justify-self: start;
   min-height: 0;
   overflow-y: auto;
   padding-right: 8px;
   scrollbar-gutter: stable;
+}
+
+.entry-project-list > .entry-empty-copy,
+.entry-project-list > .placeholder-rows {
+  padding-left: 10px;
+  padding-top: 8px;
 }
 
 .entry-project-browser {
@@ -2716,6 +2748,20 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+.entry-project-row-shell:hover,
+.entry-project-row-shell:focus-within {
+  background: rgba(var(--ink-rgb), 0.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entry-project-row-shell {
+    transition: none;
+  }
 }
 
 .entry-project-row-copy {
@@ -6529,9 +6575,7 @@ button:disabled {
   border: none;
   background: transparent;
   padding: 0;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
+  display: inline-block;
   color: rgba(var(--ink-rgb), 0.6);
   font-size: 14px;
   line-height: 1.2;
@@ -6542,6 +6586,7 @@ button:disabled {
 }
 
 .candidate-filter-tab small {
+  margin-left: 6px;
   color: inherit;
   font-size: 12px;
 }
@@ -10788,6 +10833,8 @@ button:disabled {
    Built from the entry screen's parts: grey fields, the green button, underlined text links. */
 
 .account-gate {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: 282px max-content;
   column-gap: 36px;
@@ -12865,6 +12912,11 @@ button:disabled {
 [data-theme="dark"] .candidate-bulk-decision.accepted {
   background: rgba(72, 175, 124, 0.2);
   color: #6ee0a4;
+}
+
+[data-theme="dark"] .entry-project-row-shell:hover,
+[data-theme="dark"] .entry-project-row-shell:focus-within {
+  background: rgba(var(--ink-rgb), 0.055);
 }
 
 [data-theme="dark"] .candidate-status-copy.accepted,
