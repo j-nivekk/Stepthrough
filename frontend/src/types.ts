@@ -507,9 +507,15 @@ export interface ServerSettings {
   visitor_storage_mb: { value: number | null; default: number };
   /** The deletion date, so many days on, that an account gets with the visitor tag when it has none; null: none. */
   visitor_account_days: { value: number | null; default: number };
+  /** Only while another system's accounts may sign in (backend/app/external_accounts.py): sign-ins through it
+   *  paused, accounts made at a first sign-in, and the tags and deletion date those get. */
+  external_accounts_paused?: { value: boolean; default: boolean };
+  external_accounts_create?: { value: boolean; default: boolean };
+  external_accounts_tags?: { value: string[]; default: string[] };
+  external_accounts_delete_after?: { value: string | null; default: string | null };
 }
 
-export type ServerSettingsChanges = Partial<{ [K in keyof ServerSettings]: ServerSettings[K]['value'] }>;
+export type ServerSettingsChanges = Partial<{ [K in keyof ServerSettings]: NonNullable<ServerSettings[K]>['value'] }>;
 
 export interface AcceptedStep {
   step_id: string;
@@ -698,6 +704,31 @@ export interface SavedRunSettings {
 
 export type AuthMode = 'none' | 'password';
 export type LinkPurpose = 'invite' | 'reset';
+/** Where an account's password lives: here, or in another system such as 4CAT. */
+export type PasswordSource = 'local' | 'external';
+
+/** Signing in with another system's accounts, such as 4CAT; only on servers that allow it. */
+export interface ExternalAccountsInfo {
+  label: string;
+  /** Where people change their password there. */
+  website: string | null;
+  /** Administrators paused sign-ins through it for now. */
+  paused: boolean;
+}
+
+/** For administrators: the other system's view, and how its database last answered. */
+export interface ExternalAccountsStatus {
+  label: string;
+  website: string | null;
+  view: string;
+  paused: boolean;
+  /** null: not asked since the server started. */
+  reachable: boolean | null;
+  problem: string | null;
+  checked_at: string | null;
+  /** How many names the view has, after a check. */
+  names: number | null;
+}
 
 export interface SessionUser {
   id: string;
@@ -712,6 +743,8 @@ export interface SessionUser {
   /** The largest video and the largest project file this account may bring in. */
   upload_limit_bytes?: number | null;
   project_file_limit_bytes?: number | null;
+  /** Only on servers where another system's accounts may sign in, or for such an account. */
+  password_source?: PasswordSource;
 }
 
 /** A visitor's project in the admin panel: whose it is and when it is deleted. */
@@ -737,6 +770,8 @@ export interface SessionInfo {
   user: SessionUser | null;
   /** Logins are on, but no account has a password yet, so nobody can log in. */
   setup_needed?: boolean;
+  /** Only where another system's accounts may sign in. */
+  external_accounts?: ExternalAccountsInfo;
 }
 
 export interface LinkDetails {
@@ -768,6 +803,8 @@ export interface AdminUserChanges {
   is_disabled?: boolean;
   delete_after?: string | null;
   notes?: string | null;
+  /** Where the password lives from now on; switching logs the person out. */
+  password_source?: PasswordSource;
 }
 
 export interface UserImportResult {

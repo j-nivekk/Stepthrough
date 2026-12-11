@@ -74,6 +74,9 @@ class VisitorLimits(BaseModel):
     storage_used_bytes: int | None = None
 
 
+PasswordSourceName = Literal["local", "external"]
+
+
 class UserResponse(BaseModel):
     id: str
     name: str
@@ -88,10 +91,23 @@ class UserResponse(BaseModel):
     # sending one.
     upload_limit_bytes: int | None = None
     project_file_limit_bytes: int | None = None
+    # Where the password lives: ``local`` or ``external`` (another system, such as 4CAT; app/external_accounts.py).
+    # Left out while signing in with external accounts is off and the account is local, as before it existed.
+    password_source: PasswordSourceName | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 AuthModeName = Literal["none", "password"]
 LinkPurpose = Literal["invite", "reset"]
+
+
+class ExternalAccountsInfo(BaseModel):
+    """Signing in with another system's accounts, for the login page and the account panel."""
+
+    # What people call the other system, such as 4CAT, and where they change their password there.
+    label: str
+    website: str | None = None
+    # Administrators paused sign-ins through it for now.
+    paused: bool = False
 
 
 class SessionResponse(BaseModel):
@@ -101,6 +117,8 @@ class SessionResponse(BaseModel):
     user: UserResponse | None = None
     # Logins are on but no account has a password yet, so nobody can log in: the login page explains what to do.
     setup_needed: bool = False
+    # Only while people may sign in with another system's accounts; left out otherwise.
+    external_accounts: ExternalAccountsInfo | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class LoginRequest(BaseModel):
@@ -154,11 +172,13 @@ class AdminUserCreate(BaseModel):
     tags: list[str] = []
     delete_after: str | None = None
     notes: str | None = Field(default=None, max_length=2000)
+    # ``external``: signs in with another system's password, so no link is made.
+    password_source: PasswordSourceName = "local"
 
 
 class AdminUserCreated(BaseModel):
     user: AdminUserResponse
-    link: UserLinkResponse
+    link: UserLinkResponse | None = None
 
 
 class AdminUserUpdate(BaseModel):
@@ -169,6 +189,24 @@ class AdminUserUpdate(BaseModel):
     is_disabled: bool | None = None
     delete_after: str | None = None
     notes: str | None = Field(default=None, max_length=2000)
+    # Where the password lives from now on. To ``external``: the Stepthrough password, open links and sessions go.
+    # To ``local``: sessions go, and the account needs a link to choose a password.
+    password_source: PasswordSourceName | None = None
+
+
+class ExternalAccountsStatus(BaseModel):
+    """For administrators: the other system, its view, and how its database last answered."""
+
+    label: str
+    website: str | None = None
+    view: str
+    paused: bool
+    # None: not asked since the server started.
+    reachable: bool | None = None
+    problem: str | None = None
+    checked_at: str | None = None
+    # How many names the view has, after a check.
+    names: int | None = None
 
 
 class UserImportCreated(BaseModel):

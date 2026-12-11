@@ -22,6 +22,7 @@
 - [Deployment (Docker)](Server-Deployment-Docker.md)
 - [Deployment (without Docker)](Server-Deployment-Without-Docker.md)
 - [Managing accounts](Managing-Accounts.md)
+- [Signing in with 4CAT accounts](Signing-In-with-4CAT-Accounts.md)
 
 **Reference**
 - [Evaluation and benchmarks](Evaluation-and-Benchmarks.md)

@@ -55,6 +55,7 @@ Edit `.env`, then apply it with `docker compose up -d --wait`. Every setting is 
 | `STEPTHROUGH_VOLUME` | `stepthrough_data` | name of the Docker volume with all data |
 | `STEPTHROUGH_PUBLIC_URL` | unset | the address people open, such as `https://stepthrough.example.org`; the command line prints password links with it, and an `https` address keeps the login cookie to HTTPS |
 | `STEPTHROUGH_AUTH` | `password` | whether people log in. Keep `password` on a server; `none` (no logins, everyone is an administrator) is only for Stepthrough on one person's own computer |
+| `STEPTHROUGH_EXTERNAL_ACCOUNTS` and the settings that start with it | `off` | signing in with the accounts of another system, such as 4CAT; see [Signing in with 4CAT accounts](Signing-In-with-4CAT-Accounts.md) |
 
 ## Web server
 

@@ -25,6 +25,13 @@ services:
       STEPTHROUGH_PUBLIC_URL: ${STEPTHROUGH_PUBLIC_URL:-}
       # Empty: people log in, as on any server. `none` only for Stepthrough on your own computer, for you alone.
       STEPTHROUGH_AUTH: ${STEPTHROUGH_AUTH:-}
+      # Signing in with the accounts of another system, such as 4CAT. Off unless `on`; see
+      # docs/wiki/Signing-In-with-4CAT-Accounts.md.
+      STEPTHROUGH_EXTERNAL_ACCOUNTS: ${STEPTHROUGH_EXTERNAL_ACCOUNTS:-}
+      STEPTHROUGH_EXTERNAL_ACCOUNTS_DATABASE: ${STEPTHROUGH_EXTERNAL_ACCOUNTS_DATABASE:-}
+      STEPTHROUGH_EXTERNAL_ACCOUNTS_VIEW: ${STEPTHROUGH_EXTERNAL_ACCOUNTS_VIEW:-}
+      STEPTHROUGH_EXTERNAL_ACCOUNTS_LABEL: ${STEPTHROUGH_EXTERNAL_ACCOUNTS_LABEL:-}
+      STEPTHROUGH_EXTERNAL_ACCOUNTS_WEBSITE: ${STEPTHROUGH_EXTERNAL_ACCOUNTS_WEBSITE:-}
     volumes:
       - data:/data
     # A heavy analysis must not starve other tools on the same host. 0 means no limit.

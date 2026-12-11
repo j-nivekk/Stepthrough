@@ -2,8 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { StepthroughMark } from '../../components/StepthroughMark';
 import { listUsers } from '../../api';
-import type { AdminUser, ReportFilter } from '../../types';
+import type { AdminUser, ExternalAccountsInfo, ReportFilter } from '../../types';
 import { AddPeoplePanel } from './AddPeoplePanel';
+import { ExternalAccountsSettings } from './ExternalAccountsSettings';
 import { ProgressReport } from './ProgressReport';
 import { ServerSettingsPanel } from './ServerSettingsPanel';
 import { TrafficReport } from './TrafficReport';
@@ -18,12 +19,14 @@ function plural(count: number, one: string, many: string): string {
 
 export interface UsersScreenProps {
   currentUserId: string;
+  /** Another system whose accounts may sign in here, such as 4CAT (only on servers that allow it). */
+  external?: ExternalAccountsInfo | null;
   onBack: () => void;
 }
 
 /** The administrators' page, built like the analysis page: under users a column to add people and the people
  *  themselves; under settings what holds for everyone, in columns side by side; and the reports. */
-export function UsersScreen({ currentUserId, onBack }: UsersScreenProps) {
+export function UsersScreen({ currentUserId, external = null, onBack }: UsersScreenProps) {
   const queryClient = useQueryClient();
   const usersQuery = useQuery({ queryKey: ['admin-users'], queryFn: listUsers });
   const users = usersQuery.data ?? [];
@@ -119,11 +122,13 @@ export function UsersScreen({ currentUserId, onBack }: UsersScreenProps) {
           <div className="users-settings-grid">
             <ServerSettingsPanel />
             <VisitorSettings />
+            {external ? <ExternalAccountsSettings external={external} /> : null}
           </div>
         ) : null}
 
         <div className="users-grid" hidden={view !== 'users'}>
           <AddPeoplePanel
+            external={external}
             onChanged={() => {
               setNotice('');
               return refresh();
@@ -208,6 +213,7 @@ export function UsersScreen({ currentUserId, onBack }: UsersScreenProps) {
             {selectMode && (
               <UserBatchBar
                 currentUserId={currentUserId}
+                external={external}
                 onFinished={(message, deletedIds) => {
                   setNotice(message);
                   if (deletedIds?.length) {
@@ -225,6 +231,7 @@ export function UsersScreen({ currentUserId, onBack }: UsersScreenProps) {
               {visibleUsers.map((user) => (
                 <UserRow
                   currentUserId={currentUserId}
+                  external={external}
                   key={user.id}
                   onToggleSelected={() => toggleSelected(user.id)}
                   selectMode={selectMode}

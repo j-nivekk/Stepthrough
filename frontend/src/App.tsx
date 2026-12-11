@@ -2098,6 +2098,7 @@ function App({ session, onSessionChange }: AppProps) {
       />
       {accountUser && (
         <AccountPanel
+          external={session?.external_accounts ?? null}
           isLoggingOut={isLoggingOut}
           onClose={() => closeCornerPanel('account')}
           onLogOut={() => void handleLogOut()}
@@ -2122,7 +2123,11 @@ function App({ session, onSessionChange }: AppProps) {
   if (showUsers && accountUser?.is_admin) {
     return (
       <>
-        <UsersScreen currentUserId={accountUser.id} onBack={() => setShowUsers(false)} />
+        <UsersScreen
+          currentUserId={accountUser.id}
+          external={session?.external_accounts ?? null}
+          onBack={() => setShowUsers(false)}
+        />
         {chrome}
       </>
     );

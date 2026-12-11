@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from .account_routes import router as account_router, user_response
+from .account_routes import recheck_external_sessions, router as account_router, user_response
 from .accounts import (
     SESSION_COOKIE,
     CurrentUser,
@@ -153,7 +153,7 @@ from .services.video import (
 from .compression import CompressMiddleware
 from .export_cleanup import clear_old_exports
 from .live import CLIENT_HEADER, LiveHub, TaskWrites, clean_targets
-from . import project_file, server_settings, thumbnails, traffic, usage, usage_routes, visitors
+from . import external_accounts, project_file, server_settings, thumbnails, traffic, usage, usage_routes, visitors
 from .storage import (
     absolute_data_path,
     asset_url,
@@ -374,9 +374,22 @@ def _delete_visitor_projects_often() -> None:
         time.sleep(300)
 
 
+def _recheck_external_sessions_often() -> None:
+    """Sessions of accounts that sign in with another system's password end when that password changes there, or
+    the name goes (app/external_accounts.py)."""
+    while True:
+        time.sleep(external_accounts.RECHECK_SECONDS)
+        try:
+            recheck_external_sessions()
+        except Exception:  # pragma: no cover - keep trying
+            logger.exception("Could not check the sessions of external accounts again.")
+
+
 def _start_account_cleanup() -> None:
     Thread(target=_delete_expired_accounts_hourly, name="stepthrough-account-cleanup", daemon=True).start()
     Thread(target=_delete_visitor_projects_often, name="stepthrough-visitor-cleanup", daemon=True).start()
+    if external_accounts.is_on():
+        Thread(target=_recheck_external_sessions_often, name="stepthrough-external-sessions", daemon=True).start()
 
 
 def _use_tmpdir() -> None:
@@ -398,6 +411,11 @@ def startup() -> None:
             "Nobody can log in yet. Make the first administrator with `python -m app.users add NAME --admin` "
             "(in Docker: `docker compose exec stepthrough python -m app.users add NAME --admin`)."
         )
+    # Before the settings, which include those of external accounts only while they are on.
+    if server_config.auth == "password":
+        external_accounts.configure_from_env()
+    elif external_accounts.config_from_env() is not None:
+        logger.warning("STEPTHROUGH_EXTERNAL_ACCOUNTS is on, but this server has no logins (STEPTHROUGH_AUTH=none): it does nothing.")
     _start_account_cleanup()
     app.state.tool_diagnostics = build_tool_diagnostics()
     _set_ocr_state(_checking_ocr_state())
