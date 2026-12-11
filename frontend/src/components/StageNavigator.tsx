@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react';
 import type { WorkflowStage } from '../lib/workflow';
 import { workflowStages } from '../lib/workflow';
+import { StepthroughMark } from './StepthroughMark';
 
 export interface StageNavigatorProps {
   activeStage: WorkflowStage;
@@ -50,10 +51,10 @@ export function StageNavigator({
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => setExpanded(false)}
     >
-      <span aria-hidden="true" className="stage-pill-dot" />
+      <StepthroughMark className="stage-pill-mark" />
 
       {stagesBefore.length > 0 && (
-        <span className="stage-pill-extra">
+        <span className="stage-pill-extra is-before">
           <span className="stage-pill-extra-inner">
             {stagesBefore.map((stage, i) => (
               <Fragment key={stage}>
@@ -71,7 +72,7 @@ export function StageNavigator({
       </button>
 
       {stagesAfter.length > 0 && (
-        <span className="stage-pill-extra">
+        <span className="stage-pill-extra is-after">
           <span className="stage-pill-extra-inner">
             <span aria-hidden="true" className="stage-pill-sep">·</span>
             {stagesAfter.map((stage, i) => (

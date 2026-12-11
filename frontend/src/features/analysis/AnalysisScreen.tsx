@@ -3289,7 +3289,6 @@ export function AnalysisScreen({
                 <div aria-live="polite" className={`analysis-run-status is-${tone}`} role="status">
                   <div className="analysis-run-status-head">
                     <div className="analysis-run-status-main">
-                      <span aria-hidden="true" className="analysis-run-status-dot" />
                       <span className="analysis-run-status-label">{statusLabel}</span>
                       {detailText && detailText !== statusLabel ? (
                         <span className="analysis-run-status-message">{detailText}</span>

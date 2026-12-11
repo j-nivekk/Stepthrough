@@ -2346,23 +2346,108 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   user-select: none;
 }
 
-.stage-pill-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #48af7c;
-  flex-shrink: 0;
-}
-
 .stage-pill-extra {
   display: inline-grid;
   grid-template-columns: 0fr;
   overflow: hidden;
-  transition: grid-template-columns var(--motion-base) var(--ease-move);
+  transition: grid-template-columns var(--motion-base) var(--ease-move), margin var(--motion-base) var(--ease-move);
+}
+
+/* Tucked away, the other pages leave no gap beside the page shown. */
+.stage-pill-extra.is-before {
+  margin-right: -6px;
+}
+
+.stage-pill-extra.is-after {
+  margin-left: -6px;
 }
 
 .stage-pill--expanded .stage-pill-extra {
   grid-template-columns: 1fr;
+  margin-inline: 0;
+}
+
+.stage-pill-mark {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-right: 2px;
+  /* centred by eye: its weight is in the boot at the bottom, so in the true middle it looks too low */
+  transform: translateY(-1.5px);
+}
+
+.stepthrough-mark {
+  overflow: visible;
+}
+
+.stepthrough-mark-back,
+.stepthrough-mark-front {
+  transform-box: fill-box;
+}
+
+/* on its toes */
+.stepthrough-mark-back {
+  fill: var(--ink);
+  transform-origin: 88% 100%;
+}
+
+/* on its heel */
+.stepthrough-mark-front {
+  fill: #48af7c;
+  transform-origin: 14% 100%;
+}
+
+/* Two steps on the spot, the second one smaller: the green boot lifts its toes and taps them down, and as it lands the
+   other lifts its heel. Both last as long (see StepthroughMark). In the boots' own units, where the toes point right. */
+.stepthrough-mark.is-stepping .stepthrough-mark-back {
+  animation: stepthrough-step-back 1500ms ease-in-out;
+}
+
+.stepthrough-mark.is-stepping .stepthrough-mark-front {
+  animation: stepthrough-step-front 1500ms ease-in-out;
+}
+
+@keyframes stepthrough-step-front {
+  18% {
+    transform: translateY(-3px) rotate(-11deg);
+  }
+  36% {
+    transform: rotate(7deg);
+  }
+  52% {
+    transform: rotate(5deg);
+  }
+  68% {
+    transform: translateY(-1.5px) rotate(-7deg);
+  }
+  84% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes stepthrough-step-back {
+  22% {
+    transform: none;
+  }
+  42% {
+    transform: rotate(12deg);
+  }
+  60% {
+    transform: none;
+  }
+  70% {
+    transform: none;
+  }
+  85% {
+    transform: rotate(6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stepthrough-mark.is-stepping .stepthrough-mark-back,
+  .stepthrough-mark.is-stepping .stepthrough-mark-front {
+    animation: none;
+  }
 }
 
 .stage-pill-extra-inner {
@@ -5458,34 +5543,6 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   flex-wrap: wrap;
 }
 
-.analysis-run-status-dot {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(var(--ink-rgb), 0.36);
-}
-
-.analysis-run-status.is-running .analysis-run-status-dot {
-  background: #48af7c;
-  animation: analysis-task-live-dot 1.6s ease-in-out infinite;
-}
-
-.analysis-run-status.is-queued .analysis-run-status-dot {
-  background: transparent;
-  border: 1.5px solid rgba(var(--ink-rgb), 0.45);
-}
-
-.analysis-run-status.is-failed .analysis-run-status-dot {
-  border-radius: 0;
-  background: var(--danger);
-}
-
-.analysis-run-status.is-cancelled .analysis-run-status-dot {
-  border-radius: 0;
-  background: rgba(var(--ink-rgb), 0.4);
-}
-
 .analysis-run-status-label {
   font-size: 13px;
   font-weight: 600;
@@ -5575,7 +5632,6 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .analysis-run-status.is-running .analysis-run-status-dot,
   .analysis-run-status-track.is-indeterminate .analysis-run-status-fill {
     animation: none;
   }
@@ -12764,7 +12820,6 @@ button:disabled {
   box-shadow: inset 2px 0 0 #52be89;
 }
 
-[data-theme="dark"] .analysis-run-status.is-running .analysis-run-status-dot,
 [data-theme="dark"] .analysis-run-status.is-running .analysis-run-status-fill {
   background: #52be89;
 }

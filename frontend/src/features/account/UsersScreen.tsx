@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { StepthroughMark } from '../../components/StepthroughMark';
 import { listUsers } from '../../api';
 import type { AdminUser, ReportFilter } from '../../types';
 import { AddPeoplePanel } from './AddPeoplePanel';
@@ -89,7 +90,7 @@ export function UsersScreen({ currentUserId, onBack }: UsersScreenProps) {
       <div className="analysis-stage-shell">
         <div className="entry-stage-nav">
           <nav aria-label="pages" className="stage-pill">
-            <span aria-hidden="true" className="stage-pill-dot" />
+            <StepthroughMark className="stage-pill-mark" />
             <button className="stage-pill-btn" onClick={onBack} type="button">
               projects
             </button>
