@@ -7,8 +7,7 @@
 Run by .github/workflows/zenodo.yml; see tools/zenodo/README.md. The steps:
 
 1. Check that the tag's release build passed on GitHub and read its test results from its log.
-2. Start a new version of the newest Zenodo record (or carry on with the draft of this version a run left), which
-   reserves its DOI.
+2. Carry on with the record's open draft, or start a new version of the newest record, and reserve its DOI.
 3. Build the source archive with that DOI (make_archive.py), and give the draft the version, today's date and a
    version note from the release notes' first sentence.
 4. Swap the previous version's files for the archive and check Zenodo received exactly its bytes.
@@ -259,8 +258,24 @@ def deposit(api: Api, *, record: str, version: str, build: Callable[[str | None]
         raise Stop(f"version {version} is already published on Zenodo (record {latest_id}); nothing to do")
     say(f"newest published version: {latest_version} (record {latest_id})")
 
-    opened = api.call("POST", f"deposit/depositions/{latest_id}/actions/newversion")
-    draft = api.call("GET", opened["links"]["latest_draft"])
+    # Zenodo opens no second draft while one is open (it refuses rather than hand it back), so look for it first.
+    concept = str(latest.get("conceptrecid") or record)
+    try:
+        drafts = api.call("GET", "deposit/depositions?" + urllib.parse.urlencode({"status": "draft", "size": 100}))
+    except ApiError as error:
+        say(f"could not list the open drafts ({error}); opening a new version")
+        drafts = []
+    open_draft = next(
+        (d for d in drafts or [] if str(d.get("conceptrecid")) == concept and not d.get("submitted")
+         and d.get("id") != latest_id),
+        None,
+    )
+    if open_draft:
+        draft = api.call("GET", f"deposit/depositions/{open_draft['id']}")
+        say(f"carrying on with the draft already open ({draft['id']})")
+    else:
+        opened = api.call("POST", f"deposit/depositions/{latest_id}/actions/newversion")
+        draft = api.call("GET", opened["links"]["latest_draft"])
     draft_id = draft["id"]
     if draft_id == latest_id or draft.get("submitted"):
         raise Stop(f"Zenodo did not open a new draft (got {draft_id}); look at the record on Zenodo")

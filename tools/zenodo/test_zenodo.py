@@ -32,12 +32,16 @@ JUST_NOW = "2026-12-12T00:59:30.123456+00:00"
 class FakeZenodo:
     """Just enough of zenodo.org/api: records, new versions, drafts, files, bucket uploads and publishing."""
 
-    def __init__(self, latest_version="1.5.2", open_draft=None, bad_checksum=False):
+    def __init__(self, latest_version="1.5.2", open_draft=None, bad_checksum=False, other_drafts=False,
+                 can_list=True):
         self.records = {100: {"version": "1.5.0"}, 200: {"version": latest_version}}
         self.latest = 200
         self.drafts: dict[int, dict] = {}
         self.calls: list[tuple[str, str]] = []
         self.bad_checksum = bad_checksum
+        self.can_list = can_list
+        # a draft of another record of the same account, which must be left alone
+        self.foreign = {"id": 900, "conceptrecid": "999", "submitted": False} if other_drafts else None
         if open_draft:  # (version or None, when it was opened)
             self._open_draft(*open_draft)
         fake = self
@@ -98,6 +102,7 @@ class FakeZenodo:
         draft = self.drafts[draft_id]
         return {
             "id": draft_id,
+            "conceptrecid": "100",
             "created": draft["created"],
             "submitted": draft["submitted"],
             "doi": draft["metadata"].get("prereserve_doi", {}).get("doi") if draft["submitted"] else "",
@@ -115,12 +120,24 @@ class FakeZenodo:
             return 302, None, {"Location": f"{self.base}/records/{self.latest}"}
         if m := re.fullmatch(r"/api/records/(\d+)", path):
             record = int(m[1])
-            return 200, {"id": record, "metadata": self.records[record]}, None
+            return 200, {"id": record, "conceptrecid": "100", "metadata": self.records[record]}, None
+        if path.startswith("/api/deposit/depositions?"):
+            if not self.can_list:
+                return 500, {"message": "listing is down"}, None
+            query = dict(item.split("=", 1) for item in path.split("?", 1)[1].split("&"))
+            listed = [self._deposition(i) for i, d in self.drafts.items() if not d["submitted"]]
+            if self.foreign:
+                listed.insert(0, self.foreign)
+            if query.get("status") != "draft":
+                listed += [{"id": i, "conceptrecid": "100", "submitted": True} for i in self.records]
+            return 200, listed, None
         if m := re.fullmatch(r"/api/deposit/depositions/(\d+)/actions/newversion", path):
             if int(m[1]) != self.latest:
                 return 400, {"message": "not the latest version"}, None
-            open_drafts = [i for i, d in self.drafts.items() if not d["submitted"]]
-            draft_id = open_drafts[0] if open_drafts else self._open_draft()
+            if any(not d["submitted"] for d in self.drafts.values()):  # as Zenodo does, instead of handing it back
+                return 400, {"message": "A validation error occurred.", "errors": [
+                    {"field": "files.enabled", "messages": ["Please remove all files first."]}]}, None
+            draft_id = self._open_draft()
             return 201, {"id": self.latest, "links": {"latest_draft": f"{self.base}/deposit/depositions/{draft_id}"}}, None
         if m := re.fullmatch(r"/api/deposit/depositions/(\d+)", path):
             draft_id = int(m[1])
@@ -292,6 +309,25 @@ class DepositTests(unittest.TestCase):
         self.assertEqual(draft["metadata"]["version"], "1.5.3")
         self.assertEqual(list(draft["files"]), ["old.zip"])
         self.assertFalse(any(method == "PUT" for method, _path in fake.calls))
+
+    def test_an_open_draft_is_found_and_other_records_drafts_are_left_alone(self):
+        fake = FakeZenodo(open_draft=(None, JUST_NOW), other_drafts=True)
+        try:
+            result = self.run_deposit(fake)
+        finally:
+            fake.close()
+        self.assertEqual(result.draft_id, 300)
+        self.assertFalse(any("newversion" in path for _method, path in fake.calls))
+        self.assertFalse(any("/900" in path for _method, path in fake.calls))
+
+    def test_without_the_list_of_drafts_it_opens_a_new_version(self):
+        fake = FakeZenodo(can_list=False)
+        try:
+            result = self.run_deposit(fake)
+        finally:
+            fake.close()
+        self.assertEqual(fake.drafts[result.draft_id]["metadata"]["version"], "1.5.5")
+        self.assertTrue(any("could not list the open drafts" in line for line in self.said))
 
     def test_a_draft_left_without_a_version_for_days_is_left_alone(self):
         fake = FakeZenodo(open_draft=(None, "2026-12-01T09:00:00+00:00"))
