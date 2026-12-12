@@ -1,0 +1,78 @@
+# Archives a release on Zenodo as a new version of Stepthrough's record (all versions: 10.5281/zenodo.24159849), with
+# tools/zenodo/deposit.py. Started by hand from the Actions tab, for the releases worth archiving:
+#
+#   tag       the release tag, such as v1.5.5; its release build (docker.yml) must have passed
+#   target    zenodo, or sandbox to try it out on sandbox.zenodo.org
+#   publish   off (the default): stop at a draft to check and publish on Zenodo; on: publish it, which cannot be undone
+#   note      the version note; by default the release notes' first sentence
+#
+# The job runs in the `zenodo` environment. Its secret ZENODO_TOKEN needs the scopes deposit:write and deposit:actions;
+# tools/zenodo/README.md explains how to keep it to this workflow and to approved runs.
+
+name: Zenodo deposit
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, such as v1.5.5
+        required: true
+      target:
+        description: Where to deposit
+        type: choice
+        options: [zenodo, sandbox]
+        default: zenodo
+      publish:
+        description: Publish it (cannot be undone). Off stops at a draft to check on Zenodo.
+        type: boolean
+        default: false
+      note:
+        description: Version note (optional; by default the release notes' first sentence)
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: zenodo-deposit
+  cancel-in-progress: false
+
+jobs:
+  deposit:
+    name: Deposit on Zenodo
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: zenodo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the tools
+        run: python3 -m unittest discover -s tools/zenodo -p 'test_*.py'
+
+      - name: Deposit
+        env:
+          TAG: ${{ inputs.tag }}
+          TARGET: ${{ inputs.target }}
+          PUBLISH: ${{ inputs.publish }}
+          NOTE: ${{ inputs.note }}
+          ZENODO_TOKEN: ${{ secrets.ZENODO_TOKEN }}
+          ZENODO_SANDBOX_TOKEN: ${{ secrets.ZENODO_SANDBOX_TOKEN }}
+          ZENODO_SANDBOX_RECORD: ${{ vars.ZENODO_SANDBOX_RECORD }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          args=(--tag "$TAG" --target "$TARGET" --out "$RUNNER_TEMP/zenodo")
+          if [ -n "$NOTE" ]; then args+=(--note "$NOTE"); fi
+          if [ "$PUBLISH" = "true" ]; then args+=(--publish); fi
+          python3 tools/zenodo/deposit.py "${args[@]}"
+
+      - name: Keep the archive with the run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zenodo-archive
+          path: ${{ runner.temp }}/zenodo/
+          if-no-files-found: ignore
