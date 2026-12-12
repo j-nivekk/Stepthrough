@@ -241,8 +241,17 @@ class Result:
     archive: Archive
 
 
+def _when(value) -> dt.datetime | None:
+    try:
+        when = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)
+
+
 def deposit(api: Api, *, record: str, version: str, build: Callable[[str | None], Archive], note: str,
-            today: dt.date, publish: bool, say: Callable[[str], None] = print) -> Result:
+            today: dt.date, publish: bool, say: Callable[[str], None] = print,
+            now: dt.datetime | None = None) -> Result:
     latest = api.call("GET", f"records/{record}/versions/latest")
     latest_id = latest["id"]
     latest_version = (latest.get("metadata") or {}).get("version")
@@ -256,13 +265,22 @@ def deposit(api: Api, *, record: str, version: str, build: Callable[[str | None]
     if draft_id == latest_id or draft.get("submitted"):
         raise Stop(f"Zenodo did not open a new draft (got {draft_id}); look at the record on Zenodo")
     draft_version = (draft.get("metadata") or {}).get("version")
-    if draft_version not in (latest_version, version):
+    if draft_version is None:
+        # Zenodo opens a new version with its version and date empty; one left like that for long was opened by hand
+        opened_on = _when(draft.get("created"))
+        if opened_on and (now or dt.datetime.now(dt.timezone.utc)) - opened_on > dt.timedelta(hours=24):
+            raise Stop(
+                f"a draft without a version, opened on Zenodo on {opened_on:%Y-%m-%d} ({draft_id}), is in the way: "
+                "finish or discard it first"
+            )
+    elif draft_version not in (latest_version, version):
         raise Stop(
             f"a draft for version {draft_version} is already open on Zenodo ({draft_id}): publish or discard it first"
         )
     say(f"draft {draft_id} for version {version}")
 
-    metadata = {key: value for key, value in (draft.get("metadata") or {}).items() if key != "doi"}
+    # not the previous version's DOI, nor the list of versions, which Zenodo keeps itself
+    metadata = {key: value for key, value in (draft.get("metadata") or {}).items() if key not in ("doi", "relations")}
     reserved = metadata.get("prereserve_doi")
     metadata.update(
         version=version,

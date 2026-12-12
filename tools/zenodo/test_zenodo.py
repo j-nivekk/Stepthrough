@@ -25,19 +25,21 @@ from make_archive import build_archive  # noqa: E402
 
 TOKEN = "test-token"
 TODAY = dt.date(2026, 12, 12)
+NOW = dt.datetime(2026, 12, 12, 1, 0, tzinfo=dt.timezone.utc)
+JUST_NOW = "2026-12-12T00:59:30.123456+00:00"
 
 
 class FakeZenodo:
     """Just enough of zenodo.org/api: records, new versions, drafts, files, bucket uploads and publishing."""
 
-    def __init__(self, latest_version="1.5.2", open_draft_version=None, bad_checksum=False):
+    def __init__(self, latest_version="1.5.2", open_draft=None, bad_checksum=False):
         self.records = {100: {"version": "1.5.0"}, 200: {"version": latest_version}}
         self.latest = 200
         self.drafts: dict[int, dict] = {}
         self.calls: list[tuple[str, str]] = []
         self.bad_checksum = bad_checksum
-        if open_draft_version:
-            self._open_draft(open_draft_version)
+        if open_draft:  # (version or None, when it was opened)
+            self._open_draft(*open_draft)
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -73,13 +75,19 @@ class FakeZenodo:
         self.server.shutdown()
         self.server.server_close()
 
-    def _open_draft(self, version):
+    def _open_draft(self, version=None, created=JUST_NOW):
+        # Like Zenodo, a new version starts without a version and a date, and with the previous version's files.
         draft_id = 300 + len(self.drafts)
+        metadata = {
+            "title": "Stepthrough", "upload_type": "software", "description": "<p>old note</p>",
+            "creators": [{"name": "Jin"}], "doi": "10.5281/zenodo.200",
+            "relations": {"version": [{"index": 1, "is_last": False}]},
+        }
+        if version:
+            metadata["version"] = version
         self.drafts[draft_id] = {
-            "metadata": {
-                "title": "Stepthrough", "upload_type": "software", "version": version,
-                "description": "<p>old note</p>", "creators": [{"name": "Jin"}], "doi": "10.5281/zenodo.200",
-            },
+            "metadata": metadata,
+            "created": created,
             "files": {"old.zip": b"old bytes"},
             "submitted": False,
             "bucket": f"bucket-{draft_id}",
@@ -90,6 +98,7 @@ class FakeZenodo:
         draft = self.drafts[draft_id]
         return {
             "id": draft_id,
+            "created": draft["created"],
             "submitted": draft["submitted"],
             "doi": draft["metadata"].get("prereserve_doi", {}).get("doi") if draft["submitted"] else "",
             "metadata": draft["metadata"],
@@ -111,7 +120,7 @@ class FakeZenodo:
             if int(m[1]) != self.latest:
                 return 400, {"message": "not the latest version"}, None
             open_drafts = [i for i, d in self.drafts.items() if not d["submitted"]]
-            draft_id = open_drafts[0] if open_drafts else self._open_draft(self.records[self.latest]["version"])
+            draft_id = open_drafts[0] if open_drafts else self._open_draft()
             return 201, {"id": self.latest, "links": {"latest_draft": f"{self.base}/deposit/depositions/{draft_id}"}}, None
         if m := re.fullmatch(r"/api/deposit/depositions/(\d+)", path):
             draft_id = int(m[1])
@@ -122,6 +131,8 @@ class FakeZenodo:
             missing = [k for k in ("title", "upload_type", "description", "creators") if not metadata.get(k)]
             if missing:
                 return 400, {"message": "Validation error", "errors": [{"field": k, "message": "required"} for k in missing]}, None
+            if "relations" in metadata:
+                return 400, {"message": "Validation error", "errors": [{"field": "relations", "message": "read-only"}]}, None
             if metadata.get("prereserve_doi") is True:
                 metadata["prereserve_doi"] = {"doi": f"10.5072/zenodo.{draft_id}", "recid": draft_id}
             self.drafts[draft_id]["metadata"] = metadata
@@ -217,7 +228,7 @@ class DepositTests(unittest.TestCase):
 
     def run_deposit(self, fake, publish=False, version="1.5.5"):
         return dep.deposit(dep.Api(fake.base, TOKEN), record="100", version=version, build=self.build,
-                           note="<p>note</p>", today=TODAY, publish=publish, say=self.said.append)
+                           note="<p>note</p>", today=TODAY, publish=publish, say=self.said.append, now=NOW)
 
     def test_a_draft_of_the_new_version_with_its_doi_inside_and_only_the_new_file(self):
         fake = FakeZenodo()
@@ -271,7 +282,7 @@ class DepositTests(unittest.TestCase):
         self.assertEqual(self.built_with, [])
 
     def test_leaves_a_draft_of_another_version_alone(self):
-        fake = FakeZenodo(open_draft_version="1.5.3")
+        fake = FakeZenodo(open_draft=("1.5.3", JUST_NOW))
         try:
             with self.assertRaises(dep.Stop):
                 self.run_deposit(fake)
@@ -281,6 +292,25 @@ class DepositTests(unittest.TestCase):
         self.assertEqual(draft["metadata"]["version"], "1.5.3")
         self.assertEqual(list(draft["files"]), ["old.zip"])
         self.assertFalse(any(method == "PUT" for method, _path in fake.calls))
+
+    def test_a_draft_left_without_a_version_for_days_is_left_alone(self):
+        fake = FakeZenodo(open_draft=(None, "2026-12-01T09:00:00+00:00"))
+        try:
+            with self.assertRaises(dep.Stop) as caught:
+                self.run_deposit(fake)
+        finally:
+            fake.close()
+        self.assertIn("2026-12-01", str(caught.exception))
+        self.assertFalse(any(method == "PUT" for method, _path in fake.calls))
+
+    def test_a_fresh_draft_without_a_version_is_the_one_just_opened(self):
+        fake = FakeZenodo(open_draft=(None, JUST_NOW))
+        try:
+            result = self.run_deposit(fake)
+        finally:
+            fake.close()
+        self.assertEqual(result.draft_id, 300)
+        self.assertEqual(fake.drafts[300]["metadata"]["version"], "1.5.5")
 
     def test_a_file_zenodo_did_not_receive_whole_stops_before_publishing(self):
         fake = FakeZenodo(bad_checksum=True)
