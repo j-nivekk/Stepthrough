@@ -8,11 +8,13 @@ import {
   argTemplate,
   barState,
   findCommand,
+  isStepShorthand,
   matchChoice,
   parseFrames,
   parseLine,
   parseStepList,
   parseStepReference,
+  parseStepTargets,
   parseTime,
   type CommandHandler,
 } from '../src/lib/commands';
@@ -56,6 +58,12 @@ test('short forms are typed as they are, names in any case, and a number alone i
   assert.equal(findCommand('w')?.name, 'export');
   assert.equal(findCommand('q')?.name, 'closepreview');
   assert.equal(findCommand('30')?.name, 'step');
+  assert.equal(findCommand('13a')?.name, 'step');
+  assert.equal(findCommand('s5')?.name, 'step');
+  assert.equal(findCommand('S12')?.name, 'step');
+  assert.equal(findCommand('c14')?.name, 'step');
+  assert.equal(isStepShorthand('s'), false);
+  assert.equal(isStepShorthand('c'), false);
   assert.equal(findCommand('nope'), null);
 });
 
@@ -78,6 +86,37 @@ test('times, frames and lists of steps', () => {
   assert.equal(parseStepList('9007199254740992'), null);
   assert.deepEqual(parseStepReference('start - 2'), { numbers: [0, 1, 2], candidates: false });
   assert.deepEqual(parseStepReference('candidate 3-5'), { numbers: [3, 4, 5], candidates: true });
+  assert.deepEqual(parseStepTargets('s5'), [{ kind: 'screen', index: 5 }]);
+  assert.deepEqual(parseStepTargets('screen 5-7, 9'), [
+    { kind: 'screen', index: 5 },
+    { kind: 'screen', index: 6 },
+    { kind: 'screen', index: 7 },
+    { kind: 'screen', index: 9 },
+  ]);
+  assert.deepEqual(parseStepTargets('c14-16'), [
+    { kind: 'candidate', index: 14 },
+    { kind: 'candidate', index: 15 },
+    { kind: 'candidate', index: 16 },
+  ]);
+  assert.deepEqual(parseStepTargets('13a-c'), [
+    { kind: 'pathStep', label: '13a' },
+    { kind: 'pathStep', label: '13b' },
+    { kind: 'pathStep', label: '13c' },
+  ]);
+  assert.deepEqual(parseStepTargets('13-13b'), [
+    { kind: 'step', number: 13 },
+    { kind: 'pathStep', label: '13a' },
+    { kind: 'pathStep', label: '13b' },
+  ]);
+  assert.deepEqual(parseStepTargets('s3, 12, 13a, c19'), [
+    { kind: 'screen', index: 3 },
+    { kind: 'step', number: 12 },
+    { kind: 'pathStep', label: '13a' },
+    { kind: 'candidate', index: 19 },
+  ]);
+  assert.equal(parseStepTargets('13a-14b'), null);
+  assert.equal(parseStepTargets('s'), null);
+  assert.equal(parseStepTargets('c'), null);
 });
 
 test('a choice matches exact, unique prefix, or unique substring', () => {
@@ -105,7 +144,10 @@ test('what an argument needs is said before Enter, including semantic step keywo
   assert.equal(argProblem(findCommand('accept')!, 'rejected', []), null);
   assert.equal(argProblem(findCommand('accept')!, 'selected', []), null);
   assert.equal(argProblem(findCommand('accept')!, 'visible', ['all', 'shown', 'visible', 'pending']), null);
-  assert.equal(argProblem(findCommand('accept')!, 'three', []), 'step numbers, as 12, 3-7 or 3,5,9');
+  assert.equal(argProblem(findCommand('accept')!, 's5', []), null);
+  assert.equal(argProblem(findCommand('accept')!, 'c14', []), null);
+  assert.equal(argProblem(findCommand('accept')!, '13a-c', []), null);
+  assert.equal(argProblem(findCommand('accept')!, 'three', []), 'step, screen or candidate numbers, as 12, 3-7, s5 or c14');
   assert.equal(argProblem(findCommand('reset')!, 'a', []), 'choose a match with the arrow keys or type its full name');
   assert.equal(argProblem(findCommand('select')!, 'pending', []), null);
   assert.equal(argProblem(findCommand('select')!, 'accepted', []), null);
@@ -225,7 +267,28 @@ test('once the name is typed: choices, substring matching, current flag, and ste
   ]);
   assert.equal(barState('/30', lookup).mode, 'argument');
   assert.equal(barState('/30', lookup).problem, null);
+  assert.equal(barState('/s5', lookup).mode, 'argument');
+  assert.equal(barState('/s5', lookup).problem, null);
+  assert.equal(barState('/c14', lookup).mode, 'argument');
+  assert.equal(barState('/c14', lookup).problem, null);
+  assert.equal(barState('/13a', lookup).mode, 'argument');
+  assert.equal(barState('/13a', lookup).problem, null);
+  assert.equal(barState('/s', lookup).mode, 'commands');
   assert.equal(barState('/30 ', lookup).problem, null);
   assert.equal(barState('/30 8', lookup).problem, '/30 takes nothing after it');
+  assert.equal(barState('/s5 extra', lookup).problem, '/s5 takes nothing after it');
   assert.equal(barState('/run 3', lookup).problem, null);
+
+  // Live previews populate both when typing an exact command and when passing targets.
+  const previewLookup = here({
+    reject: {
+      run,
+      preview: (arg) => ({
+        total: 1,
+        items: [{ imageUrl: '/thumb.png', label: arg || 'step 4', status: 'accepted' }],
+      }),
+    },
+  });
+  assert.equal(barState('/reject', previewLookup).preview?.items[0].label, 'step 4');
+  assert.equal(barState('/reject s5', previewLookup).preview?.items[0].label, 's5');
 });

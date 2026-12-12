@@ -7228,6 +7228,19 @@ button:disabled {
   min-width: 0;
 }
 
+.pathway-empty {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.pathway-empty-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
 .pathway-bar {
   display: flex;
   align-items: center;
@@ -8014,6 +8027,24 @@ button:disabled {
   white-space: nowrap;
 }
 
+.pathway-tool-id {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 3px;
+  background: rgba(var(--ink-rgb), 0.08);
+  color: rgba(var(--ink-rgb), 0.72);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pathway-tool-title::placeholder {
+  color: rgba(var(--ink-rgb), 0.48);
+}
+
 .pathway-menu {
   position: fixed;
   z-index: 40;
@@ -8043,9 +8074,10 @@ button:disabled {
 /* What the actions of a menu are for. */
 .pathway-menu-heading {
   margin: 0;
-  padding: 4px 8px 5px;
-  color: rgba(var(--ink-rgb), 0.55);
+  padding: 5px 8px 6px;
+  color: rgba(var(--ink-rgb), 0.62);
   font-size: 11px;
+  line-height: 1.3;
 }
 
 .pathway-menu-divider {
@@ -8122,7 +8154,8 @@ button:disabled {
 
 .pathway-menu-hint {
   flex: 0 0 auto;
-  color: rgba(var(--ink-rgb), 0.42);
+  color: rgba(var(--ink-rgb), 0.52);
+  font-size: 11px;
 }
 
 /* A long label (a title, a phase, an undo) is cut short on one line; the whole of it is in its tooltip. */
@@ -8549,6 +8582,13 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.candidate-row-step-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 .candidate-row-step strong {
   color: var(--ink);
   font-size: 14px;
@@ -8881,11 +8921,62 @@ button:disabled {
   flex-wrap: wrap;
 }
 
+.candidate-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
 .candidate-title {
   color: var(--ink);
   font-size: 14px;
   font-weight: 400;
   line-height: 1.2;
+}
+
+.candidate-screen-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid rgba(var(--ink-rgb), 0.22);
+  border-radius: 999px;
+  background: rgba(var(--ink-rgb), 0.04);
+  color: rgba(var(--ink-rgb), 0.78);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
+
+.candidate-screen-badge:hover,
+.candidate-screen-badge:focus-visible {
+  background: rgba(var(--ink-rgb), 0.11);
+  border-color: rgba(var(--ink-rgb), 0.45);
+  color: var(--ink);
+  outline: none;
+}
+
+.candidate-code-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(var(--ink-rgb), 0.07);
+  color: rgba(var(--ink-rgb), 0.68);
+  font-size: 10.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .candidate-status-copy {
@@ -12622,6 +12713,155 @@ button:disabled {
   background: #e1cca9;
 }
 
+/* Real-time screenshot preview of the step(s) or screen(s) a command will touch. */
+.command-bar-preview {
+  padding: 8px 18px;
+  border-bottom: 1px solid #d4d4d4;
+  background: #f4f4f4;
+  color: #1d1d1d;
+}
+
+.command-bar-preview-single {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.command-bar-preview-frame {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+  min-width: 34px;
+  max-width: 96px;
+  padding: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 3px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.command-bar-preview-frame.is-compact {
+  height: 44px;
+  min-width: 28px;
+  max-width: 80px;
+}
+
+.command-bar-preview-frame img {
+  display: block;
+  max-height: 100%;
+  max-width: 100%;
+  width: auto;
+  height: 100%;
+  object-fit: contain;
+}
+
+.command-bar-preview-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.command-bar-preview-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.command-bar-preview-label {
+  flex: 0 0 auto;
+  font-weight: 600;
+  color: #1d1d1d;
+}
+
+.command-bar-preview-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #444;
+}
+
+.command-bar-preview-meta {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: #616161;
+  font-variant-numeric: tabular-nums;
+}
+
+.command-bar-preview-multi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.command-bar-preview-heading {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: #5a5a5a;
+}
+
+.command-bar-preview-thumbs {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 1px;
+}
+
+.command-bar-preview-thumb-item {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.command-bar-preview-thumb-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.1;
+  color: #4f4f4f;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.command-bar-preview-more {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.06);
+  color: #555;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.command-bar-preview-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8a8a8a;
+}
+
+.command-bar-preview-dot.accepted {
+  background: #48af7c;
+}
+
+.command-bar-preview-dot.rejected {
+  background: #bf2725;
+}
+
 .command-bar-list {
   max-height: min(48vh, 360px);
   overflow-y: auto;
@@ -12832,6 +13072,14 @@ button:disabled {
   --ink-rgb: 0, 0, 0;
 }
 
+/* Interactive dark chrome rendered inside the light-locked `.pathway-scroll` restores dark ink tokens. */
+[data-theme="dark"] .pathway-toolbox,
+[data-theme="dark"] .pathway-menu {
+  --ink: #f2f0ec;
+  --ink-rgb: 242, 240, 236;
+  color: var(--text);
+}
+
 /* ── Dark mode overrides (preserves signature greens, oranges, purple star, crash-test mark & admin slate) ─── */
 
 [data-theme="dark"] .confirm-overlay {
@@ -12953,6 +13201,11 @@ button:disabled {
   color: #f07068;
 }
 
+[data-theme="dark"] .pathway-menu-item.is-danger:not(:disabled):hover,
+[data-theme="dark"] .pathway-menu-item.is-danger:not(:disabled):focus-visible {
+  background: rgba(240, 112, 104, 0.16);
+}
+
 [data-theme="dark"] .candidate-bulk-decision.pending {
   background: rgba(255, 255, 255, 0.1);
   color: #d8d6d2;
@@ -13061,11 +13314,16 @@ button:disabled {
 
 [data-theme="dark"] .pathway-tool-select:hover,
 [data-theme="dark"] .pathway-chip:hover,
-[data-theme="dark"] .pathway-toolbox > .pathway-tool:hover {
+[data-theme="dark"] .pathway-chip:focus-visible,
+[data-theme="dark"] .pathway-toolbox > .pathway-tool:not([aria-label='more']):hover,
+[data-theme="dark"] .pathway-toolbox > .pathway-tool:not([aria-label='more']):focus-visible {
   background: var(--field-bg-hover);
+  color: var(--ink);
 }
 
 [data-theme="dark"] .pathway-tool.is-on,
+[data-theme="dark"] .pathway-toolbox > .pathway-tool.is-on,
+[data-theme="dark"] .pathway-chip.is-on,
 [data-theme="dark"] .pathway-chip.is-active,
 [data-theme="dark"] .candidate-export-name-wrap:focus-within {
   background: var(--field-bg-strong);
@@ -13374,6 +13632,47 @@ button:disabled {
 
 [data-theme="dark"] .command-bar-confirm-button.is-accept:hover {
   background: #5e4526;
+}
+
+[data-theme="dark"] .command-bar-preview {
+  background: #1a1b1f;
+  border-bottom-color: #2e3035;
+  color: #eceef2;
+}
+
+[data-theme="dark"] .command-bar-preview-frame {
+  background: #26272c;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] .command-bar-preview-label {
+  color: #eceef2;
+}
+
+[data-theme="dark"] .command-bar-preview-title {
+  color: #c7cad2;
+}
+
+[data-theme="dark"] .command-bar-preview-meta,
+[data-theme="dark"] .command-bar-preview-heading {
+  color: #9ea2aa;
+}
+
+[data-theme="dark"] .command-bar-preview-thumb-caption {
+  color: #c2c6ce;
+}
+
+[data-theme="dark"] .command-bar-preview-more {
+  background: rgba(255, 255, 255, 0.08);
+  color: #b4b8c0;
+}
+
+[data-theme="dark"] .command-bar-preview-dot.accepted {
+  background: #58c78f;
+}
+
+[data-theme="dark"] .command-bar-preview-dot.rejected {
+  background: #f07068;
 }
 
 [data-theme="dark"] .command-bar-said {

@@ -23,7 +23,7 @@ import {
 } from './CandidateCard';
 import { PhaseChoice, phaseInfoAt, type PhaseSpanInfo } from './PhaseChoice';
 import { ScreenChoice } from './ScreenChoice';
-import { useStepNumbers } from './StepNumbers';
+import { useStepNumbers, useStepPathway } from './StepNumbers';
 import { CopyTextButton, StepTextBody, StepTextLayer, useStepText } from './StepText';
 
 export interface CandidateGalleryProps {
@@ -132,6 +132,7 @@ export function CandidateGallery({
   );
 
   const numberOf = useStepNumbers();
+  const { screenOf } = useStepPathway();
 
   // The text of the step shown, which stays open from one step to the next, and the line of it pointed at.
   const [textWanted, setTextWanted] = useState(false);
@@ -301,6 +302,7 @@ export function CandidateGallery({
                   const isSelected = selectedSet.has(candidate.id);
                   const isCrossHovered = hoveredCandidateId === candidate.id;
                   const called = numberOf(candidate);
+                  const screen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
                   return (
                     <div
                       aria-selected={isActive}
@@ -334,7 +336,7 @@ export function CandidateGallery({
                       }}
                       role="option"
                       tabIndex={-1}
-                      title={`${called.name} · ${candidate.timestamp_tc}${candidate.title ? ` · ${candidate.title}` : ''}`}
+                      title={`${called.name}${screen ? `, screen ${screen.index}` : ''}${candidate.status === 'accepted' && called.candidateIndex !== undefined ? `, candidate ${called.candidateIndex}` : ''} — ${candidate.timestamp_tc}${candidate.title ? `, ${candidate.title}` : ''}`}
                     >
                       <div className="candidate-gallery-thumb-media">
                         <img
@@ -554,6 +556,11 @@ function GalleryInspector({
   onUpdate,
 }: GalleryInspectorProps) {
   const editing = useStepEditing(candidate);
+  const called = useStepNumbers()(candidate);
+  const { screenOf, showInPathway } = useStepPathway();
+  const pathwayScreen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
+  const candidateLabel =
+    candidate.status === 'accepted' && called.candidateIndex !== undefined ? `candidate ${called.candidateIndex}` : null;
   const { title, setTitle, notes, setNotes, commit } = useAnnotationDrafts(candidate, onUpdate, editing.lockedElsewhere);
   const onScreenMs = candidate.score_breakdown?.dwell_after_ms;
   const [scoresOpen, setScoresOpen] = useState(false);
@@ -600,7 +607,27 @@ function GalleryInspector({
 
       <div className="candidate-gallery-inspector-head">
         <div className="candidate-gallery-inspector-title-row">
-          <strong className="candidate-title">{name}</strong>
+          <div className="candidate-title-row">
+            <strong className="candidate-title">{name}</strong>
+            {pathwayScreen ? (
+              <button
+                className="candidate-screen-badge"
+                onClick={() => showInPathway?.(candidate.id)}
+                title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+                type="button"
+              >
+                screen {pathwayScreen.index}
+              </button>
+            ) : null}
+            {candidateLabel ? (
+              <span
+                className="candidate-code-badge"
+                title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
+              >
+                {candidateLabel}
+              </span>
+            ) : null}
+          </div>
           {hasFiniteNumber(onScreenMs) ? (
             <span className="candidate-gallery-dwell" title="time on screen">
               {formatSeconds(onScreenMs)}

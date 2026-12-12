@@ -28,11 +28,53 @@ export interface ReviewNumber {
   name: string;
   /** As in "same as 5": the number of an accepted step, the name of a candidate. */
   short: string;
+  /** Immutable candidate ordinal across views (0 for the opening screen, then 1, 2, ...). */
+  candidateIndex?: number;
+  /** Short cross-view candidate code ("c0", "c1", ...), independent of accept/reject renumbering. */
+  code?: string;
+}
+
+/** Short cross-view code for a candidate ordinal: "c14". */
+export const candidateCode = (index: number): string => `c${index}`;
+
+/** Immutable candidate ordinal for every candidate of a run, by candidate id. */
+export function candidateIndices(candidates: CandidateFrame[]): Map<string, number> {
+  const first = candidates.some((candidate) => candidate.score_breakdown?.transition_type === 'opening_screen') ? 1 : 0;
+  return new Map(candidates.map((candidate) => [candidate.id, candidate.detector_index - first]));
+}
+
+/** Format a list of candidate ordinals compactly as stretches: "c14", "c14–16", "c14–15, c19". */
+export function candidateCodePhrase(indices: number[]): string {
+  const unique = [...new Set(indices.filter((value) => Number.isFinite(value)))].sort((a, b) => a - b);
+  if (!unique.length) return '';
+  const stretches: Array<[number, number]> = [];
+  for (const value of unique) {
+    const current = stretches[stretches.length - 1];
+    if (current && value === current[1] + 1) current[1] = value;
+    else stretches.push([value, value]);
+  }
+  return stretches
+    .map(([from, to]) => (from === to ? `c${from}` : `c${from}–${to}`))
+    .join(', ');
+}
+
+/** Format candidate ordinals in plain words: "candidate 14", "candidates 14–16", "candidates 3, 5–7". */
+export function candidatePhrase(indices: number[]): string {
+  const unique = [...new Set(indices.filter((value) => Number.isFinite(value)))].sort((a, b) => a - b);
+  if (!unique.length) return '';
+  const stretches: Array<[number, number]> = [];
+  for (const value of unique) {
+    const current = stretches[stretches.length - 1];
+    if (current && value === current[1] + 1) current[1] = value;
+    else stretches.push([value, value]);
+  }
+  const list = stretches.map(([from, to]) => (from === to ? String(from) : `${from}–${to}`)).join(', ');
+  return `${unique.length === 1 ? 'candidate' : 'candidates'} ${list}`;
 }
 
 export function candidateNumber(index: number): ReviewNumber {
   const name = `candidate ${index}`;
-  return { number: String(index), name, short: name };
+  return { number: String(index), name, short: name, candidateIndex: index, code: candidateCode(index) };
 }
 
 /**
@@ -41,13 +83,14 @@ export function candidateNumber(index: number): ReviewNumber {
  */
 export function reviewNumbers(candidates: CandidateFrame[], acceptedSteps: AcceptedStep[]): Map<string, ReviewNumber> {
   const steps = new Map(acceptedSteps.map((step) => [step.source_candidate_id, step.step_index]));
-  const first = candidates.some((candidate) => candidate.score_breakdown?.transition_type === 'opening_screen') ? 1 : 0;
+  const indices = candidateIndices(candidates);
   return new Map(
     candidates.map((candidate) => {
+      const candidateIndex = indices.get(candidate.id) ?? candidate.detector_index;
       const index = steps.get(candidate.id);
-      if (index === undefined) return [candidate.id, candidateNumber(candidate.detector_index - first)];
+      if (index === undefined) return [candidate.id, candidateNumber(candidateIndex)];
       const number = shown(String(index));
-      return [candidate.id, { number, name: stepName(number), short: number }];
+      return [candidate.id, { number, name: stepName(number), short: number, candidateIndex, code: candidateCode(candidateIndex) }];
     }),
   );
 }

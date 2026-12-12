@@ -15,10 +15,12 @@ import {
   barState,
   choicesOf,
   findCommand,
+  isStepShorthand,
   matchChoice,
   parseLine,
   type CommandGroup,
   type CommandHandler,
+  type CommandPreview,
   type CommandSpec,
   type Suggestion,
 } from '../lib/commands';
@@ -215,8 +217,8 @@ export function CommandBar() {
       setProblem(`/${spec.name} works ${GROUP_PLACE[spec.group]}`);
       return;
     }
-    // a number alone is a step: /30
-    const shorthand = /^\d+$/.test(name) && spec.name === 'step';
+    // a step/screen/candidate token alone is a jump: /30, /13a, /s5, /c14
+    const shorthand = isStepShorthand(name) && spec.name === 'step';
     if (shorthand && rawArg) {
       setProblem(`/${name} takes nothing after it`);
       return;
@@ -376,12 +378,29 @@ export function CommandBar() {
     void run(chosen);
   }
 
+  const { name: typedName } = parseLine(line);
   const placeholder =
-    state?.mode === 'argument' && state.spec?.arg && !arg && !/^\/\d+$/.test(line.trim())
+    state?.mode === 'argument' && state.spec?.arg && !arg && !isStepShorthand(typedName)
       ? `‹${state.spec.arg.label}›`
       : '';
   const status = problem ?? state?.problem ?? null;
   const showProblem = Boolean(problem) || (Boolean(state?.problem) && (arg.length > 0 || state?.mode === 'commands') && line.trim() !== '/');
+
+  // Live thumbnail preview: updates as you type targets or arrow through argument choices / commands.
+  const activePreview: CommandPreview | null = (() => {
+    if (!state || panel) return null;
+    if (highlight >= 0 && items[highlight] && !items[highlight].elsewhere) {
+      if (state.mode === 'argument' && state.spec) {
+        const fromChoice = lookup(state.spec.name)?.preview?.(items[highlight].label);
+        if (fromChoice) return fromChoice;
+      } else if (state.mode === 'commands') {
+        const chosenSpec = findCommand(parseLine(items[highlight].line).name);
+        const fromCmd = chosenSpec ? lookup(chosenSpec.name)?.preview?.('') : null;
+        if (fromCmd) return fromCmd;
+      }
+    }
+    return state.preview;
+  })();
 
   const groupedBrowse =
     !panel && state?.mode === 'commands' && line === '/' && items.length
@@ -466,6 +485,8 @@ export function CommandBar() {
               </div>
             </div>
           ) : null}
+
+          {activePreview ? <CommandPreviewStrip preview={activePreview} /> : null}
 
           {pendingConfirm ? (
             <div aria-live="assertive" className="command-bar-confirm" role="alert">
@@ -584,6 +605,58 @@ export function CommandBar() {
         </div>
       ) : null}
     </>
+  );
+}
+
+function CommandPreviewStrip({ preview }: { preview: CommandPreview }) {
+  const { items, total, heading } = preview;
+  if (!items.length) return null;
+  const single = items.length === 1 && total === 1;
+  const extra = Math.max(0, total - items.length);
+  return (
+    <div aria-label="target preview" className={`command-bar-preview ${single ? 'is-single' : 'is-multi'}`}>
+      <div className="command-bar-inner command-bar-preview-inner">
+        {single ? (
+          <div className="command-bar-preview-single">
+            {items[0].imageUrl ? (
+              <div className="command-bar-preview-frame">
+                <img alt="" src={items[0].imageUrl} />
+              </div>
+            ) : null}
+            <div className="command-bar-preview-copy">
+              <span className="command-bar-preview-head">
+                {items[0].status ? <span aria-hidden="true" className={`command-bar-preview-dot ${items[0].status}`} /> : null}
+                <strong className="command-bar-preview-label">{items[0].label}</strong>
+                {items[0].title ? <span className="command-bar-preview-title">{items[0].title}</span> : null}
+              </span>
+              {items[0].meta ? <span className="command-bar-preview-meta">{items[0].meta}</span> : null}
+            </div>
+          </div>
+        ) : (
+          <div className="command-bar-preview-multi">
+            {heading ? <span className="command-bar-preview-heading">{heading}</span> : null}
+            <div className="command-bar-preview-thumbs">
+              {items.map((item, index) => (
+                <div
+                  className="command-bar-preview-thumb-item"
+                  key={`${item.imageUrl}-${index}`}
+                  title={[item.label, item.title, item.meta].filter(Boolean).join(' — ')}
+                >
+                  <div className="command-bar-preview-frame is-compact">
+                    {item.imageUrl ? <img alt="" src={item.imageUrl} /> : null}
+                  </div>
+                  <span className="command-bar-preview-thumb-caption">
+                    {item.status ? <span aria-hidden="true" className={`command-bar-preview-dot ${item.status}`} /> : null}
+                    <span>{item.label}</span>
+                  </span>
+                </div>
+              ))}
+              {extra > 0 ? <span className="command-bar-preview-more">+{extra} more</span> : null}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { busyElsewhere, busyRunIds } from '../../lib/live';
 import { useLive } from '../live/LiveProvider';
-import { absoluteApiUrl, getRunText, setRunPhase } from '../../api';
+import { absoluteApiUrl, getRunPathway, getRunText, setRunPhase } from '../../api';
 import { EARLIER_TEXT, stepsWithText } from '../../lib/stepText';
 import { screenshotUrl } from '../../lib/screenshots';
 import { DecisionIcon } from '../../components/CandidateCard';
@@ -38,7 +38,19 @@ import {
 } from '../../lib/formatters';
 import { summarizeRunReview } from '../../lib/taskGroups';
 import { useCommands, type CommandHandlers } from '../../lib/commandRegistry';
-import { argNumber, parseFrames, parseStepReference, parseTime, type CommandHandler } from '../../lib/commands';
+import { argNumber, parseFrames, parseTime, type CommandHandler } from '../../lib/commands';
+import { pathwayQueryOptions } from '../../lib/pathwayQuery';
+import { loadPathwayView, savePathwayView, type PathwayView } from '../../lib/pathwayView';
+import {
+  buildStepCommandPreview,
+  bulkDecisionConfirm,
+  decisionMeta,
+  describeResolvedTargets,
+  normalizeStepScope,
+  pluralSteps,
+  resolveStepTargets,
+  type StepScope,
+} from '../../lib/stepTargets';
 import { useConfirm } from '../../components/ConfirmDialog';
 import { useReadTextQuestion } from '../../components/ReadTextQuestion';
 import { runTextNotice } from '../../lib/stepText';
@@ -62,6 +74,7 @@ import type {
   CandidateFrame,
   CandidateStatus,
   ExportMode,
+  PathwayScreen,
   Project,
   RecordingDetail,
   RecordingSummary,
@@ -101,6 +114,7 @@ import { rangeFillStyle } from '../../lib/rangeFill';
 import { playbackWindows, stepClip } from '../../lib/stepClips';
 import type { StepHoverProps } from '../../components/CandidateCard';
 import { PathwayPanel } from '../pathway/PathwayPanel';
+import type { PathwayFocusRequest } from '../pathway/PathwayCanvas';
 import { useElementWidth } from './useElementWidth';
 import { useStuck } from './useStuck';
 import { PlaceholderCards } from '../../components/Placeholders';
@@ -653,6 +667,23 @@ export function AnalysisScreen({
     () => reviewNumbers(selectedRun?.candidates ?? [], selectedRun?.accepted_steps ?? []),
     [selectedRun?.candidates, selectedRun?.accepted_steps],
   );
+  const [pathwayView, setPathwayView] = useState<PathwayView>(() => loadPathwayView());
+  const [pathwayFocus, setPathwayFocus] = useState<PathwayFocusRequest | null>(null);
+  useEffect(() => {
+    savePathwayView(pathwayView);
+  }, [pathwayView]);
+  const pathwayQuery = useQuery(pathwayQueryOptions(selectedRunStale ? null : selectedRun, pathwayView.detail, getRunPathway));
+  const pathway = selectedRun && !selectedRunStale && selectedRun.accepted_steps.length > 0 ? pathwayQuery.data : undefined;
+  const screenByCandidateId = useMemo(() => {
+    const map = new Map<string, PathwayScreen>();
+    if (!pathway) return map;
+    const screens = new Map(pathway.screens.map((screen) => [screen.id, screen]));
+    for (const step of pathway.steps) {
+      const screen = screens.get(step.screen_id);
+      if (screen) map.set(step.source_candidate_id, screen);
+    }
+    return map;
+  }, [pathway]);
   const backLinks = useMemo(() => returnLinks(selectedRun?.candidates ?? [], stepNumbers), [selectedRun?.candidates, stepNumbers]);
   // "back at step 30": the run opened where its review was left (App, lib/lastStep.ts), or a link "back to step 30"
   // when the page stayed where it was, until another step is taken up.
@@ -1654,6 +1685,9 @@ export function AnalysisScreen({
     if (options?.reveal && !candidateMatchesFilter(candidate, activeCandidateFilter)) {
       setActiveCandidateFilter('all');
     }
+    if (options?.reveal && textQuery.trim() && stepsFound && !stepsFound.has(candidate.id)) {
+      setTextQuery('');
+    }
     const labelType = candidateLabelType(candidate);
     if (options?.reveal && labelType && hiddenSegmentTypes.has(labelType)) {
       setHiddenSegmentTypes((current) => {
@@ -1828,6 +1862,7 @@ export function AnalysisScreen({
           selectionAnchorRef.current = null;
           setSelectedCandidateIds([]);
         },
+        showInPathway: (candidate) => handleShowInPathway(candidate.id, 'step'),
       },
     };
   }
@@ -1923,24 +1958,14 @@ export function AnalysisScreen({
     setRunSettings((current) => ({ ...current, stable: sanitizeStableSettings({ ...current.stable, ...patch }) }));
   }
 
-  /** Semantic bulk targets for /accept, /reject and /reset ("visible" normalises to "shown"). */
-  type StepScope = 'all' | 'shown' | 'pending' | 'accepted' | 'rejected' | 'selected';
-
-  const pluralSteps = (count: number, adjective?: string) =>
-    `${count} ${adjective ? `${adjective} ` : ''}${count === 1 ? 'step' : 'steps'}`;
   const isStepsFiltered = activeCandidateFilter !== 'all' || Boolean(textQuery.trim());
 
-  function normalizeStepScope(arg: string): StepScope | null {
-    const lower = arg.trim().toLowerCase();
-    if (lower === 'visible') return 'shown';
-    if (lower === 'all' || lower === 'shown' || lower === 'pending' || lower === 'accepted' || lower === 'rejected' || lower === 'selected') {
-      return lower;
-    }
-    return null;
-  }
-
-  /** The steps a command means: those typed ("3-7", "3,5,9"), or else the selected ones shown, or else the active one. */
-  function commandSteps(arg: string, single = false): { steps: CandidateFrame[] } | { problem: string } {
+  /** The steps a command means: those typed ("3-7", "s5", "c14", "13a"), or else the selected ones shown, or else the active one. */
+  function commandSteps(
+    arg: string,
+    single = false,
+    allowScreenInSingle = false,
+  ): { steps: CandidateFrame[]; description?: string } | { problem: string } {
     if (!selectedRun) return { problem: 'no run is open' };
     if (!arg.trim()) {
       const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
@@ -1948,38 +1973,32 @@ export function AnalysisScreen({
       if (selected.length) return { steps: selected };
       return activeCandidate ? { steps: [activeCandidate] } : { problem: 'no step is active' };
     }
-    const reference = parseStepReference(arg);
-    if (!reference || (single && reference.numbers.length !== 1)) {
-      return { problem: single ? 'give one step number' : 'step numbers, as 12, 3-7 or 3,5,9' };
-    }
-    const byStep = new Map<number, CandidateFrame>();
-    const byCandidate = new Map<number, CandidateFrame>();
-    for (const step of selectedRun.candidates) {
-      const number = stepNumbers.get(step.id);
-      if (number?.number === 'start') byStep.set(0, step);
-      else if (number && !number.name.startsWith('candidate ')) byStep.set(Number(number.number), step);
-      else if (number) byCandidate.set(Number(number.number), step);
-    }
-    const steps: CandidateFrame[] = [];
-    const missing: number[] = [];
-    for (const number of reference.numbers) {
-      const step = reference.candidates ? byCandidate.get(number) : byStep.get(number) ?? byCandidate.get(number);
-      if (step) steps.push(step);
-      else missing.push(number);
-    }
-    if (missing.length) {
-      const label = reference.candidates ? 'candidate' : 'step';
-      return { problem: `there is no ${label} ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}` };
-    }
-    return { steps };
+    const resolved = resolveStepTargets(
+      arg,
+      {
+        candidates: selectedRun.candidates,
+        acceptedSteps: selectedRun.accepted_steps,
+        pathway,
+        preferPathStep: false,
+        numbers: stepNumbers,
+      },
+      { single, allowScreenInSingle },
+    );
+    if ('problem' in resolved) return resolved;
+    return {
+      steps: resolved.steps,
+      description: describeResolvedTargets(resolved, selectedRun.candidates, stepNumbers),
+    };
   }
 
-  function resolveDecisionSteps(arg: string): { steps: CandidateFrame[]; scope: StepScope | null } | { problem: string } {
+  function resolveDecisionSteps(
+    arg: string,
+  ): { steps: CandidateFrame[]; scope: StepScope | null; description?: string } | { problem: string } {
     if (!selectedRun) return { problem: 'no run is open' };
     const scope = normalizeStepScope(arg);
     if (!scope) {
       const found = commandSteps(arg);
-      return 'problem' in found ? found : { steps: found.steps, scope: null };
+      return 'problem' in found ? found : { steps: found.steps, scope: null, description: found.description };
     }
     if (scope === 'all') {
       return selectedRun.candidates.length ? { steps: selectedRun.candidates, scope } : { problem: 'this run has no steps' };
@@ -2000,13 +2019,14 @@ export function AnalysisScreen({
     return { steps: matching, scope };
   }
 
-  function stepsLabel(steps: CandidateFrame[], arg: string, scope: StepScope | null = null): string {
+  function stepsLabel(steps: CandidateFrame[], arg: string, scope: StepScope | null = null, description?: string): string {
     if (scope === 'all') return `all ${pluralSteps(steps.length)}`;
     if (scope === 'shown') return `${isStepsFiltered ? 'all ' : ''}${pluralSteps(steps.length, 'shown')}`;
     if (scope === 'pending') return pluralSteps(steps.length, 'undecided');
     if (scope === 'accepted') return pluralSteps(steps.length, 'accepted');
     if (scope === 'rejected') return pluralSteps(steps.length, 'rejected');
     if (scope === 'selected') return `the ${pluralSteps(steps.length, 'selected')}`;
+    if (description && arg.trim()) return description;
     if (steps.length === 1) return stepName(steps[0]);
     if (!arg.trim()) return `the ${pluralSteps(steps.length, 'selected')}`;
     const names = steps.map(stepName);
@@ -2015,13 +2035,6 @@ export function AnalysisScreen({
       ? `${names[0]} to ${names[names.length - 1]}`
       : names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')}, …`;
     return `${span} (${steps.length} steps)`;
-  }
-
-  function decisionMeta(status: CandidateStatus) {
-    const verb = status === 'accepted' ? 'accept' : status === 'rejected' ? 'reject' : 'reset';
-    const doneWord = status === 'pending' ? 'undecided' : status;
-    const past = status === 'accepted' ? 'accepted' : status === 'rejected' ? 'rejected' : 'reset';
-    return { verb, doneWord, past };
   }
 
   function decisionChoices(status: CandidateStatus) {
@@ -2075,6 +2088,34 @@ export function AnalysisScreen({
     return choices;
   }
 
+  function previewCommandSteps(steps: CandidateFrame[], heading?: string) {
+    if (!selectedRun) return null;
+    return buildStepCommandPreview(steps, {
+      candidates: selectedRun.candidates,
+      acceptedSteps: selectedRun.accepted_steps,
+      pathway,
+      numbers: stepNumbers,
+      heading,
+    });
+  }
+
+  function visibleStepAt(position: 'first' | 'previous' | 'next' | 'last'): CandidateFrame | null {
+    if (!filteredCandidates.length) return null;
+    const last = filteredCandidates.length - 1;
+    const at = filteredCandidates.findIndex((step) => step.id === activeCandidate?.id);
+    let index = 0;
+    if (position === 'last') index = last;
+    if (position === 'next') index = at + 1;
+    if (position === 'previous') index = at < 0 ? last : at - 1;
+    return filteredCandidates[index] ?? null;
+  }
+
+  function nextPendingCandidate(): CandidateFrame | null {
+    const shown = filteredCandidates;
+    const from = shown.findIndex((step) => step.id === activeCandidate?.id);
+    return [...shown.slice(from + 1), ...shown.slice(0, from + 1)].find((step) => step.status === 'pending') ?? null;
+  }
+
   function decisionHandler(status: CandidateStatus): CommandHandler {
     const { verb, doneWord } = decisionMeta(status);
     return {
@@ -2087,43 +2128,26 @@ export function AnalysisScreen({
       describe: (arg: string) => {
         const found = resolveDecisionSteps(arg);
         if ('problem' in found) return null;
-        const { steps, scope } = found;
-        const label = stepsLabel(steps, arg, scope);
+        const { steps, scope, description } = found;
+        const label = stepsLabel(steps, arg, scope, description);
         if (!scope && steps.length === 1) return label;
         const changing = steps.filter((step) => step.status !== status).length;
         const already = steps.length - changing;
         if (!changing) return `${label} (already ${doneWord})`;
         return already ? `${label} (${changing} to ${verb}, ${already} already ${doneWord})` : `${label} (${changing} to ${verb})`;
       },
+      preview: (arg: string) => {
+        const found = resolveDecisionSteps(arg);
+        if ('problem' in found) return null;
+        const changing = found.steps.filter((step) => step.status !== status);
+        const shown = changing.length ? changing : found.steps;
+        const label = stepsLabel(found.steps, arg, found.scope, found.description);
+        return previewCommandSteps(shown, found.steps.length > 1 ? label : undefined);
+      },
       confirm: (arg: string) => {
         const found = resolveDecisionSteps(arg);
         if ('problem' in found) return null;
-        const { steps, scope } = found;
-        if (!scope || scope === 'pending' || scope === 'selected') return null;
-        const changing = steps.filter((step) => step.status !== status);
-        if (!changing.length) return null;
-        const overwritingAccepted = status === 'accepted' ? 0 : changing.filter((step) => step.status === 'accepted').length;
-        const overwritingRejected = status === 'rejected' ? 0 : changing.filter((step) => step.status === 'rejected').length;
-        const undecidedCount = status === 'pending' ? 0 : changing.filter((step) => step.status === 'pending').length;
-
-        if (status === 'accepted' && overwritingRejected > 0) {
-          return undecidedCount > 0
-            ? `accept ${pluralSteps(changing.length)}? overwrites ${pluralSteps(overwritingRejected, 'rejected')} and accepts ${undecidedCount} undecided`
-            : `accept ${pluralSteps(overwritingRejected, 'rejected')}?`;
-        }
-        if (status === 'rejected' && overwritingAccepted > 0) {
-          return undecidedCount > 0
-            ? `reject ${pluralSteps(changing.length)}? overwrites ${pluralSteps(overwritingAccepted, 'accepted')} and rejects ${undecidedCount} undecided`
-            : `reject ${pluralSteps(overwritingAccepted, 'accepted')}?`;
-        }
-        if (status === 'pending') {
-          if (overwritingAccepted > 0 && overwritingRejected > 0) {
-            return `reset ${pluralSteps(changing.length, 'decided')} (${overwritingAccepted} accepted, ${overwritingRejected} rejected) to undecided?`;
-          }
-          if (overwritingAccepted > 0) return `reset ${pluralSteps(overwritingAccepted, 'accepted')} to undecided?`;
-          if (overwritingRejected > 0) return `reset ${pluralSteps(overwritingRejected, 'rejected')} to undecided?`;
-        }
-        return null;
+        return bulkDecisionConfirm(status, found.steps, found.scope);
       },
       run: (arg: string) => decide(status, arg),
     };
@@ -2133,9 +2157,9 @@ export function AnalysisScreen({
     if (bulkCandidatePending) return { problem: 'a step update is in progress' };
     const found = resolveDecisionSteps(arg);
     if ('problem' in found) return found;
-    const { steps, scope } = found;
+    const { steps, scope, description } = found;
     const { doneWord, past } = decisionMeta(status);
-    const label = stepsLabel(steps, arg, scope);
+    const label = stepsLabel(steps, arg, scope, description);
     const changing = steps.filter((step) => step.status !== status);
     if (!changing.length) {
       return `${label} already ${doneWord}`;
@@ -2199,6 +2223,18 @@ export function AnalysisScreen({
       setReviewMode(mode);
     });
   };
+
+  function handleShowInPathway(candidateId: string, mode: 'screen' | 'step' = 'step') {
+    setPathwayFocus({ candidateId, mode, key: Date.now() });
+    switchToMode('pathway');
+  }
+
+  function handleShowInSteps(candidateId?: string) {
+    if (reviewMode !== 'steps') switchToMode('steps');
+    if (candidateId) {
+      window.setTimeout(() => activateCandidate(candidateId, { reveal: true }), 40);
+    }
+  }
 
   const previewOpen = previewVideoUrl ? previewRecording : null;
   const reviewingSteps = Boolean(selectedRun && !selectedRunStale && !comparison && showsSteps);
@@ -2596,8 +2632,22 @@ export function AnalysisScreen({
                 const next = [...shown.slice(at + 1), ...shown.slice(0, at + 1)].find((step) => step.status === 'pending');
                 return next ? `${stepName(next)}, ${next.timestamp_tc}` : null;
               }
-              const found = commandSteps(value, true);
-              return 'steps' in found ? `${stepName(found.steps[0])}, ${found.steps[0].timestamp_tc}` : null;
+              const found = commandSteps(value, true, true);
+              return 'steps' in found ? `${found.description ?? stepName(found.steps[0])}, ${found.steps[0].timestamp_tc}` : null;
+            },
+            preview: (value: string) => {
+              const lower = value.trim().toLowerCase();
+              if (!lower) return null;
+              if (lower === 'next' || lower === 'previous' || lower === 'prev' || lower === 'first' || lower === 'last') {
+                const target = visibleStepAt(lower === 'prev' ? 'previous' : lower);
+                return target ? previewCommandSteps([target]) : null;
+              }
+              if (lower === 'pending') {
+                const target = nextPendingCandidate();
+                return target ? previewCommandSteps([target]) : null;
+              }
+              const found = commandSteps(value, true, true);
+              return 'steps' in found ? previewCommandSteps(found.steps, found.steps.length > 1 ? found.description : undefined) : null;
             },
             check: (value: string) => {
               const lower = value.trim().toLowerCase();
@@ -2611,7 +2661,7 @@ export function AnalysisScreen({
               if (lower === 'pending') {
                 return filteredCandidates.some((step) => step.status === 'pending') ? null : 'every step shown is decided';
               }
-              const found = commandSteps(value, true);
+              const found = commandSteps(value, true, true);
               return 'problem' in found ? found.problem : null;
             },
             run: (value: string) => {
@@ -2621,17 +2671,47 @@ export function AnalysisScreen({
               if (lower === 'first') return moveToVisibleStep('first');
               if (lower === 'last') return moveToVisibleStep('last');
               if (lower === 'pending') return jumpToNextPending();
-              const found = commandSteps(value, true);
+              const found = commandSteps(value, true, true);
               if ('problem' in found) return found;
               activateCandidate(found.steps[0].id, { reveal: true });
-              return stepName(found.steps[0]);
+              return found.description ?? stepName(found.steps[0]);
             },
           },
-          nextstep: { run: () => moveToVisibleStep('next') },
-          prevstep: { run: () => moveToVisibleStep('previous') },
-          firststep: { run: () => moveToVisibleStep('first') },
-          laststep: { run: () => moveToVisibleStep('last') },
-          pending: { run: () => jumpToNextPending() },
+          nextstep: {
+            preview: () => {
+              const target = visibleStepAt('next');
+              return target ? previewCommandSteps([target]) : null;
+            },
+            run: () => moveToVisibleStep('next'),
+          },
+          prevstep: {
+            preview: () => {
+              const target = visibleStepAt('previous');
+              return target ? previewCommandSteps([target]) : null;
+            },
+            run: () => moveToVisibleStep('previous'),
+          },
+          firststep: {
+            preview: () => {
+              const target = visibleStepAt('first');
+              return target ? previewCommandSteps([target]) : null;
+            },
+            run: () => moveToVisibleStep('first'),
+          },
+          laststep: {
+            preview: () => {
+              const target = visibleStepAt('last');
+              return target ? previewCommandSteps([target]) : null;
+            },
+            run: () => moveToVisibleStep('last'),
+          },
+          pending: {
+            preview: () => {
+              const target = nextPendingCandidate();
+              return target ? previewCommandSteps([target]) : null;
+            },
+            run: () => jumpToNextPending(),
+          },
           accept: decisionHandler('accepted'),
           reject: decisionHandler('rejected'),
           reset: decisionHandler('pending'),
@@ -2671,7 +2751,26 @@ export function AnalysisScreen({
                 return `${pluralSteps(count, label)} shown`;
               }
               const found = commandSteps(arg);
-              return 'problem' in found ? null : stepsLabel(found.steps, arg);
+              return 'problem' in found ? null : stepsLabel(found.steps, arg, null, found.description);
+            },
+            preview: (arg: string) => {
+              const lower = arg.trim().toLowerCase();
+              if (!lower) return activeCandidate ? previewCommandSteps([activeCandidate]) : null;
+              if (lower === 'all' || lower === 'shown' || lower === 'visible') {
+                return previewCommandSteps(filteredCandidates, `all ${pluralSteps(filteredCandidates.length, 'shown')}`);
+              }
+              if (lower === 'none') return null;
+              if (lower === 'invert') {
+                const inverted = new Set(invertSelection(selectedCandidateIds, shownCandidateIds));
+                const list = filteredCandidates.filter((step) => inverted.has(step.id));
+                return previewCommandSteps(list, pluralSteps(list.length));
+              }
+              if (lower === 'pending' || lower === 'accepted' || lower === 'rejected') {
+                const list = filteredCandidates.filter((step) => step.status === lower);
+                return previewCommandSteps(list, pluralSteps(list.length, lower === 'pending' ? 'undecided' : lower));
+              }
+              const found = commandSteps(arg);
+              return 'problem' in found ? null : previewCommandSteps(found.steps, found.steps.length > 1 ? found.description : undefined);
             },
             run: (arg: string) => {
               const lower = arg.trim().toLowerCase();
@@ -2746,6 +2845,7 @@ export function AnalysisScreen({
           },
           title: {
             current: () => activeCandidate?.title || null,
+            preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
             run: (value: string) =>
               withActive((step) => {
                 onUpdateCandidate(step.id, { title: value.trim(), previous_title: step.title ?? '' });
@@ -2754,6 +2854,7 @@ export function AnalysisScreen({
           },
           note: {
             current: () => activeCandidate?.notes || null,
+            preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
             run: (value: string) =>
               withActive((step) => {
                 onUpdateCandidate(step.id, { notes: value.trim(), previous_notes: step.notes ?? '' });
@@ -2762,6 +2863,12 @@ export function AnalysisScreen({
           },
           popup: {
             current: () => (activeCandidate && isPopupStep(activeCandidate) ? 'on' : 'off'),
+            preview: () => {
+              const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
+              const selected = selectedShownCandidateIds.map((id) => byId.get(id)).filter((step): step is CandidateFrame => Boolean(step));
+              if (selected.length > 1) return previewCommandSteps(selected, `${selected.length} selected steps`);
+              return activeCandidate ? previewCommandSteps([activeCandidate]) : null;
+            },
             run: (value: string) => {
               const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
               const selected = selectedShownCandidateIds.map((id) => byId.get(id)).filter((step): step is CandidateFrame => Boolean(step));
@@ -2805,6 +2912,15 @@ export function AnalysisScreen({
               const found = commandSteps(value, true);
               return 'steps' in found ? `${stepName(activeCandidate)} shows the screen of ${stepName(found.steps[0])}` : null;
             },
+            preview: (value: string) => {
+              if (!activeCandidate) return null;
+              const lower = value.trim().toLowerCase();
+              if (!lower || lower === 'auto' || lower === 'automatic') return previewCommandSteps([activeCandidate]);
+              const found = commandSteps(value, true);
+              return 'steps' in found
+                ? previewCommandSteps([activeCandidate, found.steps[0]], `stack ${stepName(activeCandidate)} with ${stepName(found.steps[0])}`)
+                : null;
+            },
             run: (value: string) =>
               withActive((step) => {
                 const lower = value.trim().toLowerCase();
@@ -2820,13 +2936,17 @@ export function AnalysisScreen({
               }),
           },
           newscreen: {
+            preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
             run: () =>
               withActive((step) => {
                 onUpdateCandidate(step.id, { screen_link: 'new' });
                 return `${stepName(step)} is a new screen`;
               }),
           },
-          playfrom: { run: () => withActive((step) => handlePlayFromHere(step)) },
+          playfrom: {
+            preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
+            run: () => withActive((step) => handlePlayFromHere(step)),
+          },
           readtext: {
             check: () => {
               if (!ocrAvailable) return ocrStatusMessage ?? 'text cannot be read here';
@@ -3428,17 +3548,34 @@ export function AnalysisScreen({
 
             {showPathway ? (
               <PathwayPanel
+                busyExternal={bulkCandidatePending}
                 commandsEnabled={!selectedRunStale}
+                focusRequest={pathwayFocus}
+                onGoToSteps={handleShowInSteps}
                 onOpenAbout={onOpenAbout}
+                onPlayFromStep={handlePlayFromHere}
+                onSetStatuses={(candidateIds, status) =>
+                  onBulkUpdateCandidates(selectedRun.summary.id, selectedRun.summary.recording_id, candidateIds, status)
+                }
                 onUpdateCandidate={onUpdateCandidate}
+                onViewChange={setPathwayView}
+                pathway={pathway}
+                pathwayError={pathwayQuery.isError}
+                pathwayFetching={pathwayQuery.isFetching}
+                pathwayPlaceholder={pathwayQuery.isPlaceholderData}
                 projectName={activeProject?.name ?? ''}
                 recording={selectedRecordingSummary}
                 run={selectedRun}
+                view={pathwayView}
               />
             ) : null}
 
             {canReviewCandidates && !showPathway ? (
-              <StepNumbersProvider numbers={stepNumbers}>
+              <StepNumbersProvider
+                numbers={stepNumbers}
+                onShowInPathway={(candidateId) => handleShowInPathway(candidateId, 'step')}
+                screens={screenByCandidateId}
+              >
                 {selectedRun.accepted_steps.length > 0 && (
                   <div
                     className={`accepted-strip-shell ${stepLayout.hideAccepted ? 'collapsed' : ''}`}
@@ -4094,7 +4231,16 @@ export function AnalysisScreen({
                 {(() => {
                   const step = stepMenu ? selectedRun.candidates.find((candidate) => candidate.id === stepMenu.id) : undefined;
                   if (!stepMenu || !step) return null;
-                  return <StepMenu context={stepMenuContext(step, stepMenu)} onClose={closeStepMenu} run={selectedRun} x={stepMenu.x} y={stepMenu.y} />;
+                  return (
+                    <StepMenu
+                      context={stepMenuContext(step, stepMenu)}
+                      onClose={closeStepMenu}
+                      pathway={pathway}
+                      run={selectedRun}
+                      x={stepMenu.x}
+                      y={stepMenu.y}
+                    />
+                  );
                 })()}
                 {phaseNaming ? (
                   <PhaseNamePopover

@@ -169,8 +169,8 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     name: 'step',
     group: 'steps',
-    summary: 'go to a step (or type its number alone)',
-    arg: { label: 'number, next, first, last or pending', kind: 'steps', choices: ['next', 'previous', 'first', 'last', 'pending'] },
+    summary: 'go to a step or screen (or type its number, s# or c#)',
+    arg: { label: 'number, s#, c#, next, first…', kind: 'steps', choices: ['next', 'previous', 'first', 'last', 'pending'] },
   },
   { name: 'nextstep', aliases: ['next'], group: 'steps', summary: 'go to the next visible step' },
   { name: 'prevstep', aliases: ['prev'], group: 'steps', summary: 'go to the previous visible step' },
@@ -241,6 +241,23 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'tutorial', group: 'pathway', summary: 'the pathway tutorial' },
 ];
 
+/** One screenshot thumbnail shown in the command bar's live preview strip. */
+export interface CommandPreviewItem {
+  imageUrl: string;
+  label: string;
+  meta?: string;
+  title?: string;
+  status?: 'accepted' | 'rejected' | 'pending';
+}
+
+/** Live visual preview of the step(s) or screen(s) a command will act on. */
+export interface CommandPreview {
+  items: CommandPreviewItem[];
+  /** Total targets matched (when larger than `items.length`, the strip shows "+N more"). */
+  total: number;
+  heading?: string;
+}
+
 /** What a command does here; given by the part of the page it belongs to (lib/commandRegistry.tsx). */
 export interface CommandHandler {
   /** Do it. A text says what was done; { problem } why it was not. */
@@ -255,6 +272,8 @@ export interface CommandHandler {
   check?: (arg: string) => string | null;
   /** What this argument will touch ("steps 3 to 7, 5 steps"). */
   describe?: (arg: string) => string | null;
+  /** Live thumbnail preview of the screen(s) or step(s) this argument will touch. */
+  preview?: (arg: string) => CommandPreview | null;
   /** Prompt requiring inline confirmation (Enter / y) before running; null runs immediately. */
   confirm?: (arg: string) => string | null;
 }
@@ -273,7 +292,12 @@ export function parseLine(line: string): { name: string; arg: string; named: boo
   return { name: text.slice(0, space), arg: text.slice(space).trim(), named: true };
 }
 
-/** The command a typed name stands for: a short form as typed, else a name in any case, else a number as /step. */
+/** Whether a typed command name is a bare step/screen/candidate jump: /30, /13a, /s5, /c14. */
+export function isStepShorthand(name: string): boolean {
+  return /^(?:\d+[a-z]*|[sc]\d+)$/i.test(name);
+}
+
+/** The command a typed name stands for: a short form as typed, else a name in any case, else a step/screen/candidate jump as /step. */
 export function findCommand(name: string): CommandSpec | null {
   if (!name) return null;
   const byAlias = COMMANDS.find((command) => command.aliases?.includes(name));
@@ -281,7 +305,7 @@ export function findCommand(name: string): CommandSpec | null {
   const lower = name.toLowerCase();
   const byName = COMMANDS.find((command) => command.name === lower);
   if (byName) return byName;
-  if (/^\d+$/.test(name)) return COMMANDS.find((command) => command.name === 'step') ?? null;
+  if (isStepShorthand(name)) return COMMANDS.find((command) => command.name === 'step') ?? null;
   return null;
 }
 
@@ -318,6 +342,156 @@ export function parseStepList(text: string): number[] | null {
     if (numbers.size > 10_001) return null;
   }
   return [...numbers];
+}
+
+/** A single parsed reference to a step, detour step, pathway screen, or immutable candidate. */
+export type StepTarget =
+  | { kind: 'step'; number: number }
+  | { kind: 'pathStep'; label: string }
+  | { kind: 'screen'; index: number }
+  | { kind: 'candidate'; index: number };
+
+function lettersToOrdinal(letters: string): number | null {
+  if (!letters || letters.length > 3) return null;
+  let value = 0;
+  for (let i = 0; i < letters.length; i += 1) {
+    const code = letters.charCodeAt(i) - 96;
+    if (code < 1 || code > 26) return null;
+    value = value * 26 + code;
+  }
+  return value;
+}
+
+function ordinalToLetters(count: number): string {
+  let remaining = count;
+  let out = '';
+  while (remaining > 0) {
+    const rest = (remaining - 1) % 26;
+    remaining = Math.floor((remaining - 1) / 26);
+    out = String.fromCharCode(97 + rest) + out;
+  }
+  return out;
+}
+
+function targetKey(target: StepTarget): string {
+  switch (target.kind) {
+    case 'step':
+      return `step:${target.number}`;
+    case 'pathStep':
+      return `pathStep:${target.label}`;
+    case 'screen':
+      return `screen:${target.index}`;
+    case 'candidate':
+      return `candidate:${target.index}`;
+  }
+}
+
+/**
+ * Parse unified step, screen, detour, and candidate targets:
+ * "12", "3-7", "start-2", "13a", "13a-d", "s5", "screen 5-7", "c14", "candidate 3-5", or mixed lists ("s3, 12, c19").
+ */
+export function parseStepTargets(text: string): StepTarget[] | null {
+  const raw = text.trim().toLowerCase().replace(/–/g, '-');
+  if (!raw) return null;
+
+  // Whole-phrase namespace prefixes: "candidate 3-5, 9" or "screen 5-7"
+  if (/^candidates?\s+/.test(raw)) {
+    const rest = raw.replace(/^candidates?\s+/, '').replace(/\bstart\b/g, '0');
+    const numbers = parseStepList(rest);
+    if (numbers) return numbers.map((index) => ({ kind: 'candidate', index }));
+  }
+  if (/^screens?\s+/.test(raw)) {
+    const rest = raw.replace(/^screens?\s+/, '');
+    const numbers = parseStepList(rest);
+    if (numbers) return numbers.map((index) => ({ kind: 'screen', index }));
+  }
+
+  const normalized = raw
+    .replace(/\bscreens?\s+(\d+)/g, 's$1')
+    .replace(/\bcandidates?\s+(\d+)/g, 'c$1')
+    .replace(/\bstart\b/g, '0')
+    .replace(/\s*-\s*/g, '-');
+  const pieces = normalized.split(/[,\s]+/).filter(Boolean);
+  if (!pieces.length) return null;
+
+  const targets: StepTarget[] = [];
+  const seen = new Set<string>();
+  const add = (target: StepTarget): boolean => {
+    const key = targetKey(target);
+    if (seen.has(key)) return true;
+    if (targets.length >= 10_001) return false;
+    seen.add(key);
+    targets.push(target);
+    return true;
+  };
+
+  for (const piece of pieces) {
+    const prefixed = /^([sc])(\d+)(?:-\1?(\d+))?$/.exec(piece);
+    if (prefixed) {
+      const kind = prefixed[1] === 's' ? 'screen' : 'candidate';
+      const from = Number(prefixed[2]);
+      const to = prefixed[3] === undefined ? from : Number(prefixed[3]);
+      const [low, high] = from <= to ? [from, to] : [to, from];
+      if (!Number.isSafeInteger(high) || high - low > 10_000) return null;
+      for (let index = low; index <= high; index += 1) {
+        if (!add({ kind, index })) return null;
+      }
+      continue;
+    }
+
+    const plain = /^(\d+)(?:-(\d+))?$/.exec(piece);
+    if (plain) {
+      const from = Number(plain[1]);
+      const to = plain[2] === undefined ? from : Number(plain[2]);
+      const [low, high] = from <= to ? [from, to] : [to, from];
+      if (!Number.isSafeInteger(high) || high - low > 10_000) return null;
+      for (let number = low; number <= high; number += 1) {
+        if (!add({ kind: 'step', number })) return null;
+      }
+      continue;
+    }
+
+    const detourSingle = /^(\d+)([a-z]+)$/.exec(piece);
+    if (detourSingle) {
+      const base = Number(detourSingle[1]);
+      const ordinal = lettersToOrdinal(detourSingle[2]);
+      if (!Number.isSafeInteger(base) || ordinal === null) return null;
+      if (!add({ kind: 'pathStep', label: `${base}${detourSingle[2]}` })) return null;
+      continue;
+    }
+
+    const detourRange = /^(\d+)([a-z]+)-(?:(\d+))?([a-z]+)$/.exec(piece);
+    if (detourRange) {
+      const base = Number(detourRange[1]);
+      const endBase = detourRange[3] === undefined ? base : Number(detourRange[3]);
+      const fromOrd = lettersToOrdinal(detourRange[2]);
+      const toOrd = lettersToOrdinal(detourRange[4]);
+      if (!Number.isSafeInteger(base) || base !== endBase || fromOrd === null || toOrd === null) return null;
+      const [low, high] = fromOrd <= toOrd ? [fromOrd, toOrd] : [toOrd, fromOrd];
+      if (high - low > 500) return null;
+      for (let ord = low; ord <= high; ord += 1) {
+        if (!add({ kind: 'pathStep', label: `${base}${ordinalToLetters(ord)}` })) return null;
+      }
+      continue;
+    }
+
+    const baseToDetour = /^(\d+)-(\d+)([a-z]+)$/.exec(piece);
+    if (baseToDetour) {
+      const base = Number(baseToDetour[1]);
+      const endBase = Number(baseToDetour[2]);
+      const toOrd = lettersToOrdinal(baseToDetour[3]);
+      if (!Number.isSafeInteger(base) || base !== endBase || toOrd === null || toOrd > 500) return null;
+      if (!add({ kind: 'step', number: base })) return null;
+      for (let ord = 1; ord <= toOrd; ord += 1) {
+        if (!add({ kind: 'pathStep', label: `${base}${ordinalToLetters(ord)}` })) return null;
+      }
+      continue;
+    }
+
+    return null;
+  }
+
+  return targets.length ? targets : null;
 }
 
 /** Resolve the opening screen, or numbers in the step or candidate namespace. */
@@ -377,11 +551,11 @@ export function argProblem(spec: CommandSpec, arg: string, choices: readonly str
     case 'steps': {
       const pool = choices.length ? choices : (take.choices ?? []);
       if (pool.length && matchChoice(arg, pool)) return null;
-      if (parseStepReference(arg) !== null) return null;
+      if (parseStepTargets(arg) !== null) return null;
       if (pool.length && lower && pool.some((choice) => choice.toLowerCase().includes(lower))) {
         return 'choose a match with the arrow keys or type its full name';
       }
-      return 'step numbers, as 12, 3-7 or 3,5,9';
+      return 'step, screen or candidate numbers, as 12, 3-7, s5 or c14';
     }
     default:
       return null;
@@ -428,6 +602,8 @@ export interface BarState {
   hint: string | null;
   /** What the argument will touch. */
   detail: string | null;
+  /** Live visual preview of the step(s) or screen(s) affected. */
+  preview: CommandPreview | null;
   /** Why Enter will not run it, when it will not. */
   problem: string | null;
 }
@@ -482,9 +658,9 @@ function commandMatch(command: CommandSpec, name: string, lower: string): { tier
 /** What the bar shows for a line: the suggestions, the grey rest of the best one, and what the argument needs. */
 export function barState(line: string, lookup: HandlerLookup): BarState {
   const { name, arg, named } = parseLine(line);
-  const spec = named || /^\d+$/.test(name) ? findCommand(name) : null;
+  const spec = named || isStepShorthand(name) ? findCommand(name) : null;
 
-  if (!spec || (!named && !/^\d+$/.test(name))) {
+  if (!spec || (!named && !isStepShorthand(name))) {
     // the name is being typed: commands usable here first, grouped context-first when empty
     const lower = name.toLowerCase();
     const ranked = COMMANDS.flatMap((command, index) => {
@@ -524,14 +700,16 @@ export function barState(line: string, lookup: HandlerLookup): BarState {
     const best = here[0]?.command;
     const ghost = best && best.name.startsWith(lower) && name ? best.name.slice(lower.length) : '';
     const typed = findCommand(name);
+    const typedHandler = typed ? lookup(typed.name) : undefined;
     const problem = !name
       ? null
-      : typed && !lookup(typed.name)
+      : typed && !typedHandler
         ? `/${typed.name} works ${GROUP_PLACE[typed.group]}`
         : !ranked.length
           ? `there is no /${name}`
           : null;
-    return { mode: 'commands', spec: typed, items, ghost, hint: null, detail: null, problem };
+    const preview = !problem && typedHandler ? typedHandler.preview?.('') ?? null : null;
+    return { mode: 'commands', spec: typed, items, ghost, hint: null, detail: null, preview, problem };
   }
 
   const handler = lookup(spec.name);
@@ -543,12 +721,13 @@ export function barState(line: string, lookup: HandlerLookup): BarState {
       ghost: '',
       hint: null,
       detail: null,
+      preview: null,
       problem: `/${spec.name} works ${GROUP_PLACE[spec.group]}`,
     };
   }
 
-  // the argument: a number alone (/30) is the argument of /step
-  const shorthand = /^\d+$/.test(name) && spec.name === 'step';
+  // the argument: a step/screen/candidate token alone (/30, /13a, /s5, /c14) is the argument of /step
+  const shorthand = isStepShorthand(name) && spec.name === 'step';
   const value = shorthand ? name : arg;
   const head = shorthand ? '/step ' : `/${name} `;
   const choices = choicesOf(spec, handler);
@@ -592,7 +771,8 @@ export function barState(line: string, lookup: HandlerLookup): BarState {
   const taken = take?.kind === 'choice' || take?.kind === 'steps' ? matchChoice(value, options) ?? value : value;
   const problem = shorthand && arg ? `/${name} takes nothing after it` : argProblem(spec, value, options) ?? handler.check?.(taken) ?? null;
   const detail = !problem ? handler.describe?.(taken) ?? null : null;
-  return { mode: 'argument', spec, items, ghost, hint, detail, problem };
+  const preview = !problem ? handler.preview?.(taken) ?? null : null;
+  return { mode: 'argument', spec, items, ghost, hint, detail, preview, problem };
 }
 
 /** The keyboard shortcuts, for /keys. */

@@ -1,46 +1,73 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { getRunPathway, mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
+import { mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
 import interItalicUrl from '../../assets/fonts/InterVariable-Italic.ttf?url';
 import interUrl from '../../assets/fonts/InterVariable.ttf?url';
 import { markPathwayTutorialSeen, PathwayTutorial, pathwayTutorialSeen } from '../../components/pathwayTutorial/PathwayTutorial';
 import { downloadBlob, downloadText } from '../../lib/accountLinks';
 import { APP_VERSION } from '../../lib/buildInfo';
 import { buildPathwayFigure, formatPathwayTime, pathwayColumnsFor, pathwayFrameWidth, pathwayScale, type PathwayFigureOptions, type PathwayNotesPlacement } from '../../lib/pathwayFigure';
+import { record, undoChanges } from '../../lib/pathwayHistory';
+import { screenName } from '../../lib/pathwayReturns';
 import { screenshotUrl, screenshotWidth } from '../../lib/screenshots';
 import { renderPathwayPng } from '../../lib/pathwayPng';
 import {
   clampPathwayZoom,
-  loadPathwayView,
   pathwayDisplaySummary,
   PATHWAY_ZOOM_MAX,
   PATHWAY_ZOOM_MIN,
-  savePathwayView,
   type PathwayView,
 } from '../../lib/pathwayView';
 import { rangeFillStyle } from '../../lib/rangeFill';
-import { pathwayQueryOptions } from '../../lib/pathwayQuery';
 import { recordingAspect } from '../../lib/stepLayout';
+import { candidateCode, candidateIndices, candidatePhrase, reviewNumbers } from '../../lib/stepNumbers';
+import {
+  buildStepCommandPreview,
+  bulkDecisionConfirm,
+  decisionMeta,
+  describeResolvedTargets,
+  normalizeStepScope,
+  pluralSteps,
+  resolveStepTargets,
+  type StepScope,
+} from '../../lib/stepTargets';
 import { isCommandBarInput, splitFilename } from '../../lib/utils';
-import type { CandidateChanges, Pathway, PathwayDetail, PathwayStep, RecordingSummary, RunDetail } from '../../types';
+import type { CandidateChanges, CandidateFrame, CandidateStatus, Pathway, PathwayDetail, PathwayStep, RecordingSummary, RunDetail } from '../../types';
 import { useElementWidth } from '../analysis/useElementWidth';
 import { holdPlace, keepPlace, type HeldPlace } from './holdPlace';
-import { PathwayCanvas, type PhaseRequest } from './PathwayCanvas';
+import {
+  PathwayCanvas,
+  type PathwayCanvasHandle,
+  type PathwayFocusRequest,
+  type PathwayUndoable,
+  type PhaseRequest,
+} from './PathwayCanvas';
 import { usePathwayPeek } from './usePathwayPeek';
 import { track } from '../../lib/usage';
 import { PlaceholderFigure } from '../../components/Placeholders';
-import { useCommands } from '../../lib/commandRegistry';
-import { argNumber } from '../../lib/commands';
+import { useCommands, type CommandHandlers } from '../../lib/commandRegistry';
+import { argNumber, type CommandHandler } from '../../lib/commands';
 
 interface PathwayPanelProps {
+  busyExternal?: boolean;
   commandsEnabled: boolean;
+  focusRequest?: PathwayFocusRequest | null;
+  onGoToSteps: (candidateId?: string) => void;
   /** Opens the about panel at the bottom right, where the tutorial stays within reach. */
   onOpenAbout: () => void;
+  onPlayFromStep: (candidate: CandidateFrame) => void;
+  onSetStatuses: (candidateIds: string[], status: CandidateStatus) => Promise<string[]>;
   onUpdateCandidate: (candidateId: string, changes: CandidateChanges) => void;
+  onViewChange: (updater: PathwayView | ((current: PathwayView) => PathwayView)) => void;
+  pathway: Pathway | undefined;
+  pathwayError: boolean;
+  pathwayFetching: boolean;
+  pathwayPlaceholder: boolean;
   projectName: string;
   recording: RecordingSummary | null;
   run: RunDetail;
+  view: PathwayView;
 }
 
 /** Both draw boxes as screens; they differ in how readily two steps count as one. The tooltip says when to use
@@ -108,14 +135,42 @@ async function embedImage(url: string, maxWidth: number): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.86);
 }
 
-export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, projectName, recording, run }: PathwayPanelProps) {
+const HISTORY_LIMIT = 30;
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+}
+
+export function PathwayPanel({
+  busyExternal = false,
+  commandsEnabled,
+  focusRequest,
+  onGoToSteps,
+  onOpenAbout,
+  onPlayFromStep,
+  onSetStatuses,
+  onUpdateCandidate,
+  onViewChange: setView,
+  pathway: pathwayData,
+  pathwayError,
+  pathwayFetching,
+  pathwayPlaceholder,
+  projectName,
+  recording,
+  run,
+  view,
+}: PathwayPanelProps) {
   const queryClient = useQueryClient();
   const editingCandidates = useIsMutating({ mutationKey: ['candidate-update'] }) > 0;
-  const [view, setView] = useState<PathwayView>(() => loadPathwayView());
   const [areaRef, areaWidth] = useElementWidth<HTMLDivElement>();
   const [downloading, setDownloading] = useState<FigureFormat | null>(null);
   const [downloadError, setDownloadError] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const canvasRef = useRef<PathwayCanvasHandle | null>(null);
+  // Shared undo history and status message across both populated and empty pathway states.
+  const [history, setHistory] = useState<PathwayUndoable[]>([]);
+  const [message, setMessage] = useState<{ text: string; key: number } | null>(null);
   // Shown once, until the tutorial is started or the invitation dismissed.
   const [invite, setInvite] = useState(() => !pathwayTutorialSeen());
   useEffect(() => {
@@ -152,15 +207,35 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
     };
   }, [displayOpen]);
 
-  useEffect(() => {
-    savePathwayView(view);
-  }, [view]);
-
   const runId = run.summary.id;
   useEffect(() => {
     setPhases(null);
+    setHistory([]);
+    setMessage(null);
   }, [runId]);
-  const pathwayQuery = useQuery(pathwayQueryOptions(run, view.detail, getRunPathway));
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage((current) => (current?.key === message.key ? null : current)), 6000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
+  const say = useCallback((text: string | null) => {
+    setMessage(text ? { text, key: Date.now() } : null);
+  }, []);
+
+  const pushHistory = useCallback((entry: PathwayUndoable) => {
+    setHistory((current) => [...current.slice(-(HISTORY_LIMIT - 1)), entry]);
+  }, []);
+
+  const replaceHistory = useCallback((target: PathwayUndoable, next: PathwayUndoable) => {
+    setHistory((current) => current.map((item) => (item === target ? next : item)));
+  }, []);
+
+  const removeHistory = useCallback((target: PathwayUndoable) => {
+    setHistory((current) => current.filter((item) => item !== target));
+  }, []);
+
   const mergeMutation = useMutation({
     mutationFn: ({ sourceId, targetId }: { sourceId: string; targetId: string }) =>
       mergePathwayScreens(runId, sourceId, targetId, view.detail),
@@ -171,8 +246,108 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
       ]);
     },
   });
-  const pathway = run.accepted_steps.length > 0 ? pathwayQuery.data : undefined;
-  const updating = pathwayQuery.isFetching || pathwayQuery.isPlaceholderData || mergeMutation.isPending || editingCandidates;
+  const pathway = run.accepted_steps.length > 0 ? pathwayData : undefined;
+  const updating = pathwayFetching || pathwayPlaceholder || mergeMutation.isPending || editingCandidates || statusBusy || busyExternal;
+  const stepNumbers = useMemo(() => reviewNumbers(run.candidates, run.accepted_steps), [run.candidates, run.accepted_steps]);
+  const candidateIdx = useMemo(() => candidateIndices(run.candidates), [run.candidates]);
+
+  const setStatuses = useCallback(
+    async (candidateIds: string[], status: CandidateStatus): Promise<string[]> => {
+      setStatusBusy(true);
+      try {
+        return await onSetStatuses(candidateIds, status);
+      } finally {
+        setStatusBusy(false);
+      }
+    },
+    [onSetStatuses],
+  );
+
+  const undo = useCallback(async () => {
+    const entry = history[history.length - 1];
+    if (!entry || updating) return;
+    setHistory((current) => current.slice(0, -1));
+    if ('phases' in entry) {
+      try {
+        await restoreRunPhases(runId, entry.phases.before, entry.phases.after);
+        say(`undone: ${entry.label}`);
+      } catch {
+        say(`not undone (${entry.label}): someone else has changed the phases since, so they stay as they are`);
+      } finally {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['pathway', runId] }),
+          queryClient.invalidateQueries({ queryKey: ['run', runId] }),
+        ]);
+      }
+      return;
+    }
+    const { changes, kept } = undoChanges(entry, run.candidates);
+    const statusBatches = new Map<CandidateStatus, string[]>();
+    const otherChanges: Array<[string, CandidateChanges]> = [];
+    for (const [id, change] of changes) {
+      const keys = Object.keys(change);
+      if (keys.length === 1 && change.status) {
+        const batch = statusBatches.get(change.status) ?? [];
+        batch.push(id);
+        statusBatches.set(change.status, batch);
+      } else {
+        otherChanges.push([id, change]);
+      }
+    }
+    let failedCount = 0;
+    for (const [targetStatus, ids] of statusBatches) {
+      const failed = await setStatuses(ids, targetStatus);
+      failedCount += failed.length;
+    }
+    for (const [id, change] of otherChanges) onUpdateCandidate(id, change);
+    const others = kept ? `; ${kept === 1 ? 'one change' : `${kept} changes`} someone else made since stayed` : '';
+    if (failedCount > 0) {
+      say(`could not undo ${failedCount} of ${changes.length} steps`);
+      return;
+    }
+    say(changes.length ? `undone: ${entry.label}${others}` : `nothing to undo of: ${entry.label}${others}`);
+  }, [history, onUpdateCandidate, queryClient, run.candidates, runId, say, setStatuses, updating]);
+
+  // Allow ⌘Z undo even if the pathway just became empty (e.g. after rejecting the last screen).
+  useEffect(() => {
+    if (run.accepted_steps.length > 0 || !history.length) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey && !isEditableTarget(event.target)) {
+        event.preventDefault();
+        void undo();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [history.length, run.accepted_steps.length, undo]);
+
+  async function applyStatusDecision(
+    steps: CandidateFrame[],
+    status: CandidateStatus,
+    label: string,
+  ): Promise<string | { problem: string }> {
+    const { doneWord, past } = decisionMeta(status);
+    const changing = steps.filter((step) => step.status !== status);
+    if (!changing.length) return `${label} already ${doneWord}`;
+    const ids = changing.map((step) => step.id);
+    const entryLabel = `${past} ${label}`;
+    const entry = record(
+      entryLabel,
+      run.candidates,
+      ids.map((id): [string, CandidateChanges] => [id, { status }]),
+    );
+    pushHistory(entry);
+    const failed = await setStatuses(ids, status);
+    if (failed.length) {
+      removeHistory(entry);
+      const problem = `could not update ${failed.length} of ${ids.length} steps`;
+      say(problem);
+      return { problem };
+    }
+    say(entryLabel);
+    const already = steps.length - changing.length;
+    return already > 0 ? `${past} ${pluralSteps(changing.length)} (${already} already ${doneWord})` : entryLabel;
+  }
 
   const aspect = recordingAspect(recording?.width, recording?.height);
   const options: PathwayFigureOptions = useMemo(
@@ -341,9 +516,391 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
     </div>
   ) : null;
 
-  // The command bar's pathway commands (lib/commands.ts), while the pathway is shown.
+  // ── Command bar handlers in the pathway: both pathway controls and step decisions/navigation ──
   const onOrToggle = (value: string, now: boolean) => (value ? value === 'on' : !now);
-  useCommands(!commandsEnabled ? null : run.accepted_steps.length === 0 ? { tutorial: { run: openTutorial } } : {
+  const candidateById = useMemo(() => new Map(run.candidates.map((candidate) => [candidate.id, candidate])), [run.candidates]);
+
+  function selectionSummary(): { steps: CandidateFrame[]; label: string } | null {
+    const sel = canvasRef.current?.getSelection();
+    if (!sel || !sel.candidateIds.length) return null;
+    const steps = sel.candidateIds
+      .map((id) => candidateById.get(id))
+      .filter((step): step is CandidateFrame => Boolean(step));
+    if (!steps.length) return null;
+    const cands = candidatePhrase(
+      steps.map((step) => candidateIdx.get(step.id)).filter((value): value is number => value !== undefined),
+    );
+    if (sel.kind === 'boxes' && sel.boxes.length === 1) {
+      const box = sel.boxes[0];
+      const countPart = steps.length === 1 ? (stepNumbers.get(steps[0].id)?.name ?? '1 step') : pluralSteps(steps.length);
+      return { steps, label: `${screenName(box)}: ${countPart}${cands ? ` (${cands})` : ''}` };
+    }
+    if (sel.kind === 'boxes' && sel.boxes.length > 1) {
+      return { steps, label: `${sel.boxes.length} selected screens (${pluralSteps(steps.length)})` };
+    }
+    if (steps.length === 1) {
+      const name = stepNumbers.get(steps[0].id)?.name ?? `candidate ${steps[0].detector_index}`;
+      return { steps, label: cands ? `${name} (${cands})` : name };
+    }
+    return { steps, label: `the ${pluralSteps(steps.length, 'selected')}${cands ? ` (${cands})` : ''}` };
+  }
+
+  const previewSteps = (steps: CandidateFrame[], heading?: string) =>
+    buildStepCommandPreview(steps, {
+      candidates: run.candidates,
+      acceptedSteps: run.accepted_steps,
+      pathway,
+      numbers: stepNumbers,
+      heading,
+    });
+
+  const selectedFirstCandidate = (): CandidateFrame | null => {
+    const sel = canvasRef.current?.getSelection();
+    const firstId = sel?.candidateIds[0];
+    return firstId ? candidateById.get(firstId) ?? null : null;
+  };
+
+  function resolvePathwayDecision(
+    arg: string,
+  ): { steps: CandidateFrame[]; scope: StepScope | null; label: string } | { problem: string } {
+    if (!arg.trim()) {
+      const sel = selectionSummary();
+      return sel
+        ? { steps: sel.steps, scope: null, label: sel.label }
+        : { problem: 'select a box or step, or give a number (e.g. s5, 12, c14, all)' };
+    }
+    const scope = normalizeStepScope(arg);
+    if (scope) {
+      if (scope === 'all') {
+        return run.candidates.length
+          ? { steps: run.candidates, scope, label: `all ${pluralSteps(run.candidates.length)}` }
+          : { problem: 'this run has no steps' };
+      }
+      if (scope === 'shown') {
+        const shown = run.candidates.filter((step) => step.status === 'accepted');
+        return shown.length
+          ? { steps: shown, scope: 'accepted', label: pluralSteps(shown.length, 'accepted') }
+          : { problem: 'there are no accepted steps in the pathway' };
+      }
+      if (scope === 'selected') {
+        const sel = selectionSummary();
+        return sel ? { steps: sel.steps, scope, label: sel.label } : { problem: 'no box or step is selected' };
+      }
+      const matching = run.candidates.filter((step) => step.status === scope);
+      if (!matching.length) {
+        const emptyLabel = scope === 'pending' ? 'undecided' : scope;
+        return { problem: `there are no ${emptyLabel} steps` };
+      }
+      const adjective = scope === 'pending' ? 'undecided' : scope;
+      return { steps: matching, scope, label: pluralSteps(matching.length, adjective) };
+    }
+    const resolved = resolveStepTargets(arg, {
+      candidates: run.candidates,
+      acceptedSteps: run.accepted_steps,
+      pathway,
+      preferPathStep: !view.countDetours,
+      numbers: stepNumbers,
+    });
+    if ('problem' in resolved) return resolved;
+    return {
+      steps: resolved.steps,
+      scope: null,
+      label: describeResolvedTargets(resolved, run.candidates, stepNumbers),
+    };
+  }
+
+  function pathwayDecisionChoices(status: CandidateStatus) {
+    const { verb, doneWord } = decisionMeta(status);
+    const all = run.candidates;
+    const pendingCount = all.filter((step) => step.status === 'pending').length;
+    const acceptedCount = all.filter((step) => step.status === 'accepted').length;
+    const rejectedCount = all.filter((step) => step.status === 'rejected').length;
+    const sel = selectionSummary();
+    const allChanging = all.filter((step) => step.status !== status).length;
+    const allNote = !all.length
+      ? 'no steps'
+      : !allChanging
+        ? `all ${all.length} already ${doneWord}`
+        : `${all.length} steps in run (${allChanging} to ${verb})`;
+    const choices: Array<{ value: string; note?: string; suggest?: boolean }> = [{ value: 'all', note: allNote }];
+    if (status !== 'pending') {
+      choices.push({ value: 'pending', note: pendingCount ? `${pendingCount} undecided` : 'none undecided' });
+    }
+    if (status !== 'accepted') {
+      choices.push({ value: 'accepted', note: acceptedCount ? `${acceptedCount} accepted` : 'none accepted' });
+    }
+    if (status !== 'rejected') {
+      choices.push({ value: 'rejected', note: rejectedCount ? `${rejectedCount} rejected` : 'none rejected' });
+    }
+    if (sel && status !== 'accepted') {
+      choices.push({ value: 'selected', note: sel.label });
+    } else {
+      choices.push({ value: 'selected', note: 'nothing selected', suggest: false });
+    }
+    return choices;
+  }
+
+  function pathwayDecisionHandler(status: CandidateStatus): CommandHandler {
+    const { verb, doneWord } = decisionMeta(status);
+    return {
+      choices: () => pathwayDecisionChoices(status),
+      check: (arg: string) => {
+        if (updating) return 'a pathway update is in progress';
+        const found = resolvePathwayDecision(arg);
+        return 'problem' in found ? found.problem : null;
+      },
+      describe: (arg: string) => {
+        const found = resolvePathwayDecision(arg);
+        if ('problem' in found) return null;
+        const { steps, scope, label } = found;
+        if (!scope && steps.length === 1) return label;
+        const changing = steps.filter((step) => step.status !== status).length;
+        const already = steps.length - changing;
+        if (!changing) return `${label} (already ${doneWord})`;
+        return already ? `${label} (${changing} to ${verb}, ${already} already ${doneWord})` : `${label} (${changing} to ${verb})`;
+      },
+      preview: (arg: string) => {
+        const found = resolvePathwayDecision(arg);
+        if ('problem' in found) return null;
+        const changing = found.steps.filter((step) => step.status !== status);
+        const shown = changing.length ? changing : found.steps;
+        return previewSteps(shown, found.steps.length > 1 ? found.label : undefined);
+      },
+      confirm: (arg: string) => {
+        const found = resolvePathwayDecision(arg);
+        if ('problem' in found) return null;
+        return bulkDecisionConfirm(status, found.steps, found.scope);
+      },
+      run: (arg: string) => {
+        if (updating) return { problem: 'a pathway update is in progress' };
+        const found = resolvePathwayDecision(arg);
+        if ('problem' in found) return found;
+        return applyStatusDecision(found.steps, status, found.label);
+      },
+    };
+  }
+
+  const sharedDecisionCommands: CommandHandlers = {
+    accept: pathwayDecisionHandler('accepted'),
+    reject: pathwayDecisionHandler('rejected'),
+    reset: pathwayDecisionHandler('pending'),
+    undo: {
+      check: () => (!history.length ? 'nothing to undo' : updating ? 'a pathway change is in progress' : null),
+      describe: () => (history.length ? history[history.length - 1].label : null),
+      run: async () => {
+        const entry = history[history.length - 1];
+        if (!entry) return { problem: 'nothing to undo' };
+        await undo();
+        return `undone: ${entry.label}`;
+      },
+    },
+    tutorial: { run: () => openTutorial() },
+  };
+
+  const populatedCommands: CommandHandlers = {
+    ...sharedDecisionCommands,
+    step: pathway
+      ? {
+          choices: () => {
+            const screens = pathway.screens;
+            const sel = canvasRef.current?.getSelection();
+            const currentScreen = sel?.boxes[0] ?? (sel?.steps[0] ? screens.find((s) => s.id === sel.steps[0].screen_id) : undefined);
+            const at = currentScreen ? screens.findIndex((s) => s.id === currentScreen.id) : -1;
+            const nextScreen = screens[at < 0 ? 0 : at + 1];
+            const prevScreen = screens[at < 0 ? screens.length - 1 : at - 1];
+            return [
+              { value: 'next', note: nextScreen ? screenName(nextScreen) : 'at the last screen' },
+              { value: 'previous', note: prevScreen ? screenName(prevScreen) : 'at the first screen' },
+              { value: 'prev', note: prevScreen ? screenName(prevScreen) : 'at the first screen', suggest: false },
+              { value: 'first', note: screens[0] ? screenName(screens[0]) : 'no screens' },
+              { value: 'last', note: screens.length ? screenName(screens[screens.length - 1]) : 'no screens' },
+              { value: 'start', suggest: false },
+            ];
+          },
+          check: (value: string) => {
+            const lower = value.trim().toLowerCase();
+            if (lower === 'next' || lower === 'previous' || lower === 'prev' || lower === 'first' || lower === 'last') {
+              if (!pathway.screens.length) return 'no screens in the pathway';
+              const sel = canvasRef.current?.getSelection();
+              const currentScreen = sel?.boxes[0] ?? (sel?.steps[0] ? pathway.screens.find((s) => s.id === sel.steps[0].screen_id) : undefined);
+              const at = currentScreen ? pathway.screens.findIndex((s) => s.id === currentScreen.id) : -1;
+              if (lower === 'next' && at >= pathway.screens.length - 1) return 'this is the last screen';
+              if ((lower === 'previous' || lower === 'prev') && at === 0) return 'this is the first screen';
+              return null;
+            }
+            if (lower === 'pending') return 'undecided steps are in /steps — or use /accept pending here';
+            const found = resolveStepTargets(
+              value,
+              {
+                candidates: run.candidates,
+                acceptedSteps: run.accepted_steps,
+                pathway,
+                preferPathStep: !view.countDetours,
+                numbers: stepNumbers,
+              },
+              { single: true, allowScreenInSingle: true },
+            );
+            if ('problem' in found) return found.problem;
+            const first = found.steps[0];
+            if (first && first.status !== 'accepted') {
+              const idx = candidateIdx.get(first.id);
+              const code = idx !== undefined ? candidateCode(idx) : '';
+              return `${stepNumbers.get(first.id)?.name ?? 'step'} is ${first.status === 'pending' ? 'undecided' : first.status}${code ? ` — use /accept ${code} to add it` : ''}`;
+            }
+            return null;
+          },
+          describe: (value: string) => {
+            const lower = value.trim().toLowerCase();
+            if (lower === 'next' || lower === 'previous' || lower === 'prev' || lower === 'first' || lower === 'last') {
+              if (!pathway.screens.length) return null;
+              const sel = canvasRef.current?.getSelection();
+              const currentScreen = sel?.boxes[0] ?? (sel?.steps[0] ? pathway.screens.find((s) => s.id === sel.steps[0].screen_id) : undefined);
+              const at = currentScreen ? pathway.screens.findIndex((s) => s.id === currentScreen.id) : -1;
+              const index =
+                lower === 'first'
+                  ? 0
+                  : lower === 'last'
+                    ? pathway.screens.length - 1
+                    : lower === 'next'
+                      ? at < 0
+                        ? 0
+                        : at + 1
+                      : at < 0
+                        ? pathway.screens.length - 1
+                        : at - 1;
+              const target = pathway.screens[index];
+              return target ? screenName(target) : null;
+            }
+            const found = resolveStepTargets(
+              value,
+              {
+                candidates: run.candidates,
+                acceptedSteps: run.accepted_steps,
+                pathway,
+                preferPathStep: !view.countDetours,
+                numbers: stepNumbers,
+              },
+              { single: true, allowScreenInSingle: true },
+            );
+            return 'problem' in found ? null : describeResolvedTargets(found, run.candidates, stepNumbers);
+          },
+          preview: (value: string) => {
+            const lower = value.trim().toLowerCase();
+            if (!lower) return null;
+            if (lower === 'next' || lower === 'previous' || lower === 'prev' || lower === 'first' || lower === 'last') {
+              if (!pathway.screens.length) return null;
+              const sel = canvasRef.current?.getSelection();
+              const currentScreen = sel?.boxes[0] ?? (sel?.steps[0] ? pathway.screens.find((s) => s.id === sel.steps[0].screen_id) : undefined);
+              const at = currentScreen ? pathway.screens.findIndex((s) => s.id === currentScreen.id) : -1;
+              const index =
+                lower === 'first'
+                  ? 0
+                  : lower === 'last'
+                    ? pathway.screens.length - 1
+                    : lower === 'next'
+                      ? at < 0
+                        ? 0
+                        : at + 1
+                      : at < 0
+                        ? pathway.screens.length - 1
+                        : at - 1;
+              const target = pathway.screens[index];
+              if (!target) return null;
+              const stepById = new Map(pathway.steps.map((s) => [s.step_id, s]));
+              const targetSteps = target.visits
+                .flatMap((v) => v.step_ids)
+                .map((id) => stepById.get(id)?.source_candidate_id)
+                .map((cid) => (cid ? candidateById.get(cid) : undefined))
+                .filter((c): c is CandidateFrame => Boolean(c));
+              return previewSteps(targetSteps, targetSteps.length > 1 ? screenName(target) : undefined);
+            }
+            const found = resolveStepTargets(
+              value,
+              {
+                candidates: run.candidates,
+                acceptedSteps: run.accepted_steps,
+                pathway,
+                preferPathStep: !view.countDetours,
+                numbers: stepNumbers,
+              },
+              { single: true, allowScreenInSingle: true },
+            );
+            if ('problem' in found) return null;
+            return previewSteps(
+              found.steps,
+              found.steps.length > 1 ? describeResolvedTargets(found, run.candidates, stepNumbers) : undefined,
+            );
+          },
+          run: (value: string) => {
+            const lower = value.trim().toLowerCase();
+            if (lower === 'next' || lower === 'previous' || lower === 'prev' || lower === 'first' || lower === 'last') {
+              const position = lower === 'prev' ? 'previous' : lower;
+              const moved = canvasRef.current?.selectScreenStep(position);
+              if (!moved) return { problem: 'the pathway is still loading' };
+              return 'problem' in moved ? moved : screenName(moved);
+            }
+            const found = resolveStepTargets(
+              value,
+              {
+                candidates: run.candidates,
+                acceptedSteps: run.accepted_steps,
+                pathway,
+                preferPathStep: !view.countDetours,
+                numbers: stepNumbers,
+              },
+              { single: true, allowScreenInSingle: true },
+            );
+            if ('problem' in found) return found;
+            const first = found.steps[0];
+            if (!first) return { problem: 'no matching step found' };
+            if (first.status !== 'accepted') {
+              const idx = candidateIdx.get(first.id);
+              const code = idx !== undefined ? candidateCode(idx) : '';
+              return {
+                problem: `${stepNumbers.get(first.id)?.name ?? 'step'} is ${first.status === 'pending' ? 'undecided' : first.status}${code ? ` — use /accept ${code} to add it` : ''}`,
+              };
+            }
+            const jumped = canvasRef.current?.jumpToCandidate(first.id, found.onlyScreens ? 'screen' : 'step');
+            if (!jumped) return { problem: 'that step is not on the pathway canvas' };
+            return describeResolvedTargets(found, run.candidates, stepNumbers);
+          },
+        }
+      : undefined,
+    title: {
+      preview: () => {
+        const sel = selectedFirstCandidate();
+        return sel ? previewSteps([sel]) : null;
+      },
+      run: (value: string) => canvasRef.current?.renameSelected(value) ?? { problem: 'select a box or step first' },
+    },
+    note: {
+      preview: () => {
+        const sel = selectedFirstCandidate();
+        return sel ? previewSteps([sel]) : null;
+      },
+      run: (value: string) => canvasRef.current?.annotateSelected(value) ?? { problem: 'select a box or step first' },
+    },
+    popup: {
+      preview: () => {
+        const sel = selectionSummary();
+        return sel ? previewSteps(sel.steps, sel.steps.length > 1 ? sel.label : undefined) : null;
+      },
+      run: (value: string) => {
+        const next = value ? value === 'on' : undefined;
+        return canvasRef.current?.togglePopupSelected(next) ?? { problem: 'select a box or step first' };
+      },
+    },
+    playfrom: {
+      preview: () => {
+        const sel = selectedFirstCandidate();
+        return sel ? previewSteps([sel]) : null;
+      },
+      run: () => {
+        const candidate = selectedFirstCandidate();
+        if (!candidate) return { problem: 'select a box or step first' };
+        onPlayFromStep(candidate);
+      },
+    },
     boxes: {
       current: () => view.detail,
       run: (value) => {
@@ -354,9 +911,12 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
       },
     },
     notes: {
-      current: () => view.notes === 'hidden' ? 'off' : view.notes,
+      current: () => (view.notes === 'hidden' ? 'off' : view.notes),
       run: (value) => {
-        setView((current) => ({ ...current, notes: (value === 'key' ? 'key' : value === 'off' ? 'hidden' : 'under') as PathwayNotesPlacement }));
+        setView((current) => ({
+          ...current,
+          notes: (value === 'key' ? 'key' : value === 'off' ? 'hidden' : 'under') as PathwayNotesPlacement,
+        }));
         return `notes: ${value}`;
       },
     },
@@ -414,17 +974,123 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
           },
         }
       : undefined,
-    tutorial: { run: () => openTutorial() },
-  });
+  };
+
+  useCommands(!commandsEnabled ? null : run.accepted_steps.length === 0 ? sharedDecisionCommands : populatedCommands);
 
   if (run.accepted_steps.length === 0) {
+    const total = run.candidates.length;
+    const pendingCandidates = run.candidates.filter((candidate) => candidate.status === 'pending');
+    const rejectedCount = run.candidates.filter((candidate) => candidate.status === 'rejected').length;
+    const stepsLink = (
+      <button className="analysis-task-link" onClick={() => onGoToSteps()} type="button">
+        steps
+      </button>
+    );
+    const acceptFromEmpty = (targets: CandidateFrame[], label: string) => {
+      void applyStatusDecision(targets, 'accepted', label);
+    };
     return (
       <div className="pathway-panel" id="analysis-pathway" tabIndex={-1}>
         {invitation}
-        <p className="entry-empty-copy candidate-empty-copy">
-          a pathway is drawn from the accepted steps. accept the steps that belong in the walkthrough under <b>steps</b>,
-          then come back here. new to pathways? {tutorialLink}.
-        </p>
+        {message ? (
+          <div className="pathway-status" role="status">
+            <span className="pathway-status-text" key={message.key}>
+              {message.text}.{' '}
+              {history.length && message.text === history[history.length - 1]?.label ? (
+                <button className="analysis-task-link" disabled={updating} onClick={() => void undo()} type="button">
+                  undo
+                </button>
+              ) : null}
+            </span>
+            {history.length ? (
+              <span className="pathway-status-meta">
+                <span className="pathway-status-keys">
+                  <button className="analysis-task-link subtle" disabled={updating} onClick={() => void undo()} type="button">
+                    undo ⌘Z
+                  </button>
+                </span>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="pathway-empty">
+          {total === 0 ? (
+            <p className="entry-empty-copy candidate-empty-copy">
+              this run has no steps yet. new to pathways? {tutorialLink}.
+            </p>
+          ) : pendingCandidates.length > 0 && rejectedCount === 0 ? (
+            <>
+              <p className="entry-empty-copy candidate-empty-copy">
+                a pathway is drawn from accepted steps. accept all {pluralSteps(total)} to examine and prune them right
+                here, or review them under {stepsLink} first. new to pathways? {tutorialLink}.
+              </p>
+              <div className="pathway-empty-actions">
+                <button
+                  className="analysis-pill success"
+                  disabled={updating}
+                  onClick={() => acceptFromEmpty(run.candidates, `all ${pluralSteps(total)}`)}
+                  type="button"
+                >
+                  {statusBusy ? 'accepting…' : `accept all ${pluralSteps(total)}`}
+                </button>
+                <button className="analysis-task-link subtle" onClick={() => onGoToSteps()} type="button">
+                  go to steps
+                </button>
+              </div>
+            </>
+          ) : pendingCandidates.length > 0 && rejectedCount > 0 ? (
+            <>
+              <p className="entry-empty-copy candidate-empty-copy">
+                a pathway is drawn from accepted steps — {pluralSteps(pendingCandidates.length, 'undecided')} and{' '}
+                {rejectedCount} rejected so far. accept the undecided ones here, or review them under {stepsLink}. new to
+                pathways? {tutorialLink}.
+              </p>
+              <div className="pathway-empty-actions">
+                <button
+                  className="analysis-pill success"
+                  disabled={updating}
+                  onClick={() => acceptFromEmpty(pendingCandidates, pluralSteps(pendingCandidates.length, 'undecided'))}
+                  type="button"
+                >
+                  {statusBusy ? 'accepting…' : `accept ${pluralSteps(pendingCandidates.length, 'undecided')}`}
+                </button>
+                <button
+                  className="analysis-task-link subtle"
+                  disabled={updating}
+                  onClick={() => acceptFromEmpty(run.candidates, `all ${pluralSteps(total)}`)}
+                  type="button"
+                >
+                  accept all {total}
+                </button>
+                <button className="analysis-task-link subtle" onClick={() => onGoToSteps()} type="button">
+                  go to steps
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="entry-empty-copy candidate-empty-copy">
+                a pathway is drawn from accepted steps — all {pluralSteps(rejectedCount)} in this run are currently
+                rejected. review them under {stepsLink}, or bring them all into the pathway. new to pathways?{' '}
+                {tutorialLink}.
+              </p>
+              <div className="pathway-empty-actions">
+                <button
+                  className="analysis-task-link"
+                  disabled={updating}
+                  onClick={() => acceptFromEmpty(run.candidates, `all ${pluralSteps(rejectedCount, 'rejected')}`)}
+                  type="button"
+                >
+                  {statusBusy ? 'accepting…' : `accept all ${rejectedCount} rejected`}
+                </button>
+                <button className="analysis-task-link subtle" onClick={() => onGoToSteps()} type="button">
+                  go to steps
+                </button>
+              </div>
+            </>
+          )}
+        </div>
         {tutorial}
       </div>
     );
@@ -432,7 +1098,7 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
 
   const zoomPercent = Math.round((view.zoom ?? scale) * 100);
   const barNotes: ReactNode[] = [];
-  if (pathwayQuery.isError) barNotes.push('could not load the pathway.');
+  if (pathwayError) barNotes.push('could not load the pathway.');
   else if (!pathway) barNotes.push('loading the pathway…');
   if (downloadError) barNotes.push(downloadError);
   if (mergeMutation.isError) barNotes.push(`could not merge the screens: ${mergeMutation.error.message}`);
@@ -640,22 +1306,19 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
           ariaLabel={`pathway of ${filename}: select a box or a step number to change it`}
           busy={updating}
           candidates={run.candidates}
-          commandsEnabled={commandsEnabled}
+          canvasRef={canvasRef}
           encodings={figure.encodings}
+          focusRequest={focusRequest}
+          history={history}
           leaveOut={!view.countDetours}
           markup={figureMarkup}
+          message={message}
           onMerge={async (sourceId, targetId) => (await mergeMutation.mutateAsync({ sourceId, targetId })).changed}
           onPhaseRequest={setPhases}
-          onRestorePhases={async (boundaries, expected) => {
-            try {
-              await restoreRunPhases(runId, boundaries, expected);
-            } finally {
-              await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['pathway', runId] }),
-                queryClient.invalidateQueries({ queryKey: ['run', runId] }),
-              ]);
-            }
-          }}
+          onPushHistory={pushHistory}
+          onRemoveHistory={removeHistory}
+          onReplaceHistory={replaceHistory}
+          onSay={say}
           onSetPhase={async (phase) => {
             const answer = await setRunPhase(runId, phase);
             await Promise.all([
@@ -665,6 +1328,9 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
             ]);
             return answer.phases;
           }}
+          onSetStatuses={setStatuses}
+          onShowInSteps={(candidateId) => onGoToSteps(candidateId)}
+          onUndo={() => void undo()}
           phaseBoundaries={run.phases}
           phaseRequest={phases}
           onPointerLeave={peek.onPointerLeave}
@@ -678,7 +1344,7 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
       ) : (
         <>
           {controlsBar}
-          {!pathwayQuery.isError ? <PlaceholderFigure label="loading the pathway" /> : null}
+          {!pathwayError ? <PlaceholderFigure label="loading the pathway" /> : null}
         </>
       )}
     </div>

@@ -25,6 +25,7 @@ export interface StepMenuActions {
   toggleSelection: (candidateId: string, shift: boolean) => void;
   invertSelection: () => void;
   clearSelection: () => void;
+  showInPathway?: (candidate: CandidateFrame) => void;
 }
 
 export interface StepMenuContext {
@@ -43,6 +44,10 @@ export interface StepMenuContext {
   phases: string[];
   phaseAt: (ms: number) => string;
   numberOf: (candidate: CandidateFrame) => ReviewNumber;
+  /** Optional pathway screen tag for the clicked step (e.g. "screen 5") for the menu heading. */
+  screenLabel?: string;
+  /** Optional immutable candidate label (e.g. "candidate 14") for the menu heading on accepted steps. */
+  candidateCode?: string;
   similar?: SimilarLink;
   back?: SimilarLink;
   thumbOf: (imageUrl: string) => string;
@@ -64,8 +69,15 @@ const TICK = '✓';
 export const forSelection = ({ step, selected }: Pick<StepMenuContext, 'step' | 'selected'>): boolean =>
   selected.length > 1 && selected.some((each) => each.id === step.id);
 
-export const stepMenuHeading = (context: Pick<StepMenuContext, 'step' | 'selected' | 'numberOf'>): string =>
-  forSelection(context) ? `${context.selected.length} selected steps` : context.numberOf(context.step).name;
+export const stepMenuHeading = (
+  context: Pick<StepMenuContext, 'step' | 'selected' | 'numberOf' | 'screenLabel' | 'candidateCode'>,
+): string => {
+  if (forSelection(context)) return `${context.selected.length} selected steps`;
+  const base = context.numberOf(context.step).name;
+  if (context.step.status !== 'accepted') return base;
+  const extras = [context.screenLabel, context.candidateCode].filter(Boolean);
+  return extras.length ? `${base} (${extras.join(', ')})` : base;
+};
 
 export function stepMenuItems(context: StepMenuContext): ActionItem[] {
   return forSelection(context) ? itemsOfSeveral(context) : itemsOfOne(context);
@@ -150,6 +162,9 @@ function itemsOfOne(context: StepMenuContext): ActionItem[] {
   if (step.status === 'accepted') {
     items.push({ label: 'phase', items: phaseItems(context, step, step, phaseAt(step.timestamp_ms)) });
     items.push(...returnItem(context, step, 'return to'));
+    if (actions.showInPathway) {
+      items.push({ label: 'show in pathway', run: () => actions.showInPathway?.(step) });
+    }
   }
 
   const links: ActionItem[] = [];

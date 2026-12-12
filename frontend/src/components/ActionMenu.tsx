@@ -241,7 +241,7 @@ function ActionSubmenu({
         <div className="pathway-menu-row" key={child.label}>
           {child.divider ? <div aria-hidden="true" className="pathway-menu-divider" /> : null}
           <button
-            className="pathway-menu-item"
+            className={`pathway-menu-item ${child.danger ? 'is-danger' : ''}`}
             disabled={child.disabled}
             onClick={() => {
               onClose();

@@ -238,3 +238,30 @@ test('several steps return after the last accepted one of them', () => {
   assert.equal(returningStep(context(steps, 'c4', [])), undefined, 'a pending step');
   assert.equal(returningStep(context(steps, 'c1', ['c2', 'c3']))?.id, 'c1', 'outside the selection');
 });
+
+test('accepted steps can show their pathway screen, candidate code, and jump directly to the pathway', () => {
+  const steps = [step(1, 'accepted'), step(2, 'rejected'), step(3, 'accepted')];
+  const acceptedCtx = context(steps, 'c3', [], {
+    screenLabel: 'screen 2',
+    candidateCode: 'candidate 3',
+    actions: {
+      ...context(steps, 'c3').actions,
+      showInPathway: note('showInPathway'),
+    },
+  });
+  assert.equal(stepMenuHeading(acceptedCtx), 'step 3 (screen 2, candidate 3)');
+  const acceptedItems = stepMenuItems(acceptedCtx);
+  assert.deepEqual(choose(acceptedItems, 'show in pathway'), [['showInPathway', 'c3']]);
+
+  // Rejected / pending steps do not duplicate candidate code in heading or offer "show in pathway".
+  const rejectedCtx = context(steps, 'c2', [], {
+    screenLabel: 'S2',
+    candidateCode: 'c2',
+    actions: {
+      ...context(steps, 'c2').actions,
+      showInPathway: note('showInPathway'),
+    },
+  });
+  assert.equal(stepMenuHeading(rejectedCtx), 'candidate 2');
+  assert.ok(!labels(stepMenuItems(rejectedCtx)).includes('show in pathway'));
+});
