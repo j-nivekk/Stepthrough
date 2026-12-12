@@ -29,9 +29,9 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-/** Animated ASCII backdrop shared across the start screens (login, set-password, project selection).
- *  Picks one of six scenes automatically per browser session, continues seamlessly from login into the
- *  project list, and can be switched or toggled for the session via `/backdrop` in the command bar. */
+/** Animated ASCII backdrop shared across the start and import screens (login, set-password, projects, import).
+ *  Picks one of six scenes automatically per browser session, continues seamlessly across those screens,
+ *  and can be switched or toggled for the session via `/backdrop` in the command bar. */
 export function EntryBackdrop() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [backdrop, setBackdrop] = useState<EntryBackdropState>(() => getEntryBackdropState());
@@ -53,7 +53,7 @@ export function EntryBackdrop() {
     const engine = getSharedBackdropEngine();
     const scene = backdrop.scene;
     const screen = canvas.closest('.entry-screen');
-    const contentEl = screen?.querySelector('.entry-stage, .account-gate') ?? null;
+    const contentEl = screen?.querySelector('.entry-stage, .import-stage, .account-gate') ?? null;
 
     let dark = isDarkTheme();
     let reduced = prefersReducedMotion();
@@ -67,11 +67,9 @@ export function EntryBackdrop() {
 
     function measureSafeZones(immediate = false) {
       const host = screen ?? document;
-      const currentContent = host.querySelector('.entry-stage, .account-gate');
+      const currentContent = host.querySelector('.entry-stage, .import-stage, .account-gate');
       const corners: RectBox[] = [];
-      const navBox = toRectBox(host.querySelector('.stage-pill'));
       const watermarkBox = toRectBox(document.querySelector('.app-watermark-shell'));
-      if (navBox) corners.push(navBox);
       if (watermarkBox) corners.push(watermarkBox);
       engine.setSafeZones({ content: toRectBox(currentContent), corners }, immediate);
     }

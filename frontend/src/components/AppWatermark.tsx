@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { APP_COMMIT, APP_VERSION, BUILD_LABEL, DOI, REPOSITORY_URL, VERSION_LABEL } from '../lib/buildInfo';
 import { OPEN_COMMAND_BAR_EVENT } from './CommandBar';
+import type { AppGuide } from './AppMenuBar';
 import { HowItWorksDemo } from './howItWorks/HowItWorksDemo';
 import { PathwayTutorial } from './pathwayTutorial/PathwayTutorial';
 import { WHATS_NEW_VERSION, WhatsNewTour } from './WhatsNewTour';
@@ -22,17 +23,27 @@ interface AppWatermarkProps {
    *  page, which has only "about"), the watermark keeps track itself. */
   openPanel?: CornerPanel | null;
   onOpenPanel?: (panel: CornerPanel | null) => void;
+  /** Controlled guide modal (shared with the top-left Stepthrough menu); falls back to local state on login. */
+  openGuide?: AppGuide | null;
+  onOpenGuide?: (guide: AppGuide | null) => void;
 }
 
-export function AppWatermark({ accountLabel, withSettings = false, openPanel, onOpenPanel }: AppWatermarkProps) {
+export function AppWatermark({
+  accountLabel,
+  withSettings = false,
+  openPanel,
+  onOpenPanel,
+  openGuide,
+  onOpenGuide,
+}: AppWatermarkProps) {
   const [ownPanel, setOwnPanel] = useState<CornerPanel | null>(null);
-  const [showDemo, setShowDemo] = useState(false);
-  const [showPathways, setShowPathways] = useState(false);
-  const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [ownGuide, setOwnGuide] = useState<AppGuide | null>(null);
   const [showTop, setShowTop] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
   const panel = onOpenPanel ? openPanel ?? null : ownPanel;
   const setPanel = onOpenPanel ?? setOwnPanel;
+  const guide = onOpenGuide ? openGuide ?? null : ownGuide;
+  const setGuide = onOpenGuide ?? setOwnGuide;
   const showAbout = panel === 'about';
 
   useEffect(() => {
@@ -164,7 +175,7 @@ export function AppWatermark({ accountLabel, withSettings = false, openPanel, on
               className="app-about-link"
               onClick={() => {
                 setPanel(null);
-                setShowDemo(true);
+                setGuide('demo');
               }}
               type="button"
             >
@@ -174,7 +185,7 @@ export function AppWatermark({ accountLabel, withSettings = false, openPanel, on
               className="app-about-link"
               onClick={() => {
                 setPanel(null);
-                setShowPathways(true);
+                setGuide('pathways');
                 track({ kind: 'tutorial_opened', from: 'about' });
               }}
               type="button"
@@ -185,7 +196,7 @@ export function AppWatermark({ accountLabel, withSettings = false, openPanel, on
               className="app-about-link"
               onClick={() => {
                 setPanel(null);
-                setShowWhatsNew(true);
+                setGuide('whats-new');
               }}
               type="button"
             >
@@ -216,9 +227,9 @@ export function AppWatermark({ accountLabel, withSettings = false, openPanel, on
           </div>
         </div>
       ) : null}
-      {showDemo ? <HowItWorksDemo onClose={() => setShowDemo(false)} /> : null}
-      {showPathways ? <PathwayTutorial onClose={() => setShowPathways(false)} /> : null}
-      {showWhatsNew ? <WhatsNewTour onClose={() => setShowWhatsNew(false)} /> : null}
+      {guide === 'demo' ? <HowItWorksDemo onClose={() => setGuide(null)} /> : null}
+      {guide === 'pathways' ? <PathwayTutorial onClose={() => setGuide(null)} /> : null}
+      {guide === 'whats-new' ? <WhatsNewTour onClose={() => setGuide(null)} /> : null}
     </div>
   );
 }

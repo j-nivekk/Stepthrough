@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { AppMenuBar } from '../../components/AppMenuBar';
 import { EditableName } from '../../components/EditableName';
+import { EntryBackdrop } from '../../components/EntryBackdrop';
 import { StageNavigator } from '../../components/StageNavigator';
 import { formatProjectSummary } from '../../lib/formatters';
 import type { ImportQueueItem } from '../../lib/importQueue';
@@ -54,11 +56,26 @@ export function ImportScreen({
   const failedCount = rows.filter((row) => row.status === 'error').length;
 
   return (
-    <div className="entry-screen import-screen">
+    <div className="entry-screen import-screen has-menubar">
+      <EntryBackdrop />
+      <AppMenuBar
+        center={
+          project ? (
+            <EditableName
+              buttonClassName="entry-rename-button"
+              containerClassName="app-menubar-project"
+              onSave={(nextValue, previousValue) => onRenameProject(project.id, nextValue, previousValue)}
+              renameLabel={`rename project ${project.name}`}
+              textClassName="app-menubar-project-text"
+              value={project.name}
+            />
+          ) : (
+            <span className="app-menubar-project-text is-muted">loading project…</span>
+          )
+        }
+        left={<StageNavigator activeStage="import" onNavigate={onNavigateStage} />}
+      />
       <div className="entry-shell import-shell">
-        <div className="entry-stage-nav">
-          <StageNavigator activeStage="import" onNavigate={onNavigateStage} />
-        </div>
 
         {(healthMessage || ocrStatusMessage || appError) && (
           <div className="entry-notices">

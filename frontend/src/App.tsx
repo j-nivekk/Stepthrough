@@ -43,6 +43,7 @@ import {
   updateRun,
 } from './api';
 import { AppSettings } from './components/AppSettings';
+import { AppMenuProvider, type AppGuide, type AppMenuActions } from './components/AppMenuBar';
 import { AppWatermark, type CornerPanel } from './components/AppWatermark';
 import { VisitorNotice } from './components/VisitorNotice';
 import { useConfirm } from './components/ConfirmDialog';
@@ -193,8 +194,21 @@ function App({ session, onSessionChange }: AppProps) {
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
   // The account, settings and about panels share the bottom-right corner: one at a time.
   const [cornerPanel, setCornerPanel] = useState<CornerPanel | null>(null);
+  const [openGuide, setOpenGuide] = useState<AppGuide | null>(null);
   const closeCornerPanel = (panel: CornerPanel) =>
     setCornerPanel((current) => (current === panel ? null : current));
+  const menuActions = useMemo<AppMenuActions>(
+    () => ({
+      openAbout: () => setCornerPanel('about'),
+      openSettings: () => setCornerPanel('settings'),
+      openGuide: (guide) => {
+        setCornerPanel(null);
+        setOpenGuide(guide);
+        if (guide === 'pathways') track({ kind: 'tutorial_opened', from: 'about' });
+      },
+    }),
+    [],
+  );
   const [showUsers, setShowUsers] = useState(false);
   // For the usage report: which page is open (lib/usage.ts sends nothing where usage is not recorded).
   useEffect(() => {
@@ -2068,8 +2082,8 @@ function App({ session, onSessionChange }: AppProps) {
       run: (value) => {
         const result = applyBackdropCommand(value);
         if (!result) return { problem: `${value} is not a valid backdrop option` };
-        const onStartScreen = !showUsers && (workflowStage === 'projects' || !hasSelectedProject);
-        return onStartScreen ? result.message : `${result.message} (shown on start screen)`;
+        const onBackdropScreen = !showUsers && (workflowStage === 'projects' || workflowStage === 'import' || !hasSelectedProject);
+        return onBackdropScreen ? result.message : `${result.message} (shown on start & import screens)`;
       },
     },
     about: { run: () => setCornerPanel('about') },
@@ -2080,7 +2094,9 @@ function App({ session, onSessionChange }: AppProps) {
     <>
       <AppWatermark
         accountLabel={accountUser ? accountUser.display_name ?? accountUser.name : null}
+        onOpenGuide={setOpenGuide}
         onOpenPanel={setCornerPanel}
+        openGuide={openGuide}
         openPanel={cornerPanel}
         withSettings
       />
@@ -2121,16 +2137,16 @@ function App({ session, onSessionChange }: AppProps) {
 
   if (showUsers && accountUser?.is_admin) {
     return (
-      <>
+      <AppMenuProvider actions={menuActions}>
         <UsersScreen currentUserId={accountUser.id} onBack={() => setShowUsers(false)} />
         {chrome}
-      </>
+      </AppMenuProvider>
     );
   }
 
   if (workflowStage === 'projects' || !hasSelectedProject) {
     return (
-      <>
+      <AppMenuProvider actions={menuActions}>
         <EntryScreen
           accountNotice={deletionNotice(accountUser?.delete_after)}
           appError={appError}
@@ -2161,13 +2177,13 @@ function App({ session, onSessionChange }: AppProps) {
           selectedProjectId={selectedProjectId}
         />
         {chrome}
-      </>
+      </AppMenuProvider>
     );
   }
 
   if (workflowStage === 'import') {
     return (
-      <>
+      <AppMenuProvider actions={menuActions}>
         <ImportScreen
           appError={appError}
           canComplete={canCompleteImport}
@@ -2187,12 +2203,12 @@ function App({ session, onSessionChange }: AppProps) {
           selectionFeedback={importSelectionFeedback}
         />
         {chrome}
-      </>
+      </AppMenuProvider>
     );
   }
 
   return (
-    <>
+    <AppMenuProvider actions={menuActions}>
       <AnalysisScreen
         acceptedStepSimilarityLinks={acceptedStepSimilarityLinks}
         analysisMetadata={analysisMetadata}
@@ -2271,7 +2287,7 @@ function App({ session, onSessionChange }: AppProps) {
         showPresetText={presetText}
       />
       {chrome}
-    </>
+    </AppMenuProvider>
   );
 }
 

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { AppMenuBar } from '../../components/AppMenuBar';
 import { EditableName } from '../../components/EditableName';
 import { EntryBackdrop } from '../../components/EntryBackdrop';
 import { PlaceholderRows } from '../../components/Placeholders';
@@ -113,10 +114,10 @@ export function EntryScreen({
   }, [projectSearch, projectSort, projects]);
 
   return (
-    <div className="entry-screen">
+    <div className="entry-screen has-menubar">
       <EntryBackdrop />
-      <div className="entry-shell">
-        <div className="entry-stage-nav">
+      <AppMenuBar
+        left={
           <StageNavigator
             activeStage="projects"
             disabledReasons={{
@@ -133,7 +134,9 @@ export function EntryScreen({
             }}
             onNavigate={onNavigateStage}
           />
-        </div>
+        }
+      />
+      <div className="entry-shell">
 
         <div className="entry-stage">
           {(accountNotice ||

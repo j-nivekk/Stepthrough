@@ -47,6 +47,9 @@
   --muted: #6f665a;
   --ink: #000;
   --ink-rgb: 0, 0, 0;
+  --menubar-height: 36px;
+  --menubar-bg: #ebebeb;
+  --menubar-border: rgba(0, 0, 0, 0.1);
   --link-underline: rgba(var(--ink-rgb), 0.36);
   --watermark-link: rgba(var(--ink-rgb), 0.5);
   --accent: #d16d38;
@@ -96,6 +99,8 @@
   --muted: #a39c93;
   --ink: #f2f0ec;
   --ink-rgb: 242, 240, 236;
+  --menubar-bg: #1d1d20;
+  --menubar-border: rgba(255, 255, 255, 0.09);
   --link-underline: rgba(var(--ink-rgb), 0.54);
   --watermark-link: rgba(var(--ink-rgb), 0.62);
   --accent: #cf6b36;
@@ -134,6 +139,10 @@
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: calc(var(--menubar-height) + 14px);
 }
 
 body {
@@ -2509,6 +2518,213 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   border-radius: 3px;
 }
 
+/* ── Pinned full-width app menu bar (macOS menu bar inspired, flat Stepthrough palette) ─────────────────── */
+
+.app-menubar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
+  height: var(--menubar-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  background: var(--menubar-bg);
+  border-bottom: 1px solid var(--menubar-border);
+  color: var(--ink);
+  user-select: none;
+}
+
+.app-menubar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.app-menubar-brand {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+.app-menubar-brand:hover,
+.app-menubar-brand:focus-visible,
+.app-menubar-brand.is-open {
+  background: rgba(var(--ink-rgb), 0.06);
+  outline: none;
+}
+
+.app-menubar-mark {
+  width: 17px;
+  height: 17px;
+  /* centred by eye: the visual weight sits at the sole of the boots */
+  transform: translateY(-1px);
+}
+
+.app-menubar-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app-menubar-item {
+  display: inline-block;
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: rgba(var(--ink-rgb), 0.58);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-out),
+    text-decoration-color var(--motion-fast) var(--ease-out);
+}
+
+.app-menubar-item:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.app-menubar-item.is-active {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration-color: currentColor;
+  cursor: default;
+}
+
+.app-menubar-item:disabled:not(.is-active) {
+  color: rgba(var(--ink-rgb), 0.28);
+  cursor: default;
+}
+
+.app-menubar-item:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.45);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.app-menubar-center {
+  grid-column: 2;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: min(380px, 38vw);
+}
+
+.app-menubar-project {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-menubar-project-text {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: rgba(var(--ink-rgb), 0.86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.app-menubar-project-text.is-muted {
+  font-weight: 400;
+  color: rgba(var(--ink-rgb), 0.56);
+}
+
+.app-menubar-project .entry-rename-button {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  padding-left: 8px;
+  opacity: 0;
+  white-space: nowrap;
+  transition: opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.app-menubar-project:hover .entry-rename-button,
+.app-menubar-project:focus-within .entry-rename-button {
+  opacity: 0.72;
+}
+
+.app-menubar-project .entry-rename-button:hover,
+.app-menubar-project .entry-rename-button:focus-visible {
+  opacity: 1;
+}
+
+.app-menubar-project .editable-name-input {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--field-bg-strong);
+  color: var(--ink);
+  border: 1px solid rgba(var(--ink-rgb), 0.25);
+  border-radius: 3px;
+}
+
+.app-menubar-right {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-menubar .analysis-live-status {
+  flex: 0 1 auto;
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.app-menubar .analysis-layout-switch {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 2px;
+  border-radius: 4px;
+  background: rgba(var(--ink-rgb), 0.075);
+}
+
+.app-menubar .analysis-layout-thumb {
+  border-radius: 3px;
+}
+
+.app-menubar .analysis-layout-btn {
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: 3px;
+}
+
 .entry-screen {
   min-height: 100vh;
   padding: 48px 24px;
@@ -2517,6 +2733,10 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   display: grid;
   place-items: center;
   background: var(--bg);
+}
+
+.entry-screen.has-menubar:not(.analysis-screen) {
+  padding-top: calc(var(--menubar-height) + 32px);
 }
 
 .entry-backdrop {
@@ -2880,7 +3100,14 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   gap: 36px;
 }
 
+.import-shell > .entry-notices {
+  position: relative;
+  z-index: 1;
+}
+
 .import-stage {
+  position: relative;
+  z-index: 1;
   width: min(100%, 520px);
   display: flex;
   flex-direction: column;
@@ -3281,9 +3508,9 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   min-width: 0;
   max-width: 100%;
   overflow-x: clip;
-  /* The top clears the stage pill and centred workspace / review toggle; the bottom clears the watermark,
+  /* The top clears the pinned menu bar; the bottom clears the watermark,
      so the last steps can scroll out from under it. */
-  padding: 68px 43px 88px;
+  padding: calc(var(--menubar-height) + 24px) 43px 88px;
   display: flex;
   flex-direction: column;
   gap: 28px;
@@ -4780,7 +5007,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 
 .analysis-preview-close {
   position: sticky;
-  top: 12px;
+  top: calc(var(--menubar-height) + 12px);
   pointer-events: auto;
 }
 
@@ -6274,12 +6501,13 @@ button:disabled {
   overflow: hidden;
 }
 
-/* The filters, the selection and the layout stay at the top of the window while the steps scroll under them, as the
-   pathway's controls do (.pathway-sticky). One pixel of the bar is out of the window when it sticks, which is how the
-   page knows (useStuck); the padding and margins cancel out, so the bar sits where it did before it stuck. */
+/* The filters, the selection and the layout stay docked right below the pinned menu bar while the steps scroll
+   under them, as the pathway's controls do (.pathway-sticky). One pixel of the bar crosses the menu bar's bottom
+   edge when it sticks, which is how the page knows (useStuck); the padding and margins cancel out, so the bar sits
+   where it did before it stuck. */
 .candidate-review-toolbar {
   position: sticky;
-  top: -1px;
+  top: calc(var(--menubar-height) - 1px);
   z-index: 8;
   display: flex;
   align-items: center;
@@ -7435,7 +7663,7 @@ button:disabled {
   margin-inline: 0;
   border: 0;
   position: sticky;
-  top: 8px;
+  top: calc(var(--menubar-height) + 8px);
   z-index: 6;
   display: flex;
   align-items: flex-end;
@@ -7694,10 +7922,10 @@ button:disabled {
   -webkit-user-select: none;
 }
 
-/* The controls bar and status line stay at the top of the window while a tall figure scrolls. */
+/* The controls bar and status line stay docked right below the pinned menu bar while a tall figure scrolls. */
 .pathway-sticky {
   position: sticky;
-  top: 0;
+  top: var(--menubar-height);
   z-index: 8;
   display: grid;
   gap: 8px;
@@ -10086,6 +10314,24 @@ button:disabled {
     right: 16px;
   }
 
+  .app-menubar {
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .app-menubar-item {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+
+  .app-menubar-center {
+    max-width: min(200px, 34vw);
+  }
+
+  .app-menubar .analysis-live-status {
+    display: none;
+  }
+
   .import-header,
   .import-row,
   .upload-form,
@@ -11042,7 +11288,12 @@ button:disabled {
    buttons keep their weight. Panels inherit the tint through --analysis-surface. */
 .admin-tint {
   --analysis-surface: var(--admin-surface);
+  --menubar-bg: #e4ecf4;
   background: var(--admin-page);
+}
+
+[data-theme="dark"] .admin-tint {
+  --menubar-bg: #19202a;
 }
 
 .admin-tint .analysis-divider {
@@ -13294,6 +13545,19 @@ button:disabled {
 [data-theme="dark"] .analysis-layout-thumb,
 [data-theme="dark"] .analysis-layout-btn.active {
   background: #2e2e33;
+}
+
+[data-theme="dark"] .app-menubar .analysis-layout-switch {
+  background: rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="dark"] .app-menubar .analysis-layout-thumb,
+[data-theme="dark"] .app-menubar .analysis-layout-btn.active {
+  background: #333339;
+}
+
+[data-theme="dark"] .candidate-review-toolbar.is-stuck {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 [data-theme="dark"] .analysis-layout-thumb {

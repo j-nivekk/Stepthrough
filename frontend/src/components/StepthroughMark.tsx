@@ -12,7 +12,7 @@ export function StepthroughMark({ className }: { className?: string }) {
   const [stepping, setStepping] = useState(false);
 
   useEffect(() => {
-    const host = markRef.current?.closest('.stage-pill') ?? markRef.current;
+    const host = markRef.current?.closest('.app-menubar-brand, .stage-pill') ?? markRef.current;
     const step = () => setStepping(true);
     host?.addEventListener('pointerenter', step);
     return () => host?.removeEventListener('pointerenter', step);

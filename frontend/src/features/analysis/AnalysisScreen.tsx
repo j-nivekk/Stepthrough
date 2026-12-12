@@ -55,6 +55,7 @@ import { useConfirm } from '../../components/ConfirmDialog';
 import { useReadTextQuestion } from '../../components/ReadTextQuestion';
 import { runTextNotice } from '../../lib/stepText';
 import { flushSync } from 'react-dom';
+import { AppMenuBar, MENUBAR_HEIGHT } from '../../components/AppMenuBar';
 import { StageNavigator } from '../../components/StageNavigator';
 import { formatRunSummaryLabel, parseRunPresetText } from '../../lib/runSettings';
 import {
@@ -447,8 +448,8 @@ export function AnalysisScreen({
   // Where the page was when steps and pathway were switched, to keep the tabs where they were (see below).
   const reviewSwitchRef = useRef<number | null>(null);
   const [stepAreaRef, stepAreaWidth] = useElementWidth<HTMLDivElement>();
-  // The bar over the steps stays at the top of the window while they scroll (styles.css); stuck, it names the run.
-  const [toolbarStuckRef, toolbarStuck] = useStuck<HTMLDivElement>();
+  // The bar over the steps stays docked right below the pinned menu bar while steps scroll; stuck, it names the run.
+  const [toolbarStuckRef, toolbarStuck] = useStuck<HTMLDivElement>(MENUBAR_HEIGHT);
   const setStepToolbar = useCallback(
     (node: HTMLDivElement | null) => {
       stepAreaRef(node);
@@ -2967,38 +2968,39 @@ export function AnalysisScreen({
   useCommands(commandHandlers);
 
   return (
-    <div className="entry-screen analysis-screen">
-      <div className="analysis-stage-shell">
-        <div className="analysis-stage-nav">
-          <div className="analysis-stage-nav-left">
-            <StageNavigator
-              activeStage="analysis"
-              onNavigate={onNavigateStage}
+    <div className="entry-screen analysis-screen has-menubar">
+      <AppMenuBar
+        center={
+          activeProject ? (
+            <EditableName
+              buttonClassName="entry-rename-button"
+              containerClassName="app-menubar-project"
+              onSave={(nextValue, previousValue) => onRenameProject(activeProject.id, nextValue, previousValue)}
+              renameLabel={`rename project ${activeProject.name}`}
+              textClassName="app-menubar-project-text"
+              value={activeProject.name}
             />
-            {activeProject && (
-              <EditableName
-                buttonClassName="entry-rename-button"
-                containerClassName="analysis-pill-project"
-                onSave={(nextValue, previousValue) => onRenameProject(activeProject.id, nextValue, previousValue)}
-                renameLabel={`rename project ${activeProject.name}`}
-                textClassName="analysis-pill-project-text"
-                value={activeProject.name}
+          ) : null
+        }
+        left={<StageNavigator activeStage="analysis" onNavigate={onNavigateStage} />}
+        right={
+          <>
+            {liveMessage ? (
+              <span aria-live="polite" className="analysis-live-status" role="status" title={liveMessage}>
+                {liveMessage}
+              </span>
+            ) : null}
+            {setupFoldable || setupFolded ? (
+              <LayoutSwitch
+                controlsId="analysis-setup"
+                mode={setupFolded ? 'review' : 'workspace'}
+                onChange={(next) => foldSetup(next === 'review')}
               />
-            )}
-          </div>
-          {setupFoldable || setupFolded ? (
-            <LayoutSwitch
-              controlsId="analysis-setup"
-              mode={setupFolded ? 'review' : 'workspace'}
-              onChange={(next) => foldSetup(next === 'review')}
-            />
-          ) : (
-            <span aria-hidden="true" />
-          )}
-          <span aria-live="polite" className="analysis-live-status" role="status" title={liveMessage || undefined}>
-            {liveMessage}
-          </span>
-        </div>
+            ) : null}
+          </>
+        }
+      />
+      <div className="analysis-stage-shell">
 
         {(healthMessage || ocrProblem || appError || settingsFeedback || analysisActionMessage) && (
           <div aria-atomic="true" aria-live="polite" className="analysis-notices" role="status">

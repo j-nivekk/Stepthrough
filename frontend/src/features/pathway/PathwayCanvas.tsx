@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { type PhaseBoundary, type PhaseSteps } from '../../api';
 import { ActionMenu, type ActionItem } from '../../components/ActionMenu';
+import { MENUBAR_HEIGHT } from '../../components/AppMenuBar';
 import { isPopupStep, popupChange } from '../../components/ScreenChoice';
 import { formatPathwayTime, type PathwayFigure } from '../../lib/pathwayFigure';
 import { record, type HistoryEntry } from '../../lib/pathwayHistory';
@@ -1834,7 +1835,7 @@ export function PathwayCanvas({
                 return {
                   left: Math.max(8, scroller.left + 4),
                   right: Math.min(window.innerWidth - 8, scroller.right - 4),
-                  top: 8,
+                  top: MENUBAR_HEIGHT + 6,
                   bottom: window.innerHeight - 8,
                 };
               })()}
