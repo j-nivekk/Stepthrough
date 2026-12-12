@@ -109,6 +109,7 @@ export function AppMenuBar({ left, center, right, className }: AppMenuBarProps) 
           type="button"
         >
           <StepthroughMark className="app-menubar-mark" />
+          <span className="app-menubar-appname">stepthrough</span>
         </button>
         {left}
       </div>
