@@ -3,7 +3,16 @@
 // Enter runs it, Esc closes the bar; up in an empty bar goes back through earlier commands. Overwriting bulk
 // commands ask for a quick inline confirmation (Enter or y to confirm, Esc or n to cancel).
 
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 
 import {
   COMMANDS,
@@ -24,7 +33,18 @@ import {
   type CommandSpec,
   type Suggestion,
 } from '../lib/commands';
+import {
+  DRAG_START_THRESHOLD_PX,
+  clampFloatingPosition,
+  isInDockSnapZone,
+  loadCommandBarPlacement,
+  saveCommandBarPlacement,
+  shouldUndockFromDrag,
+  undockFloatingOrigin,
+  type CommandBarPlacement,
+} from '../lib/commandBarLayout';
 import { useCommandLookup, useCommands } from '../lib/commandRegistry';
+import { MENUBAR_HEIGHT } from './AppMenuBar';
 
 const HISTORY_KEY = 'stepthrough.command-history.v1';
 const HISTORY_LENGTH = 50;
@@ -86,17 +106,34 @@ export function CommandBar() {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; key: number } | null>(null);
   const [historyAt, setHistoryAt] = useState(-1);
+  const [placement, setPlacement] = useState<CommandBarPlacement>(() => loadCommandBarPlacement());
+  const [dragging, setDragging] = useState(false);
+  const [dockPullOffset, setDockPullOffset] = useState(0);
+  const [snapPreview, setSnapPreview] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const running = useRef(false);
   const session = useRef(0);
+  const draggingRef = useRef(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const placementRef = useRef(placement);
+  placementRef.current = placement;
   const listId = useId();
+
+  useEffect(() => () => dragCleanupRef.current?.(), []);
+
+  const updatePlacement = useCallback((next: CommandBarPlacement, persist = true) => {
+    placementRef.current = next;
+    setPlacement(next);
+    if (persist) saveCommandBarPlacement(next);
+  }, []);
 
   // /help and /keys are the bar's own
   useCommands({ help: { run: () => undefined }, keys: { run: () => undefined } });
 
   const close = useCallback(() => {
+    dragCleanupRef.current?.();
     session.current += 1;
     setOpen(false);
     setPanel(null);
@@ -145,12 +182,157 @@ export function CommandBar() {
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: PointerEvent) {
+      if (draggingRef.current) return;
       if (event.target instanceof Element && event.target.closest('[aria-modal="true"], dialog[open]')) return;
       if (barRef.current && !barRef.current.contains(event.target as Node)) close();
     }
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open, close]);
+
+  // Keep a floating palette strictly below the menu bar and inside the viewport as its height or window changes.
+  const clampFloatingIntoView = useCallback(() => {
+    if (draggingRef.current) return;
+    const current = placementRef.current;
+    const el = barRef.current;
+    if (current.mode !== 'floating' || !el) return;
+    const rect = el.getBoundingClientRect();
+    const clamped = clampFloatingPosition(
+      { x: current.x, y: current.y },
+      { width: rect.width, height: rect.height },
+      { width: window.innerWidth, height: window.innerHeight },
+      MENUBAR_HEIGHT,
+    );
+    if (clamped.x !== current.x || clamped.y !== current.y) {
+      updatePlacement({ mode: 'floating', x: clamped.x, y: clamped.y }, false);
+    }
+  }, [updatePlacement]);
+
+  useEffect(() => {
+    if (!open || placement.mode !== 'floating') return;
+    window.addEventListener('resize', clampFloatingIntoView);
+    return () => window.removeEventListener('resize', clampFloatingIntoView);
+  }, [open, placement.mode, clampFloatingIntoView]);
+
+  /** Hidden drag affordance: pull upward from the bottom dock to detach into a floating palette,
+   *  and drag back into the lower viewport band (or double-click the grip) to snap back to the bottom dock. */
+  function startDrag(event: ReactPointerEvent<HTMLElement>, fromTopGrip: boolean) {
+    if (event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!fromTopGrip && target?.closest('input, button, a, [role="option"]')) return;
+    const el = barRef.current;
+    if (!el) return;
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startRect = el.getBoundingClientRect();
+    let mode = placementRef.current.mode;
+    let active = false;
+    let offsetX = startX - startRect.left;
+    let offsetY = startY - startRect.top;
+    let cardWidth = startRect.width;
+    let cardHeight = startRect.height;
+    let willSnap = false;
+    let latestPos: { x: number; y: number } | null =
+      placementRef.current.mode === 'floating' ? { x: placementRef.current.x, y: placementRef.current.y } : null;
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      if (!active) {
+        if (Math.hypot(dx, dy) < DRAG_START_THRESHOLD_PX) return;
+        active = true;
+        draggingRef.current = true;
+        setDragging(true);
+      }
+      moveEvent.preventDefault();
+
+      if (mode === 'dock') {
+        const pullUp = Math.max(0, startY - moveEvent.clientY);
+        if (shouldUndockFromDrag(startY, moveEvent.clientY, window.innerHeight)) {
+          mode = 'floating';
+          setDockPullOffset(0);
+          const floatingWidth = Math.min(680, window.innerWidth - 24);
+          const origin = undockFloatingOrigin({
+            pointerX: moveEvent.clientX,
+            pointerY: moveEvent.clientY,
+            dockRect: { left: startRect.left, width: startRect.width, top: startRect.top },
+            floatingWidth,
+            fromTopGrip,
+            topGripOffsetY: Math.min(20, Math.max(6, startY - startRect.top)),
+          });
+          cardWidth = floatingWidth;
+          const clamped = clampFloatingPosition(
+            origin,
+            { width: cardWidth, height: cardHeight },
+            { width: window.innerWidth, height: window.innerHeight },
+            MENUBAR_HEIGHT,
+          );
+          offsetX = moveEvent.clientX - clamped.x;
+          offsetY = moveEvent.clientY - clamped.y;
+          latestPos = clamped;
+          willSnap = false;
+          setSnapPreview(false);
+          updatePlacement({ mode: 'floating', x: clamped.x, y: clamped.y }, false);
+        } else {
+          // Subtle physical lift while tugging upward before detaching from the bottom dock.
+          setDockPullOffset(Math.min(14, Math.round(pullUp * 0.45)));
+        }
+        return;
+      }
+
+      const liveRect = barRef.current?.getBoundingClientRect();
+      if (liveRect) {
+        cardWidth = liveRect.width;
+        cardHeight = liveRect.height;
+      }
+      const next = clampFloatingPosition(
+        { x: moveEvent.clientX - offsetX, y: moveEvent.clientY - offsetY },
+        { width: cardWidth, height: cardHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+        MENUBAR_HEIGHT,
+      );
+      latestPos = next;
+      const inSnap = isInDockSnapZone(moveEvent.clientY, next.y + cardHeight, window.innerHeight);
+      if (inSnap !== willSnap) {
+        willSnap = inSnap;
+        setSnapPreview(inSnap);
+      }
+      updatePlacement({ mode: 'floating', x: next.x, y: next.y }, false);
+    };
+
+    const onEnd = () => {
+      cleanup();
+      if (!active) return;
+      if (mode === 'floating') {
+        if (willSnap) {
+          updatePlacement({ mode: 'dock' }, true);
+        } else if (latestPos) {
+          updatePlacement({ mode: 'floating', x: latestPos.x, y: latestPos.y }, true);
+        }
+      }
+      inputRef.current?.focus({ preventScroll: true });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null;
+      if (draggingRef.current) {
+        draggingRef.current = false;
+        setDragging(false);
+      }
+      setDockPullOffset(0);
+      setSnapPreview(false);
+    };
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  }
 
   useEffect(() => {
     if (!said) return;
@@ -410,189 +592,277 @@ export function CommandBar() {
         })).filter(({ entries }) => entries.length > 0)
       : null;
 
+  const isFloating = placement.mode === 'floating';
+  const hasList = Boolean(panel === 'help' || panel === 'keys' || groupedBrowse || items.length);
+  const isSinglePreview = Boolean(activePreview && activePreview.items.length === 1 && activePreview.total === 1);
+  const useSidePreviewRail = isFloating && hasList && isSinglePreview;
+
+  useLayoutEffect(() => {
+    if (!open || !isFloating || dragging) return;
+    clampFloatingIntoView();
+  }, [open, isFloating, dragging, panel, line, items.length, Boolean(activePreview), Boolean(pendingConfirm), clampFloatingIntoView]);
+
+  const listSection =
+    panel === 'help' ? (
+      <div className="command-bar-list" id={listId} role="listbox">
+        {CONTEXT_GROUP_ORDER.map((group) => {
+          const here = available.filter((command) => command.group === group);
+          if (!here.length) return null;
+          return (
+            <div aria-label={GROUP_TITLE[group]} className="command-bar-group" key={group} role="group">
+              <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
+              {here.map((command) => {
+                const index = available.indexOf(command);
+                return (
+                  <CommandItem
+                    active={index === highlight}
+                    command={command}
+                    id={`${listId}-${index}`}
+                    key={command.name}
+                    onChoose={() => choose(`/${command.name}${command.arg ? ' ' : ''}`, true)}
+                  />
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    ) : panel === 'keys' ? (
+      <div className="command-bar-list" id={listId}>
+        {KEYS.map(([keys, does]) => (
+          <div className="command-bar-item" key={keys}>
+            <span className="command-bar-label">{keys}</span>
+            <span className="command-bar-note">{does}</span>
+          </div>
+        ))}
+      </div>
+    ) : groupedBrowse ? (
+      <div className="command-bar-list" id={listId} role="listbox">
+        {groupedBrowse.map(({ group, entries }) => (
+          <div aria-label={GROUP_TITLE[group]} className="command-bar-group" key={group} role="group">
+            <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
+            {entries.map(({ item, index }) => (
+              <SuggestionRow
+                active={index === highlight}
+                id={`${listId}-${index}`}
+                item={item}
+                key={item.line + item.label}
+                onChoose={() => choose(item.line, true)}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+    ) : items.length ? (
+      <div className="command-bar-list" id={listId} role="listbox">
+        {items.map((item, index) => (
+          <SuggestionRow
+            active={index === highlight}
+            id={`${listId}-${index}`}
+            item={item}
+            key={item.line + item.label}
+            onChoose={() => (item.elsewhere ? undefined : choose(item.line, state?.mode === 'commands'))}
+          />
+        ))}
+      </div>
+    ) : null;
+
+  const confirmSection = pendingConfirm ? (
+    <div aria-live="assertive" className="command-bar-confirm" role="alert">
+      <div className="command-bar-confirm-inner">
+        <span className="command-bar-confirm-prompt">{pendingConfirm.prompt}</span>
+        <span className="command-bar-confirm-actions">
+          <button
+            className="command-bar-confirm-button is-accept"
+            onClick={confirmPending}
+            onPointerDown={(event) => event.preventDefault()}
+            type="button"
+          >
+            <kbd className="command-bar-kbd">enter</kbd> / <kbd className="command-bar-kbd">y</kbd> confirm
+          </button>
+          <button
+            className="command-bar-confirm-button"
+            onClick={cancelPending}
+            onPointerDown={(event) => event.preventDefault()}
+            type="button"
+          >
+            <kbd className="command-bar-kbd">esc</kbd> / <kbd className="command-bar-kbd">n</kbd> cancel
+          </button>
+        </span>
+      </div>
+    </div>
+  ) : null;
+
+  const statusNode = busy ? (
+    <span aria-live="polite" className="command-bar-status is-busy" id={`${listId}-status`}>
+      working…
+    </span>
+  ) : status && showProblem ? (
+    <span aria-live="polite" className="command-bar-status is-problem" id={`${listId}-status`}>
+      {status}
+    </span>
+  ) : state?.detail ? (
+    <span className="command-bar-status is-detail" id={`${listId}-status`}>
+      → {state.detail}
+    </span>
+  ) : state?.hint ? (
+    <span className="command-bar-status" id={`${listId}-status`}>
+      {state.hint}
+    </span>
+  ) : historyAt >= 0 && historyLength > 0 ? (
+    <span className="command-bar-status" id={`${listId}-status`}>
+      history {historyAt + 1} of {historyLength}
+    </span>
+  ) : panel === 'keys' ? (
+    <span className="command-bar-status" id={`${listId}-status`}>
+      the keyboard shortcuts
+    </span>
+  ) : isFloating ? (
+    <span className="sr-only" id={`${listId}-status`}>
+      tab to complete, enter to run, escape to close
+    </span>
+  ) : (
+    <span className="command-bar-status" id={`${listId}-status`}>
+      <kbd className="command-bar-kbd">tab</kbd> complete
+      <span aria-hidden="true" className="command-bar-sep">·</span>
+      <kbd className="command-bar-kbd">enter</kbd> run
+      <span aria-hidden="true" className="command-bar-sep">·</span>
+      <kbd className="command-bar-kbd">esc</kbd> close
+    </span>
+  );
+
+  const inputSection = (
+    <div className="command-bar-line" onPointerDown={(event) => startDrag(event, false)}>
+      <div className="command-bar-line-inner">
+        <div className="command-bar-field">
+          <span aria-hidden="true" className="command-bar-ghost">
+            <span className="command-bar-typed">{line}</span>
+            {state?.ghost ? state.ghost : placeholder}
+          </span>
+          <input
+            aria-activedescendant={optionId}
+            aria-autocomplete="both"
+            aria-busy={busy || undefined}
+            aria-controls={optionCount ? listId : undefined}
+            aria-describedby={`${listId}-status`}
+            aria-expanded={optionCount > 0}
+            aria-label="command"
+            autoCapitalize="off"
+            autoComplete="off"
+            autoCorrect="off"
+            className="command-bar-input"
+            data-command-input=""
+            onChange={(event) => {
+              const next = event.target.value;
+              if (!next.startsWith('/')) {
+                // the slash taken away: the bar goes, as in vim
+                if (!next) close();
+                else setLine(`/${next}`);
+                return;
+              }
+              setLine(next);
+              setHighlight(-1);
+              setHistoryAt(-1);
+              setPanel(null);
+              setProblem(null);
+              setPendingConfirm(null);
+            }}
+            onKeyDown={onKeyDown}
+            ref={inputRef}
+            role="combobox"
+            spellCheck={false}
+            value={line}
+          />
+        </div>
+        {statusNode}
+      </div>
+    </div>
+  );
+
+  const gripSection = (
+    <div
+      aria-hidden="true"
+      className="command-bar-grip"
+      onDoubleClick={() => {
+        if (isFloating) updatePlacement({ mode: 'dock' }, true);
+      }}
+      onMouseDown={(event) => event.preventDefault()}
+      onPointerDown={(event) => startDrag(event, true)}
+      title={isFloating ? 'drag to move · drag to bottom or double-click to dock' : 'drag up to float'}
+    >
+      <span className="command-bar-grip-pill" />
+    </div>
+  );
+
+  const barStyle = isFloating
+    ? { left: placement.x, top: placement.y }
+    : dockPullOffset > 0
+      ? { transform: `translateX(-50%) translateY(${-dockPullOffset}px)` }
+      : undefined;
+
   return (
     <>
+      {open && snapPreview ? (
+        <div aria-hidden="true" className="command-bar-dock-target">
+          <span>release to dock</span>
+        </div>
+      ) : null}
       {open ? (
-        <div aria-label="command bar" className="command-bar" ref={barRef} role="region">
-          {panel === 'help' ? (
-            <div className="command-bar-list" id={listId} role="listbox">
-              <div className="command-bar-inner">
-                {CONTEXT_GROUP_ORDER.map((group) => {
-                  const here = available.filter((command) => command.group === group);
-                  if (!here.length) return null;
-                  return (
-                    <div aria-label={GROUP_TITLE[group]} className="command-bar-group" key={group} role="group">
-                      <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
-                      {here.map((command) => {
-                        const index = available.indexOf(command);
-                        return (
-                          <CommandItem
-                            active={index === highlight}
-                            command={command}
-                            id={`${listId}-${index}`}
-                            key={command.name}
-                            onChoose={() => choose(`/${command.name}${command.arg ? ' ' : ''}`, true)}
-                          />
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : panel === 'keys' ? (
-            <div className="command-bar-list" id={listId}>
-              <div className="command-bar-inner">
-                {KEYS.map(([keys, does]) => (
-                  <div className="command-bar-item" key={keys}>
-                    <span className="command-bar-label">{keys}</span>
-                    <span className="command-bar-note">{does}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : groupedBrowse ? (
-            <div className="command-bar-list" id={listId} role="listbox">
-              <div className="command-bar-inner">
-                {groupedBrowse.map(({ group, entries }) => (
-                  <div aria-label={GROUP_TITLE[group]} className="command-bar-group" key={group} role="group">
-                    <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
-                    {entries.map(({ item, index }) => (
-                      <SuggestionRow
-                        active={index === highlight}
-                        id={`${listId}-${index}`}
-                        item={item}
-                        key={item.line + item.label}
-                        onChoose={() => choose(item.line, true)}
-                      />
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : items.length ? (
-            <div className="command-bar-list" id={listId} role="listbox">
-              <div className="command-bar-inner">
-                {items.map((item, index) => (
-                  <SuggestionRow
-                    active={index === highlight}
-                    id={`${listId}-${index}`}
-                    item={item}
-                    key={item.line + item.label}
-                    onChoose={() => (item.elsewhere ? undefined : choose(item.line, state?.mode === 'commands'))}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {activePreview ? <CommandPreviewStrip preview={activePreview} /> : null}
-
-          {pendingConfirm ? (
-            <div aria-live="assertive" className="command-bar-confirm" role="alert">
-              <div className="command-bar-inner command-bar-confirm-inner">
-                <span className="command-bar-confirm-prompt">
-                  {pendingConfirm.prompt}
-                </span>
-                <span className="command-bar-confirm-actions">
-                  <button
-                    className="command-bar-confirm-button is-accept"
-                    onClick={confirmPending}
-                    onPointerDown={(event) => event.preventDefault()}
-                    type="button"
-                  >
-                    <kbd className="command-bar-kbd">enter</kbd> / <kbd className="command-bar-kbd">y</kbd> confirm
-                  </button>
-                  <button
-                    className="command-bar-confirm-button"
-                    onClick={cancelPending}
-                    onPointerDown={(event) => event.preventDefault()}
-                    type="button"
-                  >
-                    <kbd className="command-bar-kbd">esc</kbd> / <kbd className="command-bar-kbd">n</kbd> cancel
-                  </button>
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-          <div className="command-bar-line">
-            <div className="command-bar-inner command-bar-line-inner">
-              <div className="command-bar-field">
-                <span aria-hidden="true" className="command-bar-ghost">
-                  <span className="command-bar-typed">{line}</span>
-                  {state?.ghost ? state.ghost : placeholder}
-                </span>
-                <input
-                  aria-activedescendant={optionId}
-                  aria-autocomplete="both"
-                  aria-busy={busy || undefined}
-                  aria-controls={optionCount ? listId : undefined}
-                  aria-describedby={`${listId}-status`}
-                  aria-expanded={optionCount > 0}
-                  aria-label="command"
-                  autoCapitalize="off"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  className="command-bar-input"
-                  data-command-input=""
-                  onChange={(event) => {
-                    const next = event.target.value;
-                    if (!next.startsWith('/')) {
-                      // the slash taken away: the bar goes, as in vim
-                      if (!next) close();
-                      else setLine(`/${next}`);
-                      return;
-                    }
-                    setLine(next);
-                    setHighlight(-1);
-                    setHistoryAt(-1);
-                    setPanel(null);
-                    setProblem(null);
-                    setPendingConfirm(null);
-                  }}
-                  onKeyDown={onKeyDown}
-                  ref={inputRef}
-                  role="combobox"
-                  spellCheck={false}
-                  value={line}
-                />
-              </div>
-              {busy ? (
-                <span aria-live="polite" className="command-bar-status is-busy" id={`${listId}-status`}>
-                  working…
-                </span>
-              ) : status && showProblem ? (
-                <span aria-live="polite" className="command-bar-status is-problem" id={`${listId}-status`}>
-                  {status}
-                </span>
-              ) : state?.detail ? (
-                <span className="command-bar-status is-detail" id={`${listId}-status`}>
-                  → {state.detail}
-                </span>
-              ) : state?.hint ? (
-                <span className="command-bar-status" id={`${listId}-status`}>
-                  {state.hint}
-                </span>
-              ) : historyAt >= 0 && historyLength > 0 ? (
-                <span className="command-bar-status" id={`${listId}-status`}>
-                  history {historyAt + 1} of {historyLength}
-                </span>
-              ) : panel === 'keys' ? (
-                <span className="command-bar-status" id={`${listId}-status`}>
-                  the keyboard shortcuts
-                </span>
+        <div
+          aria-label="command bar"
+          className={`command-bar ${isFloating ? 'is-floating' : 'is-dock'}${dragging ? ' is-dragging' : ''}${
+            snapPreview ? ' is-snapping' : ''
+          }`}
+          ref={barRef}
+          role="region"
+          style={barStyle}
+        >
+          {gripSection}
+          {isFloating ? (
+            <>
+              {inputSection}
+              {confirmSection}
+              {useSidePreviewRail && activePreview ? (
+                <div className="command-bar-split">
+                  {listSection}
+                  <CommandPreviewRail preview={activePreview} />
+                </div>
               ) : (
-                <span className="command-bar-status" id={`${listId}-status`}>
-                  <kbd className="command-bar-kbd">tab</kbd> complete
-                  <span aria-hidden="true" className="command-bar-sep">·</span>
-                  <kbd className="command-bar-kbd">enter</kbd> run
-                  <span aria-hidden="true" className="command-bar-sep">·</span>
+                <>
+                  {listSection}
+                  {activePreview ? <CommandPreviewStrip preview={activePreview} /> : null}
+                </>
+              )}
+              <div
+                className="command-bar-footer"
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerDown={(event) => startDrag(event, false)}
+              >
+                <span className="command-bar-footer-keys">
+                  <span className="command-bar-footer-pair">
+                    <kbd className="command-bar-kbd">↑</kbd>
+                    <kbd className="command-bar-kbd">↓</kbd> navigate
+                  </span>
+                  <span className="command-bar-footer-pair">
+                    <kbd className="command-bar-kbd">tab</kbd> complete
+                  </span>
+                  <span className="command-bar-footer-pair">
+                    <kbd className="command-bar-kbd">enter</kbd> run
+                  </span>
+                </span>
+                <span className="command-bar-footer-pair">
                   <kbd className="command-bar-kbd">esc</kbd> close
                 </span>
-              )}
-            </div>
-          </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {listSection}
+              {activePreview ? <CommandPreviewStrip preview={activePreview} /> : null}
+              {confirmSection}
+              {inputSection}
+            </>
+          )}
         </div>
       ) : null}
       <div aria-live="polite" className="sr-only" role="status">
@@ -607,6 +877,25 @@ export function CommandBar() {
   );
 }
 
+function CommandPreviewRail({ preview }: { preview: CommandPreview }) {
+  const item = preview.items[0];
+  if (!item) return null;
+  return (
+    <aside aria-label="target preview" className="command-bar-preview-rail">
+      {item.imageUrl ? (
+        <div className="command-bar-preview-frame is-tall">
+          <img alt="" src={item.imageUrl} />
+        </div>
+      ) : null}
+      <div className="command-bar-preview-rail-copy">
+        <strong className="command-bar-preview-label">{item.label}</strong>
+        {item.title ? <span className="command-bar-preview-title">{item.title}</span> : null}
+        {item.meta ? <span className="command-bar-preview-meta">{item.meta}</span> : null}
+      </div>
+    </aside>
+  );
+}
+
 function CommandPreviewStrip({ preview }: { preview: CommandPreview }) {
   const { items, total, heading } = preview;
   if (!items.length) return null;
@@ -614,7 +903,7 @@ function CommandPreviewStrip({ preview }: { preview: CommandPreview }) {
   const extra = Math.max(0, total - items.length);
   return (
     <div aria-label="target preview" className={`command-bar-preview ${single ? 'is-single' : 'is-multi'}`}>
-      <div className="command-bar-inner command-bar-preview-inner">
+      <div className="command-bar-preview-inner">
         {single ? (
           <div className="command-bar-preview-single">
             {items[0].imageUrl ? (

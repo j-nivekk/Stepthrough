@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isCommandBarInput } from '../lib/utils';
 
@@ -11,6 +11,8 @@ export interface MenuBounds {
 }
 
 export interface ActionItem {
+  /** Optional stable React key when multiple items can share the same label (e.g. projects with the same name). */
+  key?: string;
   label: string;
   hint?: string;
   /** Optional small screenshot thumbnail shown to the left of screen or step titles. */
@@ -22,6 +24,10 @@ export interface ActionItem {
   disabled?: boolean;
   /** Draws a thin rule above this item to separate groups in a menu or submenu. */
   divider?: boolean;
+  /** Optional extra class on the menuitem button. */
+  className?: string;
+  /** Optional custom inner renderer for the menuitem button; receives true while hovered or focused. */
+  render?: (engaged: boolean) => ReactNode;
 }
 
 /** Clamps a floating menu rectangle to stay completely visible inside its bounds (or the viewport if narrower). */
@@ -48,6 +54,8 @@ export function ActionMenu({
   x,
   y,
   flipY,
+  alignRight = false,
+  className,
   bounds,
   onClose,
 }: {
@@ -57,11 +65,14 @@ export function ActionMenu({
   x: number;
   y: number;
   flipY?: number;
+  alignRight?: boolean;
+  className?: string;
   bounds?: MenuBounds;
   onClose: () => void;
 }) {
   const [open, setOpen] = useState<number | null>(null);
   const [openAnchor, setOpenAnchor] = useState<HTMLElement | null>(null);
+  const [engaged, setEngaged] = useState<number | null>(null);
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
   const bLeft = bounds?.left;
@@ -78,7 +89,7 @@ export function ActionMenu({
         ? { left: bLeft, right: bRight, top: bTop, bottom: bBottom }
         : undefined;
     const { minLeft, maxRight, minTop, maxBottom } = clampMenuBounds(box.width, box.height, rectBounds);
-    let left = x;
+    let left = alignRight ? x - box.width : x;
     if (left + box.width > maxRight) {
       const flipped = x - box.width;
       left = flipped >= minLeft ? flipped : maxRight - box.width;
@@ -90,7 +101,7 @@ export function ActionMenu({
     }
     top = Math.round(Math.max(minTop, Math.min(top, Math.max(minTop, maxBottom - box.height))));
     setPos((current) => (current.left === left && current.top === top ? current : { left, top }));
-  }, [x, y, flipY, bLeft, bRight, bTop, bBottom, items.length]);
+  }, [x, y, flipY, alignRight, bLeft, bRight, bTop, bBottom, items.length]);
   /** Whether the open submenu was opened with the keyboard, and so takes the focus. */
   const [byKey, setByKey] = useState(false);
   useEffect(() => {
@@ -126,7 +137,7 @@ export function ActionMenu({
 
   return (
     <div
-      className="pathway-menu"
+      className={className ? `pathway-menu ${className}` : 'pathway-menu'}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={onKey}
       onMouseDown={(event) => event.preventDefault()} // the focus stays in the menu, also after a click beside the items
@@ -139,21 +150,27 @@ export function ActionMenu({
       {items.map((item, index) => (
         <div
           className="pathway-menu-row"
-          key={item.label}
+          key={item.key ?? item.label}
           onPointerEnter={(event) => {
             setByKey(false);
+            setEngaged(index);
             const opens = item.items && !item.disabled;
             setOpen(opens ? index : null);
             setOpenAnchor(opens ? event.currentTarget : null);
+          }}
+          onPointerLeave={() => {
+            setEngaged((current) => (current === index ? null : current));
           }}
         >
           {item.divider ? <div aria-hidden="true" className="pathway-menu-divider" /> : null}
           <button
             aria-expanded={item.items ? open === index : undefined}
             aria-haspopup={item.items ? 'menu' : undefined}
-            className={`pathway-menu-item ${item.danger ? 'is-danger' : ''}`}
+            className={`pathway-menu-item ${item.danger ? 'is-danger' : ''}${item.className ? ` ${item.className}` : ''}`}
             data-item={index}
             disabled={item.disabled}
+            onBlur={() => setEngaged((current) => (current === index ? null : current))}
+            onFocus={() => setEngaged(index)}
             onClick={(event) => {
               if (item.items) {
                 // Enter or Space (a click with no pointer) opens it with its first item in focus.
@@ -170,11 +187,17 @@ export function ActionMenu({
             title={item.label}
             type="button"
           >
-            <span className="pathway-menu-main">
-              {item.thumb ? <img alt="" className="pathway-menu-thumb" loading="lazy" src={item.thumb} /> : null}
-              <span className="pathway-menu-label">{item.label}</span>
-            </span>
-            <span className="pathway-menu-hint">{item.items ? '▸' : item.hint ?? ''}</span>
+            {item.render ? (
+              item.render(engaged === index)
+            ) : (
+              <>
+                <span className="pathway-menu-main">
+                  {item.thumb ? <img alt="" className="pathway-menu-thumb" loading="lazy" src={item.thumb} /> : null}
+                  <span className="pathway-menu-label">{item.label}</span>
+                </span>
+                <span className="pathway-menu-hint">{item.items ? '▸' : item.hint ?? ''}</span>
+              </>
+            )}
           </button>
           {item.items && open === index ? (
             <ActionSubmenu anchor={openAnchor} bounds={bounds} focusFirst={byKey} items={item.items} onClose={onClose} />
@@ -238,7 +261,7 @@ function ActionSubmenu({
       style={{ left: pos.left, top: pos.top }}
     >
       {items.map((child) => (
-        <div className="pathway-menu-row" key={child.label}>
+        <div className="pathway-menu-row" key={child.key ?? child.label}>
           {child.divider ? <div aria-hidden="true" className="pathway-menu-divider" /> : null}
           <button
             className={`pathway-menu-item ${child.danger ? 'is-danger' : ''}`}
@@ -264,7 +287,27 @@ function ActionSubmenu({
 }
 
 /** A menu on its own, at the pointer: over the page, and gone with a click elsewhere, a scroll or Escape. */
-export function FloatingActionMenu({ items, heading, x, y, onClose }: { items: ActionItem[]; heading?: string; x: number; y: number; onClose: () => void }) {
+export function FloatingActionMenu({
+  items,
+  heading,
+  x,
+  y,
+  alignRight,
+  anchorTop,
+  compact,
+  triggerSelector,
+  onClose,
+}: {
+  items: ActionItem[];
+  heading?: string;
+  x: number;
+  y: number;
+  alignRight?: boolean;
+  anchorTop?: number;
+  compact?: boolean;
+  triggerSelector?: string;
+  onClose: () => void;
+}) {
   // The focus goes back to where it was: before the action chosen, which may take it elsewhere.
   const [before] = useState(() => document.activeElement);
   const goBack = useCallback(() => {
@@ -279,7 +322,9 @@ export function FloatingActionMenu({ items, heading, x, y, onClose }: { items: A
     }),
   });
   useEffect(() => {
-    const inside = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('.pathway-menu'));
+    const inside = (target: EventTarget | null) =>
+      target instanceof Element &&
+      Boolean(target.closest('.pathway-menu') || (triggerSelector && target.closest(triggerSelector)));
     const closeOutside = (event: Event) => {
       if (!inside(event.target)) onClose();
     };
@@ -305,7 +350,20 @@ export function FloatingActionMenu({ items, heading, x, y, onClose }: { items: A
       window.removeEventListener('resize', onClose);
       document.removeEventListener('keydown', closeOnEscape, true);
     };
-  }, [goBack, onClose]);
+  }, [goBack, onClose, triggerSelector]);
   // anew wherever it is opened, so the first item has the focus again
-  return createPortal(<ActionMenu heading={heading} items={items.map(withFocus)} key={`${x},${y}`} onClose={onClose} x={x} y={y} />, document.body);
+  return createPortal(
+    <ActionMenu
+      alignRight={alignRight}
+      className={compact ? 'is-compact' : undefined}
+      flipY={anchorTop}
+      heading={heading}
+      items={items.map(withFocus)}
+      key={`${x},${y}`}
+      onClose={onClose}
+      x={x}
+      y={y}
+    />,
+    document.body,
+  );
 }

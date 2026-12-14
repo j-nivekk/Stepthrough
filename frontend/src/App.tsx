@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -73,6 +73,7 @@ import {
 } from './lib/entryBackdrop';
 import { CommandBar } from './components/CommandBar';
 import { formatCalendarDate, formatRunTitle } from './lib/formatters';
+import { summarizeRunReview } from './lib/taskGroups';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
 import { reviewNumbers, returnsTo } from './lib/stepNumbers';
 import { formatSize, isVisitor, uploadProblem } from './lib/visitors';
@@ -195,20 +196,10 @@ function App({ session, onSessionChange }: AppProps) {
   // The account, settings and about panels share the bottom-right corner: one at a time.
   const [cornerPanel, setCornerPanel] = useState<CornerPanel | null>(null);
   const [openGuide, setOpenGuide] = useState<AppGuide | null>(null);
+  const [newProjectDialogOpen, setNewProjectDialogOpen] = useState(false);
+  const menuProjectFileInputRef = useRef<HTMLInputElement | null>(null);
   const closeCornerPanel = (panel: CornerPanel) =>
     setCornerPanel((current) => (current === panel ? null : current));
-  const menuActions = useMemo<AppMenuActions>(
-    () => ({
-      openAbout: () => setCornerPanel('about'),
-      openSettings: () => setCornerPanel('settings'),
-      openGuide: (guide) => {
-        setCornerPanel(null);
-        setOpenGuide(guide);
-        if (guide === 'pathways') track({ kind: 'tutorial_opened', from: 'about' });
-      },
-    }),
-    [],
-  );
   const [showUsers, setShowUsers] = useState(false);
   // For the usage report: which page is open (lib/usage.ts sends nothing where usage is not recorded).
   useEffect(() => {
@@ -2120,9 +2111,113 @@ function App({ session, onSessionChange }: AppProps) {
     about: { run: () => setCornerPanel('about') },
   });
 
+  const menuRunCountByRecording = new Map<string, number>();
+  for (const item of analysisTaskItems) {
+    menuRunCountByRecording.set(item.recording.id, (menuRunCountByRecording.get(item.recording.id) ?? 0) + 1);
+  }
+  const menuSelectedRecordingId = selectedRecordingId ?? projectRecordings[0]?.id ?? null;
+  const menuRecordingRuns = menuSelectedRecordingId
+    ? analysisTaskItems.filter((item) => item.recording.id === menuSelectedRecordingId)
+    : [];
+
+  const menuActions: AppMenuActions = {
+    openAbout: () => setCornerPanel('about'),
+    openSettings: () => setCornerPanel('settings'),
+    openGuide: (guide) => {
+      setCornerPanel(null);
+      setOpenGuide(guide);
+      if (guide === 'pathways') track({ kind: 'tutorial_opened', from: 'about' });
+    },
+    theme: appPrefs.theme,
+    onSetTheme: (next) => updateAppPref('theme', next),
+    projectsMenu: {
+      projects: commandProjects.map((project) => ({
+        id: project.id,
+        name: project.name,
+        recordingCount: project.recording_count,
+      })),
+      activeProjectId: selectedProjectId,
+      isCreating: createProjectMutation.isPending,
+      isImporting: projectFileUpload?.status === 'uploading',
+      isDeleting: deleteProjectMutation.isPending,
+      onOpenProject: (projectId) => {
+        const target = commandProjects.find((project) => project.id === projectId);
+        if (!target) return;
+        setShowUsers(false);
+        openProject(target.id, target.recording_count > 0 ? 'analysis' : 'import');
+      },
+      onCreateProject: () => {
+        setCornerPanel(null);
+        setNewProjectDialogOpen(true);
+      },
+      onImportProjectFile: () => {
+        setCornerPanel(null);
+        menuProjectFileInputRef.current?.click();
+      },
+      onExportProject: (projectId) => {
+        void downloadProjectFile(projectId);
+      },
+      onDeleteProject: (projectId, projectName) => {
+        void confirmDeleteProject(projectId, projectName);
+      },
+    },
+    analysisMenu:
+      hasSelectedProject && projectRecordings.length > 0
+        ? {
+            recordings: projectRecordings.map((recording, index) => ({
+              id: recording.id,
+              filename: recording.filename,
+              durationTc: recording.duration_tc,
+              runCount: analysisRecordingQueries[index]?.data ? (menuRunCountByRecording.get(recording.id) ?? 0) : undefined,
+            })),
+            runs: menuRecordingRuns.map((item, index) => {
+              const fallbackNumber = menuRecordingRuns.length - index;
+              const review = summarizeRunReview(item.run);
+              const note =
+                item.run.status === 'completed' && review
+                  ? `${review.reviewed}/${review.total}`
+                  : item.run.status.replace('_', ' ');
+              return {
+                id: item.run.id,
+                label: formatRunTitle(item.run, fallbackNumber),
+                note,
+              };
+            }),
+            selectedRecordingId: menuSelectedRecordingId,
+            selectedRunId,
+            onSelectRecording: (recordingId) => {
+              setShowUsers(false);
+              handleSelectRecording(recordingId);
+              if (workflowStage !== 'analysis') setProjectStage('analysis');
+            },
+            onSelectRun: (runId) => {
+              const target = analysisTaskItemByRunId.get(runId);
+              if (!target) return;
+              setShowUsers(false);
+              handleSelectTaskRun(target.recording.id, target.run.id, null);
+              if (workflowStage !== 'analysis') setProjectStage('analysis');
+            },
+          }
+        : undefined,
+  };
+
   // The watermark, the settings and account panels, and the overlays: the same on every page.
   const chrome = (
     <>
+      <input
+        accept=".zip,application/zip"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (!file) return;
+          setShowUsers(false);
+          setProjectStage('projects');
+          handleImportProjectFile(file);
+        }}
+        ref={menuProjectFileInputRef}
+        type="file"
+      />
       <AppWatermark
         accountLabel={accountUser ? accountUser.display_name ?? accountUser.name : null}
         onOpenGuide={setOpenGuide}
@@ -2162,6 +2257,22 @@ function App({ session, onSessionChange }: AppProps) {
       ) : null}
       {viewportWarning}
       {confirmDialog}
+      {newProjectDialogOpen ? (
+        <NewProjectDialog
+          isCreating={createProjectMutation.isPending}
+          onClose={() => setNewProjectDialogOpen(false)}
+          onCreate={async (name) => {
+            clearAnalysisMessages();
+            try {
+              await createProjectMutation.mutateAsync(name);
+              setShowUsers(false);
+              setNewProjectDialogOpen(false);
+            } catch {
+              // createProjectMutation.onError already records setAppError(error.message)
+            }
+          }}
+        />
+      ) : null}
       <CommandBar />
     </>
   );
@@ -2323,3 +2434,85 @@ function App({ session, onSessionChange }: AppProps) {
 }
 
 export default App;
+
+function NewProjectDialog({
+  isCreating,
+  onClose,
+  onCreate,
+}: {
+  isCreating: boolean;
+  onClose: () => void;
+  onCreate: (name: string) => Promise<void>;
+}) {
+  const titleId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [name, setName] = useState('');
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    inputRef.current?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!isCreating) onClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      previous?.focus?.();
+    };
+  }, [isCreating, onClose]);
+
+  const trimmed = name.trim();
+
+  return (
+    <div
+      className="confirm-overlay"
+      onKeyDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget && !isCreating) onClose();
+      }}
+    >
+      <form
+        aria-labelledby={titleId}
+        aria-modal="true"
+        className="confirm-dialog"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!trimmed || isCreating) return;
+          void onCreate(trimmed);
+        }}
+        role="dialog"
+      >
+        <p className="confirm-dialog-message" id={titleId}>
+          new project
+        </p>
+        <input
+          aria-label="project name"
+          className="confirm-dialog-input"
+          disabled={isCreating}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="project name"
+          ref={inputRef}
+          type="text"
+          value={name}
+        />
+        <div className="confirm-dialog-actions">
+          <button
+            className="analysis-task-link subtle"
+            disabled={isCreating}
+            onClick={onClose}
+            type="button"
+          >
+            cancel
+          </button>
+          <button className="analysis-pill success" disabled={!trimmed || isCreating} type="submit">
+            {isCreating ? 'creating…' : 'create'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

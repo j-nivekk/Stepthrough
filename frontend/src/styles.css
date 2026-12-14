@@ -582,6 +582,24 @@ a {
   margin-top: 8px;
 }
 
+.confirm-dialog-input {
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.22);
+  border-radius: 3px;
+  background: var(--field-bg-strong);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+  outline: none;
+}
+
+.confirm-dialog-input:focus {
+  border-color: rgba(var(--ink-rgb), 0.45);
+}
+
 /* For what costs others something (ReadTextQuestion): marked like a crash-test dummy. */
 .confirm-dialog.is-caution {
   --caution-yellow: #efc739;
@@ -2587,6 +2605,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   display: inline-block;
   padding: 4px 6px;
   border: none;
+  border-radius: 4px;
   background: transparent;
   font-family: inherit;
   font-size: 13px;
@@ -2601,6 +2620,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   cursor: pointer;
   transition:
     color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out),
     text-decoration-color var(--motion-fast) var(--ease-out);
 }
 
@@ -2608,11 +2628,21 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   color: var(--ink);
 }
 
+.app-menubar-item.has-menu:hover,
+.app-menubar-item.is-open {
+  color: var(--ink);
+  background: rgba(var(--ink-rgb), 0.06);
+}
+
 .app-menubar-item.is-active {
   color: var(--ink);
   font-weight: 500;
   text-decoration-color: currentColor;
   cursor: default;
+}
+
+.app-menubar-item.has-menu.is-active {
+  cursor: pointer;
 }
 
 .app-menubar-item:disabled:not(.is-active) {
@@ -2983,7 +3013,8 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .entry-project-row-shell:hover,
-.entry-project-row-shell:focus-within {
+.entry-project-row-shell:focus-within,
+.entry-project-row-shell.menu-open {
   background: rgba(var(--ink-rgb), 0.04);
 }
 
@@ -3040,13 +3071,11 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .entry-project-actions {
-  flex: 0 0 236px;
-  min-width: 236px;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   opacity: 0;
   pointer-events: none;
   transform: translateY(2px);
@@ -3095,7 +3124,8 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .entry-project-row-shell:hover .entry-project-actions,
-.entry-project-row-shell:focus-within .entry-project-actions {
+.entry-project-row-shell:focus-within .entry-project-actions,
+.entry-project-row-shell.menu-open .entry-project-actions {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0);
@@ -8331,6 +8361,174 @@ button:disabled {
   cursor: default;
 }
 
+/* Playful analogue CRT / typewriter "command bar" row in the Stepthrough app menu. */
+.pathway-menu-item.is-command-bar {
+  gap: 12px;
+}
+
+.cmd-menu-terminal {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(var(--ink-rgb), 0.075);
+  color: rgba(var(--ink-rgb), 0.72);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-ligatures: none;
+  line-height: 1;
+  transition:
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+.cmd-menu-screen {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cmd-menu-terminal.is-engaged {
+  background: #141715;
+  color: #8ee3b3;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.65),
+    inset 0 0 8px rgba(88, 199, 143, 0.14),
+    0 0 0 1px rgba(0, 0, 0, 0.22);
+  animation: cmd-crt-warmup 220ms steps(4) 1;
+}
+
+/* Fine horizontal CRT scanlines + soft vignette over the engaged mini-screen. */
+.cmd-menu-terminal.is-engaged::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.04) 0 1px,
+      rgba(0, 0, 0, 0.22) 1px 2px
+    ),
+    radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.32) 100%);
+}
+
+.cmd-menu-terminal.is-returned {
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.65),
+    inset 0 0 12px rgba(110, 232, 168, 0.34),
+    0 0 0 1px rgba(88, 199, 143, 0.42);
+}
+
+.cmd-menu-slash {
+  color: var(--accent);
+}
+
+.cmd-menu-terminal.is-engaged .cmd-menu-slash {
+  color: #58c78f;
+  text-shadow: 0 0 6px rgba(88, 199, 143, 0.55);
+}
+
+.cmd-menu-typed {
+  white-space: pre;
+}
+
+.cmd-menu-terminal.is-engaged .cmd-menu-typed {
+  text-shadow: 0 0 5px rgba(120, 230, 170, 0.45);
+}
+
+.cmd-menu-strike {
+  display: inline-block;
+  animation: cmd-key-strike 130ms ease-out;
+}
+
+.cmd-menu-caret {
+  display: inline-block;
+  width: 4.5px;
+  height: 10px;
+  margin-left: 1.5px;
+  background: currentColor;
+  opacity: 0.7;
+  animation: cmd-caret-blink 1.05s steps(1) infinite;
+}
+
+.cmd-menu-terminal.is-engaged .cmd-menu-caret {
+  background: #6be0a3;
+  box-shadow: 0 0 5px rgba(107, 224, 163, 0.65);
+  opacity: 1;
+  animation-duration: 0.74s;
+}
+
+@keyframes cmd-caret-blink {
+  0%, 49% { opacity: 0.85; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes cmd-crt-warmup {
+  0% {
+    filter: brightness(1.45) contrast(1.15);
+  }
+  45% {
+    filter: brightness(0.92);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+@keyframes cmd-key-strike {
+  0% {
+    color: #e6fff0;
+    transform: translateY(-0.6px);
+    text-shadow: 0 0 8px rgba(160, 255, 205, 0.9);
+  }
+  100% {
+    color: inherit;
+    transform: translateY(0);
+    text-shadow: 0 0 5px rgba(120, 230, 170, 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmd-menu-terminal.is-engaged,
+  .cmd-menu-strike {
+    animation: none;
+  }
+
+  .cmd-menu-caret {
+    animation: none;
+    opacity: 0.65;
+  }
+}
+
+[data-theme="dark"] .cmd-menu-terminal {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(242, 240, 236, 0.78);
+}
+
+[data-theme="dark"] .cmd-menu-terminal.is-engaged {
+  background: #0b0d0c;
+  color: #8ee3b3;
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.8),
+    inset 0 0 9px rgba(88, 199, 143, 0.16),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .cmd-menu-terminal.is-returned {
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.8),
+    inset 0 0 12px rgba(110, 232, 168, 0.36),
+    0 0 0 1px rgba(88, 199, 143, 0.45);
+}
+
 .pathway-menu.is-compact {
   min-width: 112px;
   padding: 3px;
@@ -12735,45 +12933,164 @@ button:disabled {
   scroll-margin-top: 56px;
 }
 
-/* The command bar (components/CommandBar.tsx): a line across the bottom of the window, in neutral greys rather than the
-   app's warm ones, so that it reads as a tool laid over the page. Commands and what they take are in Maple Mono, what
-   they do in Inter. Inner content is constrained to a readable width on wide monitors while the bar stays edge-to-edge. */
+/* The command bar (components/CommandBar.tsx): defaults to a centered floating bottom dock (preserving vim bottom-line
+   ergonomics and an unobstructed center canvas) and detaches via a subtle drag handle into a freely floating palette
+   below the top menu bar. Dragging back into the lower viewport band snaps it into the bottom dock. */
 .command-bar {
   --command-mono: var(--font-mono);
+  --cb-bg: #ffffff;
+  --cb-list-bg: #f8f8f9;
+  --cb-subtle-bg: #f3f3f5;
+  --cb-border: rgba(0, 0, 0, 0.1);
+  --cb-hairline: rgba(0, 0, 0, 0.075);
+  --cb-ink: #161618;
+  --cb-muted: #67676d;
+  --cb-faint: #8c8c93;
+  --cb-row-hover: rgba(0, 0, 0, 0.045);
+  --cb-row-selected: rgba(0, 0, 0, 0.085);
+  --cb-alias-bg: rgba(0, 0, 0, 0.06);
+  --cb-alias-selected: rgba(0, 0, 0, 0.11);
+  --cb-kbd-bg: #f4f4f6;
+  --cb-kbd-border: rgba(0, 0, 0, 0.14);
+  --cb-kbd-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
+  --cb-kbd-ink: #3a3a40;
+  --cb-thumb-bg: #ffffff;
+  --cb-thumb-border: rgba(0, 0, 0, 0.12);
+  --cb-shadow-dock: 0 14px 40px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --cb-shadow-float: 0 22px 58px rgba(0, 0, 0, 0.16), 0 3px 10px rgba(0, 0, 0, 0.06);
+
   position: fixed;
   z-index: 60;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: #ececec;
-  border-top: 1px solid #c4c4c4;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.07);
-  color: #1d1d1d;
-  animation: command-bar-in var(--motion-base) var(--ease-out);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--cb-border);
+  border-radius: 10px;
+  background: var(--cb-bg);
+  color: var(--cb-ink);
 }
 
-@keyframes command-bar-in {
+.command-bar.is-dock {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100vh - var(--menubar-height) - 32px);
+  box-shadow: var(--cb-shadow-dock);
+  animation: command-bar-dock-in var(--motion-base) var(--ease-out);
+}
+
+.command-bar.is-floating {
+  width: min(680px, calc(100vw - 20px));
+  max-height: calc(100vh - var(--menubar-height) - 20px);
+  box-shadow: var(--cb-shadow-float);
+  animation: command-bar-float-in var(--motion-fast) var(--ease-out);
+}
+
+.command-bar.is-dragging {
+  animation: none;
+  user-select: none;
+  cursor: grabbing;
+}
+
+.command-bar.is-snapping {
+  opacity: 0.88;
+  transform: scale(0.985);
+  transition: opacity var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+@keyframes command-bar-dock-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate(-50%, 8px);
   }
 }
 
-.command-bar-inner {
-  width: 100%;
-  max-width: 980px;
-  margin: 0 auto;
+@keyframes command-bar-float-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.99);
+  }
+}
+
+/* Hidden top-edge drag handle: invisible at rest, reveals a quiet capsule on hover. */
+.command-bar-grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.command-bar.is-dragging .command-bar-grip {
+  cursor: grabbing;
+}
+
+.command-bar-grip-pill {
+  width: 32px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--cb-ink);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out), width var(--motion-fast) var(--ease-out);
+}
+
+.command-bar:hover .command-bar-grip-pill {
+  opacity: 0.16;
+}
+
+.command-bar-grip:hover .command-bar-grip-pill,
+.command-bar.is-dragging .command-bar-grip-pill {
+  width: 40px;
+  opacity: 0.42;
+}
+
+/* Magnetic dock silhouette shown when dragging a floating palette into the lower snap zone. */
+.command-bar-dock-target {
+  position: fixed;
+  z-index: 58;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 24px));
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed rgba(var(--ink-rgb), 0.24);
+  border-radius: 10px;
+  background: rgba(var(--ink-rgb), 0.04);
+  color: rgba(var(--ink-rgb), 0.56);
+  font-size: 11.5px;
+  pointer-events: none;
+  animation: command-bar-dock-in var(--motion-fast) var(--ease-out);
 }
 
 .command-bar-line {
-  padding: 0 18px;
+  flex: 0 0 auto;
+  padding: 0 16px;
+  background: var(--cb-bg);
+}
+
+.command-bar.is-floating .command-bar-line {
+  padding: 2px 18px 0;
+  border-bottom: 1px solid var(--cb-hairline);
 }
 
 .command-bar-line-inner {
   display: flex;
   align-items: center;
-  gap: 16px;
-  height: 44px;
+  gap: 14px;
+  min-height: 46px;
+}
+
+.command-bar.is-floating .command-bar-line-inner {
+  min-height: 50px;
 }
 
 .command-bar-field {
@@ -12783,7 +13100,11 @@ button:disabled {
   font-family: var(--command-mono);
   font-size: 14px;
   font-variant-ligatures: none;
-  line-height: 20px;
+  line-height: 22px;
+}
+
+.command-bar.is-floating .command-bar-field {
+  font-size: 14.5px;
 }
 
 .command-bar-input {
@@ -12798,7 +13119,7 @@ button:disabled {
   font: inherit;
   font-variant-ligatures: none;
   line-height: inherit;
-  caret-color: #1d1d1d;
+  caret-color: var(--cb-ink);
 }
 
 /* behind the input: what is typed (unseen) and, after it, the rest of the best match or what the command takes */
@@ -12806,7 +13127,7 @@ button:disabled {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  color: #9b9b9b;
+  color: var(--cb-faint);
   pointer-events: none;
   white-space: pre;
 }
@@ -12820,9 +13141,9 @@ button:disabled {
   align-items: center;
   gap: 5px;
   flex: 0 1 auto;
-  max-width: 56%;
+  max-width: 54%;
   overflow: hidden;
-  color: #6b6b6b;
+  color: var(--cb-muted);
   font-size: 12px;
   line-height: 1.3;
   text-overflow: ellipsis;
@@ -12830,11 +13151,12 @@ button:disabled {
 }
 
 .command-bar-status.is-detail {
-  color: #2b2b2b;
+  color: var(--cb-ink);
+  font-weight: 500;
 }
 
 .command-bar-status.is-busy {
-  color: #555555;
+  color: var(--cb-muted);
   font-style: italic;
 }
 
@@ -12843,35 +13165,47 @@ button:disabled {
 }
 
 .command-bar-kbd {
-  display: inline-block;
-  padding: 0 4px;
-  border: 1px solid #c5c5c5;
-  background: #e4e4e4;
-  color: #3a3a3a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--cb-kbd-border);
+  border-radius: 4px;
+  background: var(--cb-kbd-bg);
+  box-shadow: var(--cb-kbd-shadow);
+  color: var(--cb-kbd-ink);
   font-family: var(--command-mono);
-  font-size: 10.5px;
-  line-height: 16px;
+  font-size: 10px;
+  line-height: 1;
 }
 
 .command-bar-sep {
-  color: #a6a6a6;
-  margin: 0 2px;
+  color: var(--cb-faint);
+  margin: 0 1px;
 }
 
 /* Inline confirmation strip for overwriting bulk commands (Enter / y to confirm, Esc / n to cancel). */
 .command-bar-confirm {
-  padding: 9px 18px;
-  border-bottom: 1px solid #cca46a;
+  flex: 0 0 auto;
+  padding: 9px 16px;
+  border-top: 1px solid rgba(166, 88, 21, 0.22);
+  border-bottom: 1px solid rgba(166, 88, 21, 0.26);
   background: #f0d9b5;
   color: #241709;
-  animation: command-bar-in var(--motion-fast) var(--ease-out);
+  animation: command-bar-fade-in var(--motion-fast) var(--ease-out);
+}
+
+@keyframes command-bar-fade-in {
+  from { opacity: 0; }
 }
 
 .command-bar-confirm-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 
@@ -12892,11 +13226,13 @@ button:disabled {
 .command-bar-confirm-button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 9px;
+  gap: 5px;
+  padding: 4px 10px;
   border: 1px solid rgba(36, 23, 9, 0.22);
+  border-radius: 5px;
   background: rgba(36, 23, 9, 0.07);
   color: #2b1c0c;
+  font: inherit;
   font-size: 11.5px;
   line-height: 1.3;
   cursor: pointer;
@@ -12904,8 +13240,9 @@ button:disabled {
 }
 
 .command-bar-confirm-button .command-bar-kbd {
-  background: rgba(255, 255, 255, 0.58);
+  background: rgba(255, 255, 255, 0.62);
   border-color: rgba(36, 23, 9, 0.22);
+  box-shadow: none;
   color: #2b1c0c;
 }
 
@@ -12924,6 +13261,7 @@ button:disabled {
 .command-bar-confirm-button.is-accept .command-bar-kbd {
   background: rgba(255, 255, 255, 0.2);
   border-color: rgba(255, 255, 255, 0.42);
+  box-shadow: none;
   color: #fff;
 }
 
@@ -12932,12 +13270,60 @@ button:disabled {
   border-color: #773d0b;
 }
 
-/* Real-time screenshot preview of the step(s) or screen(s) a command will touch. */
+/* Split body used in floating mode when inspecting a single target alongside the suggestion list. */
+.command-bar-split {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.command-bar-split > .command-bar-list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.command-bar-preview-rail {
+  flex: 0 0 212px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-left: 1px solid var(--cb-hairline);
+  background: var(--cb-subtle-bg);
+  text-align: center;
+}
+
+.command-bar-preview-rail-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.command-bar-preview-rail .command-bar-preview-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Horizontal screenshot preview strip (dock mode, or multi-step targets in either mode). */
 .command-bar-preview {
-  padding: 8px 18px;
-  border-bottom: 1px solid #d4d4d4;
-  background: #f4f4f4;
-  color: #1d1d1d;
+  flex: 0 0 auto;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--cb-hairline);
+  background: var(--cb-subtle-bg);
+  color: var(--cb-ink);
+}
+
+.command-bar.is-floating .command-bar-preview {
+  border-bottom: none;
+  border-top: 1px solid var(--cb-hairline);
 }
 
 .command-bar-preview-single {
@@ -12956,9 +13342,9 @@ button:disabled {
   min-width: 34px;
   max-width: 96px;
   padding: 2px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  border-radius: 3px;
-  background: #fff;
+  border: 1px solid var(--cb-thumb-border);
+  border-radius: 4px;
+  background: var(--cb-thumb-bg);
   overflow: hidden;
 }
 
@@ -12966,6 +13352,14 @@ button:disabled {
   height: 44px;
   min-width: 28px;
   max-width: 80px;
+}
+
+.command-bar-preview-frame.is-tall {
+  height: 132px;
+  min-width: 64px;
+  max-width: 160px;
+  padding: 3px;
+  border-radius: 6px;
 }
 
 .command-bar-preview-frame img {
@@ -12996,7 +13390,7 @@ button:disabled {
 .command-bar-preview-label {
   flex: 0 0 auto;
   font-weight: 600;
-  color: #1d1d1d;
+  color: var(--cb-ink);
 }
 
 .command-bar-preview-title {
@@ -13004,13 +13398,14 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #444;
+  color: var(--cb-muted);
+  font-size: 12px;
 }
 
 .command-bar-preview-meta {
-  font-size: 11.5px;
-  line-height: 1.3;
-  color: #616161;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--cb-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -13023,13 +13418,13 @@ button:disabled {
 .command-bar-preview-heading {
   font-size: 11.5px;
   line-height: 1.2;
-  color: #5a5a5a;
+  color: var(--cb-muted);
 }
 
 .command-bar-preview-thumbs {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 9px;
   overflow-x: auto;
   padding-bottom: 1px;
 }
@@ -13048,7 +13443,7 @@ button:disabled {
   gap: 4px;
   font-size: 10.5px;
   line-height: 1.1;
-  color: #4f4f4f;
+  color: var(--cb-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -13057,20 +13452,32 @@ button:disabled {
   flex: 0 0 auto;
   align-self: center;
   padding: 3px 8px;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.06);
-  color: #555;
+  border-radius: 4px;
+  background: var(--cb-alias-bg);
+  color: var(--cb-muted);
+  font-family: var(--command-mono);
   font-size: 11px;
   line-height: 1.2;
   white-space: nowrap;
 }
 
 .command-bar-list {
-  max-height: min(48vh, 360px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(44vh, 340px);
   overflow-y: auto;
-  padding: 4px 0 6px;
-  border-bottom: 1px solid #d4d4d4;
-  background: #f2f2f2;
+  overscroll-behavior: contain;
+  padding: 6px;
+  background: var(--cb-list-bg);
+}
+
+.command-bar.is-dock .command-bar-list {
+  border-bottom: 1px solid var(--cb-hairline);
+}
+
+.command-bar.is-floating .command-bar-list {
+  max-height: min(42vh, 320px);
+  background: var(--cb-bg);
 }
 
 .command-bar-group + .command-bar-group {
@@ -13079,40 +13486,48 @@ button:disabled {
 
 .command-bar-group-title {
   position: sticky;
-  top: 0;
+  top: -6px;
   z-index: 1;
   margin: 0;
-  padding: 5px 18px 4px;
-  border-bottom: 1px solid #e4e4e4;
-  background: #f2f2f2;
-  color: #7d7d7d;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  padding: 6px 10px 4px;
+  background: var(--cb-list-bg);
+  color: var(--cb-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   line-height: 1.3;
+}
+
+.command-bar.is-floating .command-bar-group-title {
+  background: var(--cb-bg);
 }
 
 .command-bar-item {
   display: grid;
-  grid-template-columns: minmax(250px, max-content) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(195px, max-content) minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 18px;
-  padding: 6px 18px;
+  gap: 14px;
+  padding: 6.5px 10px;
+  border-radius: 5px;
   cursor: pointer;
   transition: background-color var(--motion-fast) var(--ease-out);
 }
 
+.command-bar-split .command-bar-item {
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr) auto;
+}
+
 .command-bar-item:hover {
-  background: #e8e8e8;
+  background: var(--cb-row-hover);
 }
 
 .command-bar-item[aria-selected="true"] {
-  background: #dcdcdc;
+  background: var(--cb-row-selected);
 }
 
 .command-bar-item.is-elsewhere {
   cursor: default;
-  opacity: 0.55;
+  opacity: 0.52;
 }
 
 .command-bar-item.is-elsewhere:hover {
@@ -13124,24 +13539,25 @@ button:disabled {
   align-items: baseline;
   gap: 7px;
   font-family: var(--command-mono);
-  font-size: 13px;
+  font-size: 12.5px;
   font-variant-ligatures: none;
   white-space: nowrap;
 }
 
 .command-bar-cmd {
-  color: #1d1d1d;
+  color: var(--cb-ink);
 }
 
 .command-bar-arg {
-  color: #787878;
-  font-size: 12px;
+  color: var(--cb-faint);
+  font-size: 11.5px;
 }
 
 .command-bar-match {
   padding: 0 1px;
-  background: rgba(209, 109, 56, 0.18);
-  color: #1d1d1d;
+  border-radius: 2px;
+  background: rgba(209, 109, 56, 0.2);
+  color: var(--cb-ink);
 }
 
 .command-bar-aliases {
@@ -13151,21 +13567,22 @@ button:disabled {
 }
 
 .command-bar-alias {
-  padding: 0 5px;
-  background: #e3e3e3;
-  color: #5c5c5c;
-  font-size: 11px;
-  line-height: 1.45;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--cb-alias-bg);
+  color: var(--cb-muted);
+  font-size: 10.5px;
+  line-height: 1.35;
 }
 
 .command-bar-item[aria-selected="true"] .command-bar-alias {
-  background: #d2d2d2;
-  color: #3a3a3a;
+  background: var(--cb-alias-selected);
+  color: var(--cb-ink);
 }
 
 .command-bar-note {
   overflow: hidden;
-  color: #585858;
+  color: var(--cb-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -13182,28 +13599,58 @@ button:disabled {
 }
 
 .command-bar-where {
-  color: #848484;
+  color: var(--cb-faint);
   font-family: var(--command-mono);
   font-size: 11px;
   white-space: nowrap;
 }
 
-/* what a command did, for a moment, where the bar was */
+/* Quiet keyboard-hint footer shown in floating palette mode. */
+.command-bar-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 16px;
+  border-top: 1px solid var(--cb-hairline);
+  background: var(--cb-subtle-bg);
+  color: var(--cb-muted);
+  font-size: 11px;
+  user-select: none;
+}
+
+.command-bar-footer-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.command-bar-footer-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* what a command did, for a moment, centered cleanly where the dock lives */
 .command-bar-said {
   position: fixed;
   z-index: 60;
-  left: 18px;
-  bottom: 16px;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
   max-width: min(560px, calc(100vw - 36px));
-  padding: 6px 12px;
-  border: 1px solid #c4c4c4;
-  background: #ececec;
-  color: #1d1d1d;
+  padding: 7px 14px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  color: #161618;
   font-size: 12px;
   line-height: 1.3;
   pointer-events: none;
   animation:
-    command-bar-in var(--motion-base) var(--ease-out),
+    command-bar-dock-in var(--motion-base) var(--ease-out),
     command-bar-said-out var(--motion-slow) var(--ease-out) 2.2s forwards;
 }
 
@@ -13213,9 +13660,27 @@ button:disabled {
   }
 }
 
+@media (max-width: 640px) {
+  .command-bar-item {
+    grid-template-columns: minmax(120px, max-content) minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  .command-bar-split {
+    flex-direction: column;
+  }
+
+  .command-bar-preview-rail {
+    flex: none;
+    border-left: none;
+    border-top: 1px solid var(--cb-hairline);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .command-bar,
   .command-bar-confirm,
+  .command-bar-dock-target,
   .command-bar-said {
     animation: none;
   }
@@ -13351,7 +13816,8 @@ button:disabled {
 }
 
 [data-theme="dark"] .entry-project-row-shell:hover,
-[data-theme="dark"] .entry-project-row-shell:focus-within {
+[data-theme="dark"] .entry-project-row-shell:focus-within,
+[data-theme="dark"] .entry-project-row-shell.menu-open {
   background: rgba(var(--ink-rgb), 0.055);
 }
 
@@ -13711,104 +14177,38 @@ button:disabled {
   color: #f26d63;
 }
 
-/* Command bar: cool dark neutral slate + warm dark-amber inline confirmation. */
+/* Command bar dark theme: deep neutral slate tokens shared by both docked and floating modes. */
 [data-theme="dark"] .command-bar {
-  background: #1e1f22;
-  border-top-color: #36383d;
-  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.45);
-  color: #eceef2;
-}
-
-[data-theme="dark"] .command-bar-input {
-  caret-color: #eceef2;
-}
-
-[data-theme="dark"] .command-bar-ghost {
-  color: #767a82;
-}
-
-[data-theme="dark"] .command-bar-status {
-  color: #989ca4;
-}
-
-[data-theme="dark"] .command-bar-status.is-detail {
-  color: #dfe2e8;
-}
-
-[data-theme="dark"] .command-bar-status.is-busy {
-  color: #adb1b8;
-}
-
-[data-theme="dark"] .command-bar-status.is-problem {
-  color: var(--danger);
-}
-
-[data-theme="dark"] .command-bar-kbd {
-  background: #2a2c31;
-  border-color: #45484f;
-  color: #d5d8de;
-}
-
-[data-theme="dark"] .command-bar-sep {
-  color: #636770;
-}
-
-[data-theme="dark"] .command-bar-list {
-  background: #18191c;
-  border-bottom-color: #2e3035;
-}
-
-[data-theme="dark"] .command-bar-group-title {
-  background: #18191c;
-  border-bottom-color: #27292e;
-  color: #8c9098;
-}
-
-[data-theme="dark"] .command-bar-item:hover {
-  background: #222429;
-}
-
-[data-theme="dark"] .command-bar-item[aria-selected="true"] {
-  background: #2c3038;
-}
-
-[data-theme="dark"] .command-bar-cmd {
-  color: #eceef2;
-}
-
-[data-theme="dark"] .command-bar-arg {
-  color: #8b8f97;
+  --cb-bg: #141518;
+  --cb-list-bg: #1a1c20;
+  --cb-subtle-bg: #16181c;
+  --cb-border: rgba(255, 255, 255, 0.11);
+  --cb-hairline: rgba(255, 255, 255, 0.08);
+  --cb-ink: #f0f1f4;
+  --cb-muted: #9a9ea8;
+  --cb-faint: #757984;
+  --cb-row-hover: rgba(255, 255, 255, 0.05);
+  --cb-row-selected: rgba(255, 255, 255, 0.1);
+  --cb-alias-bg: rgba(255, 255, 255, 0.08);
+  --cb-alias-selected: rgba(255, 255, 255, 0.15);
+  --cb-kbd-bg: #23252b;
+  --cb-kbd-border: rgba(255, 255, 255, 0.14);
+  --cb-kbd-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  --cb-kbd-ink: #d6d9e0;
+  --cb-thumb-bg: #23252b;
+  --cb-thumb-border: rgba(255, 255, 255, 0.13);
+  --cb-shadow-dock: 0 18px 48px rgba(0, 0, 0, 0.58);
+  --cb-shadow-float: 0 24px 64px rgba(0, 0, 0, 0.66);
 }
 
 [data-theme="dark"] .command-bar-match {
-  background: rgba(209, 109, 56, 0.3);
+  background: rgba(209, 109, 56, 0.32);
   color: #fff;
-}
-
-[data-theme="dark"] .command-bar-alias {
-  background: #26282d;
-  color: #a8acb4;
-}
-
-[data-theme="dark"] .command-bar-item[aria-selected="true"] .command-bar-alias {
-  background: #363942;
-  color: #dfe2e8;
-}
-
-[data-theme="dark"] .command-bar-note {
-  color: #9ea2aa;
-}
-
-[data-theme="dark"] .command-bar-now {
-  color: var(--accent);
-}
-
-[data-theme="dark"] .command-bar-where {
-  color: #7c8088;
 }
 
 [data-theme="dark"] .command-bar-confirm {
   background: #473116;
+  border-top-color: #7d5526;
   border-bottom-color: #7d5526;
   color: #fff2de;
 }
@@ -13847,41 +14247,9 @@ button:disabled {
   border-color: #e08b3d;
 }
 
-[data-theme="dark"] .command-bar-preview {
-  background: #1a1b1f;
-  border-bottom-color: #2e3035;
-  color: #eceef2;
-}
-
-[data-theme="dark"] .command-bar-preview-frame {
-  background: #26272c;
-  border-color: rgba(255, 255, 255, 0.14);
-}
-
-[data-theme="dark"] .command-bar-preview-label {
-  color: #eceef2;
-}
-
-[data-theme="dark"] .command-bar-preview-title {
-  color: #c7cad2;
-}
-
-[data-theme="dark"] .command-bar-preview-meta,
-[data-theme="dark"] .command-bar-preview-heading {
-  color: #9ea2aa;
-}
-
-[data-theme="dark"] .command-bar-preview-thumb-caption {
-  color: #c2c6ce;
-}
-
-[data-theme="dark"] .command-bar-preview-more {
-  background: rgba(255, 255, 255, 0.08);
-  color: #b4b8c0;
-}
-
 [data-theme="dark"] .command-bar-said {
-  background: #1e1f22;
-  border-color: #3a3d44;
-  color: #eceef2;
+  background: #1b1c20;
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  color: #f0f1f4;
 }

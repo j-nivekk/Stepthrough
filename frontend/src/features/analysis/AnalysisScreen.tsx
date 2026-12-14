@@ -669,6 +669,7 @@ export function AnalysisScreen({
     [selectedRun?.candidates, selectedRun?.accepted_steps],
   );
   const [pathwayView, setPathwayView] = useState<PathwayView>(() => loadPathwayView());
+  const pathwayDownloadRef = useRef<((format: 'png' | 'svg') => void) | null>(null);
   const [pathwayFocus, setPathwayFocus] = useState<PathwayFocusRequest | null>(null);
   useEffect(() => {
     savePathwayView(pathwayView);
@@ -1778,6 +1779,7 @@ export function AnalysisScreen({
     onEnterTaskSelectMode: handleEnterTaskSelectMode,
     onExitTaskSelectMode: handleExitTaskSelectMode,
     onExpandTaskRun: (runId: string) => setExpandedTaskRunId((current) => (current === runId ? null : runId)),
+    onExportRun: (runId: string, mode: ExportMode) => onExportRun(runId, mode),
     onExportAllCompletedTasks: () => void handleExportAllCompletedTasks(),
     onExportSelectedTasks: () => void handleExportSelectedTasks(),
     onSelectRun: handleSelectTaskRun,
@@ -3077,7 +3079,31 @@ export function AnalysisScreen({
             />
           ) : null
         }
-        left={<StageNavigator activeStage="analysis" onNavigate={onNavigateStage} />}
+        left={
+          <StageNavigator
+            activeStage="analysis"
+            analysisMenuExtras={{
+              reviewMode,
+              canSwitchReviewMode: Boolean(canReviewCandidates && isCompletedReview && !selectedRunStale && !comparison),
+              onSetReviewMode: switchToMode,
+              canCompareRuns: recordingRuns.filter((item) => item.run.status === 'completed').length >= 2,
+              onCompareRuns: () => {
+                if (recordingRuns[0]) handleCompareRuns(recordingRuns[0].recording.id);
+              },
+              canExportAll: Boolean(canExportAll && !selectedRunStale && !comparison),
+              canExportAccepted: Boolean(canExportAccepted),
+              exportPending: exportRunPending || bulkExportPending,
+              onExportRun: (mode) => {
+                void handleSelectedRunExport(mode);
+              },
+              canDownloadPathway: Boolean(showPathway && !selectedRunStale && !comparison && pathway && pathway.screens.length > 0),
+              onDownloadPathway: (format) => {
+                pathwayDownloadRef.current?.(format);
+              },
+            }}
+            onNavigate={onNavigateStage}
+          />
+        }
         right={
           <>
             {liveMessage ? (
@@ -3176,6 +3202,7 @@ export function AnalysisScreen({
             bulkDeletePending={bulkDeletePending}
             bulkExportPending={bulkExportPending}
             duplicateRunPending={duplicateRunPending}
+            exportRunPending={exportRunPending}
             expandedTaskRunId={expandedTaskRunId}
             videoListFocus={videoListFocus}
             groupedTaskItems={groupedTaskItems}
@@ -3647,6 +3674,7 @@ export function AnalysisScreen({
               <PathwayPanel
                 busyExternal={bulkCandidatePending}
                 commandsEnabled={!selectedRunStale}
+                downloadHandlerRef={pathwayDownloadRef}
                 focusRequest={pathwayFocus}
                 onGoToSteps={handleShowInSteps}
                 onOpenAbout={onOpenAbout}

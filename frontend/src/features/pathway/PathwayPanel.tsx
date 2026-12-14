@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 
 import { mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
 import interItalicUrl from '../../assets/fonts/InterVariable-Italic.ttf?url';
@@ -52,6 +52,7 @@ import { argNumber, type CommandHandler } from '../../lib/commands';
 interface PathwayPanelProps {
   busyExternal?: boolean;
   commandsEnabled: boolean;
+  downloadHandlerRef?: MutableRefObject<((format: 'png' | 'svg') => void) | null>;
   focusRequest?: PathwayFocusRequest | null;
   onGoToSteps: (candidateId?: string) => void;
   /** Opens the about panel at the bottom right, where the tutorial stays within reach. */
@@ -144,6 +145,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function PathwayPanel({
   busyExternal = false,
   commandsEnabled,
+  downloadHandlerRef,
   focusRequest,
   onGoToSteps,
   onOpenAbout,
@@ -449,6 +451,19 @@ export function PathwayPanel({
       setDownloading(null);
     }
   }
+
+  useEffect(() => {
+    if (!downloadHandlerRef) return;
+    downloadHandlerRef.current =
+      pathway && pathway.screens.length > 0 && !updating && !downloading
+        ? (format) => {
+            void handleDownload(format);
+          }
+        : null;
+    return () => {
+      downloadHandlerRef.current = null;
+    };
+  });
 
   function openTutorial() {
     track({ kind: 'tutorial_opened', from: invite ? 'invitation' : 'pathway' });
