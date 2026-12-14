@@ -54,6 +54,12 @@ test('short forms are typed as they are, names in any case, and a number alone i
   assert.equal(findCommand('darkmode')?.name, 'theme');
   assert.equal(findCommand('backdrop')?.name, 'backdrop');
   assert.equal(findCommand('bg')?.name, 'backdrop');
+  assert.equal(findCommand('deleteproject')?.name, 'deleteproject');
+  assert.equal(findCommand('rmproject')?.name, 'deleteproject');
+  assert.equal(findCommand('deleterun')?.name, 'deleterun');
+  assert.equal(findCommand('rmrun')?.name, 'deleterun');
+  assert.equal(findCommand('deleteruns')?.name, 'deleterun');
+  assert.equal(findCommand('rmruns')?.name, 'deleterun');
   for (const key of ['j', 'k', 'i', 'l']) assert.equal(findCommand(key), null);
   assert.equal(findCommand('w')?.name, 'export');
   assert.equal(findCommand('q')?.name, 'closepreview');
@@ -174,6 +180,12 @@ test('what an argument needs is said before Enter, including semantic step keywo
   assert.equal(argProblem(findCommand('backdrop')!, 'scan', []), null);
   assert.equal(argProblem(findCommand('backdrop')!, 'topo', []), null);
   assert.notEqual(argProblem(findCommand('backdrop')!, 'matrix', []), null);
+  assert.equal(argProblem(findCommand('deleteproject')!, '', []), null);
+  assert.equal(argProblem(findCommand('deleteproject')!, 'Demo', ['Demo', 'Other']), null);
+  assert.equal(argProblem(findCommand('deleterun')!, '', []), null);
+  assert.equal(argProblem(findCommand('deleterun')!, 'selected', []), null);
+  assert.equal(argProblem(findCommand('deleterun')!, 'all', []), null);
+  assert.equal(argProblem(findCommand('deleterun')!, '2', ['run 2', '2', '#2', 'selected', 'all']), null);
   assert.equal(argProblem(findCommand('note')!, '', []), '/note needs text');
   assert.equal(argProblem(findCommand('size')!, 'fit', []), null);
   assert.equal(argProblem(findCommand('top')!, 'now', []), '/top takes nothing after it');
@@ -229,6 +241,9 @@ test('aliases accompany command suggestions and lead to the same contextual acti
   assert.equal(barState('/exp', lookup).items[0].line, '/export ');
   assert.deepEqual(barState('/exportfigure ', lookup).items.map((item) => item.label), ['png', 'svg']);
   assert.deepEqual(barState('/w ', lookup).items.map((item) => item.line), ['/w accepted', '/w all']);
+  const deleteLookup = here({ deleteproject: { run }, deleterun: { run } });
+  assert.deepEqual(barState('/rm', deleteLookup).items.map((item) => item.line), ['/deleterun ', '/deleteproject ']);
+  assert.deepEqual(barState('/delete', deleteLookup).items.map((item) => item.line), ['/deleterun ', '/deleteproject ']);
 });
 
 test('once the name is typed: choices, substring matching, current flag, and step details', () => {

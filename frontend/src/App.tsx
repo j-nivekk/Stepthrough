@@ -72,7 +72,7 @@ import {
   getEntryBackdropState,
 } from './lib/entryBackdrop';
 import { CommandBar } from './components/CommandBar';
-import { formatCalendarDate } from './lib/formatters';
+import { formatCalendarDate, formatRunTitle } from './lib/formatters';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
 import { reviewNumbers, returnsTo } from './lib/stepNumbers';
 import { formatSize, isVisitor, uploadProblem } from './lib/visitors';
@@ -878,6 +878,7 @@ function App({ session, onSessionChange }: AppProps) {
           queryClient.removeQueries({ queryKey: ['run', selectedRunId] });
         }
         setSelectedProjectId(null);
+        setProjectStage('projects');
         setPendingAnalysisProjectId(null);
         setSelectedRecordingId(null);
         setVideoListFocus(null);
@@ -1432,7 +1433,7 @@ function App({ session, onSessionChange }: AppProps) {
     deleteRecordingMutation.mutate({ recordingId });
   }
 
-  async function confirmDeleteProject(projectId: string, projectName: string) {
+  async function confirmDeleteProject(projectId: string, projectName: string): Promise<boolean> {
     const confirmed = await confirm({
       // In a shared account everyone sees everyone's projects, so there the question says whose project to delete.
       ...(isShared
@@ -1450,10 +1451,15 @@ function App({ session, onSessionChange }: AppProps) {
       danger: true,
     });
     if (!confirmed) {
-      return;
+      return false;
     }
     clearAnalysisMessages();
-    deleteProjectMutation.mutate({ projectId });
+    try {
+      await deleteProjectMutation.mutateAsync({ projectId });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** The whole project as one file, videos included (backend/app/project_file.py): the browser's own download.
@@ -1843,11 +1849,16 @@ function App({ session, onSessionChange }: AppProps) {
     }
 
     const activeTasks = tasks.filter((item) => activeRunStatuses.includes(item.run.status));
-    const confirmCopy = activeTasks.length
-      ? `delete ${tasks.length} selected ${tasks.length === 1 ? 'task' : 'tasks'}? ${activeTasks.length} active ${
-          activeTasks.length === 1 ? 'task will' : 'tasks will'
-        } be ended first, then deleted.`
-      : `delete ${tasks.length} selected ${tasks.length === 1 ? 'task' : 'tasks'}?`;
+    const singleRunLabel = tasks.length === 1 ? formatRunTitle(tasks[0].run) : null;
+    const confirmCopy = singleRunLabel
+      ? activeTasks.length
+        ? `delete ${singleRunLabel}? this active task will be ended first, then deleted.`
+        : `delete ${singleRunLabel}?`
+      : activeTasks.length
+        ? `delete ${tasks.length} tasks? ${activeTasks.length} active ${
+            activeTasks.length === 1 ? 'task will' : 'tasks will'
+          } be ended first, then deleted.`
+        : `delete ${tasks.length} tasks?`;
     if (!(await confirm({ message: confirmCopy, confirmLabel: 'delete', danger: true }))) {
       return null;
     }
@@ -2022,6 +2033,26 @@ function App({ session, onSessionChange }: AppProps) {
         if (!project) return { problem: 'give a project name' };
         if ('problem' in project) return project;
         return downloadProjectFile(project.id);
+      },
+    } : undefined,
+    deleteproject: commandProjects.length || selectedProjectSummary ? {
+      choices: projectChoices,
+      current: () => selectedProjectSummary?.name ?? null,
+      check: (name) => {
+        if (deleteProjectMutation.isPending) return 'a project is being deleted';
+        return !name && !selectedProjectSummary ? 'give a project name' : null;
+      },
+      describe: (name) => {
+        const project = name ? namedProject(name) : selectedProjectSummary;
+        return project && !('problem' in project) ? `delete ${project.name}` : null;
+      },
+      run: async (name) => {
+        if (deleteProjectMutation.isPending) return { problem: 'a project is being deleted' };
+        const project = name ? namedProject(name) : selectedProjectSummary;
+        if (!project) return { problem: 'give a project name' };
+        if ('problem' in project) return project;
+        const deleted = await confirmDeleteProject(project.id, project.name);
+        return deleted ? `deleted ${project.name}` : undefined;
       },
     } : undefined,
     settings: { run: () => setCornerPanel('settings') },

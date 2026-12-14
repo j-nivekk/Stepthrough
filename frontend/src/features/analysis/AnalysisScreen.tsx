@@ -2283,6 +2283,70 @@ export function AnalysisScreen({
     return stepName(step);
   }
 
+  const runChoices = () =>
+    recordingRuns.flatMap((item) => {
+      const review = summarizeRunReview(item.run);
+      const title = runTitleOf(item.run);
+      const number = runNumberOf(item.run);
+      const numberLabel = formatRunNumber(item.run, number);
+      const duplicate = recordingRuns.some((other) => other !== item && runTitleOf(other.run) === title);
+      const progress =
+        item.run.status === 'completed' && review
+          ? `${review.reviewed} of ${review.total} reviewed`
+          : item.run.status.replace('_', ' ');
+      const numbered =
+        number === undefined
+          ? []
+          : [
+              { value: String(number), suggest: false },
+              { value: `#${number}`, suggest: false },
+            ];
+      return duplicate || title === numberLabel
+        ? [{ value: numberLabel, note: duplicate ? `${title}, ${progress}` : progress }, ...numbered]
+        : [{ value: title, note: `${numberLabel}, ${progress}` }, ...numbered, { value: numberLabel, suggest: false }];
+    });
+
+  function resolveRecordingRun(value: string): AnalysisTaskItem | null {
+    const trimmed = value.trim();
+    const lower = trimmed.toLowerCase();
+    const number = /^#?(\d+)$/.exec(lower.replace(/^run\s+/, ''));
+    const named = recordingRuns.filter((entry) => runTitleOf(entry.run) === trimmed);
+    return (
+      (number
+        ? recordingRuns.find((entry) => runNumberOf(entry.run) === Number(number[1]))
+        : named.length === 1
+          ? named[0]
+          : undefined) ?? null
+    );
+  }
+
+  function resolveDeleteRuns(value: string): { runIds: string[]; label: string } | { problem: string } {
+    const trimmed = value.trim();
+    const lower = trimmed.toLowerCase();
+    if (!trimmed) {
+      if (!selectedRun) return { problem: 'open a run or name one to delete' };
+      return { runIds: [selectedRun.summary.id], label: runTitleOf(selectedRun.summary) };
+    }
+    if (lower === 'selected') {
+      if (!selectedTaskRunIds.length) return { problem: 'select runs in the tasks list first' };
+      return {
+        runIds: selectedTaskRunIds,
+        label: `${selectedTaskRunIds.length} selected ${selectedTaskRunIds.length === 1 ? 'run' : 'runs'}`,
+      };
+    }
+    if (lower === 'all') {
+      if (!recordingRuns.length) return { problem: 'the selected video has no runs' };
+      const filename = selectedRecordingSummary?.filename ?? 'this video';
+      return {
+        runIds: recordingRuns.map((item) => item.run.id),
+        label: `all ${recordingRuns.length} ${recordingRuns.length === 1 ? 'run' : 'runs'} of ${filename}`,
+      };
+    }
+    const item = resolveRecordingRun(trimmed);
+    if (!item) return { problem: `there is no run ${trimmed} of this video` };
+    return { runIds: [item.run.id], label: runTitleOf(item.run) };
+  }
+
   const commandHandlers: CommandHandlers = {
     // the analysis page
     video: recordings.length ? {
@@ -2320,22 +2384,7 @@ export function AnalysisScreen({
     },
     run: recordingRuns.length
       ? {
-          choices: () =>
-            recordingRuns.flatMap((item) => {
-              const review = summarizeRunReview(item.run);
-              const title = runTitleOf(item.run);
-              const number = runNumberOf(item.run);
-              const numberLabel = formatRunNumber(item.run, number);
-              const duplicate = recordingRuns.some((other) => other !== item && runTitleOf(other.run) === title);
-              const progress = item.run.status === 'completed' && review ? `${review.reviewed} of ${review.total} reviewed` : item.run.status.replace('_', ' ');
-              const numbered = number === undefined ? [] : [
-                { value: String(number), suggest: false },
-                { value: `#${number}`, suggest: false },
-              ];
-              return duplicate || title === numberLabel
-                ? [{ value: numberLabel, note: duplicate ? `${title}, ${progress}` : progress }, ...numbered]
-                : [{ value: title, note: `${numberLabel}, ${progress}` }, ...numbered, { value: numberLabel, suggest: false }];
-            }),
+          choices: runChoices,
           current: () => (selectedRun ? runTitleOf(selectedRun.summary) : null),
           run: (value) => {
             const lower = value.trim().toLowerCase();
@@ -2347,12 +2396,58 @@ export function AnalysisScreen({
               item = recordingRuns[index];
               if (!item) return { problem: lower === 'next' ? 'this is the last run of the video' : 'this is the first run of the video' };
             } else {
-              const number = /^#?(\d+)$/.exec(lower.replace(/^run\s+/, ''));
-              const named = recordingRuns.filter((entry) => runTitleOf(entry.run) === value);
-              item = number ? recordingRuns.find((entry) => runNumberOf(entry.run) === Number(number[1])) : named.length === 1 ? named[0] : undefined;
+              item = resolveRecordingRun(value) ?? undefined;
               if (!item) return { problem: `there is no run ${value} of this video` };
             }
             return openRun(item);
+          },
+        }
+      : undefined,
+    deleterun: recordingRuns.length || selectedTaskRunIds.length || selectedRun
+      ? {
+          choices: () => [
+            ...runChoices(),
+            selectedTaskRunIds.length
+              ? {
+                  value: 'selected',
+                  note: `${selectedTaskRunIds.length} selected ${selectedTaskRunIds.length === 1 ? 'run' : 'runs'}`,
+                }
+              : { value: 'selected', note: 'select runs in the tasks list first', suggest: false },
+            recordingRuns.length
+              ? {
+                  value: 'all',
+                  note: `all ${recordingRuns.length} ${recordingRuns.length === 1 ? 'run' : 'runs'} of ${
+                    selectedRecordingSummary?.filename ?? 'this video'
+                  }`,
+                }
+              : { value: 'all', note: 'the selected video has no runs', suggest: false },
+          ],
+          current: () => (selectedRun ? runTitleOf(selectedRun.summary) : null),
+          check: (value) => {
+            if (bulkDeletePending) return 'a task deletion is in progress';
+            const found = resolveDeleteRuns(value);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (value) => {
+            const found = resolveDeleteRuns(value);
+            return 'problem' in found ? null : `delete ${found.label}`;
+          },
+          run: async (value) => {
+            if (bulkDeletePending) return { problem: 'a task deletion is in progress' };
+            const found = resolveDeleteRuns(value);
+            if ('problem' in found) return found;
+            const failedRunIds = await onDeleteSelectedRuns(found.runIds);
+            if (failedRunIds === null) return undefined;
+            const failedSet = new Set(failedRunIds);
+            const deletedIds = found.runIds.filter((id) => !failedSet.has(id));
+            if (deletedIds.length) {
+              const deletedSet = new Set(deletedIds);
+              setSelectedTaskRunIds((current) => current.filter((id) => !deletedSet.has(id)));
+            }
+            if (!deletedIds.length) return { problem: 'could not delete the run' };
+            return deletedIds.length === 1 && found.runIds.length === 1
+              ? `deleted ${found.label}`
+              : `deleted ${deletedIds.length} ${deletedIds.length === 1 ? 'run' : 'runs'}`;
           },
         }
       : undefined,
@@ -3791,7 +3886,6 @@ export function AnalysisScreen({
                                 />
                                 <div className="candidate-timeline-preview-meta">
                                   <span className="candidate-timeline-preview-head">
-                                    <span className={`candidate-timeline-preview-dot ${timelineScrub.candidate.status}`} />
                                     <strong>
                                       {timelineScrub.candidate.candidate_origin === 'manual' ? 'manual ' : ''}
                                       {stepNumbers.get(timelineScrub.candidate.id)?.name ?? 'step'}

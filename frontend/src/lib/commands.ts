@@ -72,6 +72,14 @@ export const COMMANDS: readonly CommandSpec[] = [
     summary: 'download a project file with its videos and runs',
     arg: { label: 'project name', kind: 'choice', optional: true },
   },
+  {
+    name: 'deleteproject',
+    aliases: ['rmproject'],
+    group: 'everywhere',
+    summary: 'delete a project and its videos and runs',
+    keywords: ['delete', 'rm', 'remove'],
+    arg: { label: 'project name', kind: 'choice', optional: true },
+  },
   { name: 'settings', group: 'everywhere', summary: 'open settings' },
   {
     name: 'theme',
@@ -106,6 +114,14 @@ export const COMMANDS: readonly CommandSpec[] = [
     group: 'analysis',
     summary: 'open a run of the video',
     arg: { label: 'number or name', kind: 'choice', choices: ['next', 'previous'] },
+  },
+  {
+    name: 'deleterun',
+    aliases: ['rmrun', 'deleteruns', 'rmruns'],
+    group: 'analysis',
+    summary: 'delete a run, selected runs, or all runs of the video',
+    keywords: ['delete', 'rm', 'remove', 'task', 'tasks'],
+    arg: { label: 'run, selected or all', kind: 'choice', choices: ['selected', 'all'], optional: true },
   },
   {
     name: 'tasks',

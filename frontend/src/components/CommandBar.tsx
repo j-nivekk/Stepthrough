@@ -492,7 +492,6 @@ export function CommandBar() {
             <div aria-live="assertive" className="command-bar-confirm" role="alert">
               <div className="command-bar-inner command-bar-confirm-inner">
                 <span className="command-bar-confirm-prompt">
-                  <span aria-hidden="true" className="command-bar-confirm-dot" />
                   {pendingConfirm.prompt}
                 </span>
                 <span className="command-bar-confirm-actions">
@@ -625,7 +624,6 @@ function CommandPreviewStrip({ preview }: { preview: CommandPreview }) {
             ) : null}
             <div className="command-bar-preview-copy">
               <span className="command-bar-preview-head">
-                {items[0].status ? <span aria-hidden="true" className={`command-bar-preview-dot ${items[0].status}`} /> : null}
                 <strong className="command-bar-preview-label">{items[0].label}</strong>
                 {items[0].title ? <span className="command-bar-preview-title">{items[0].title}</span> : null}
               </span>
@@ -646,7 +644,6 @@ function CommandPreviewStrip({ preview }: { preview: CommandPreview }) {
                     {item.imageUrl ? <img alt="" src={item.imageUrl} /> : null}
                   </div>
                   <span className="command-bar-preview-thumb-caption">
-                    {item.status ? <span aria-hidden="true" className={`command-bar-preview-dot ${item.status}`} /> : null}
                     <span>{item.label}</span>
                   </span>
                 </div>
@@ -690,7 +687,6 @@ function SuggestionRow({ item, active, id, onChoose }: { item: Suggestion; activ
         <span className="command-bar-where">{item.elsewhere}</span>
       ) : item.current ? (
         <span className="command-bar-now">
-          <span aria-hidden="true" className="command-bar-now-dot" />
           now
         </span>
       ) : null}

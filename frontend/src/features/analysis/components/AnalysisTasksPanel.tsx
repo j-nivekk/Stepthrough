@@ -557,7 +557,6 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
             <span className="analysis-task-group-count">
               {isCollapsed && liveCount ? (
                 <span className="analysis-task-group-live">
-                  <span aria-hidden="true" className="analysis-task-group-live-dot" />
                   {liveCount} running
                 </span>
               ) : null}
