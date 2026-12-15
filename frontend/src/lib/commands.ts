@@ -156,110 +156,110 @@ const oneOf = (label: string, ...choices: string[]): ArgSpec => ({ label, kind: 
 /** Every command, in the order the bar lists them when nothing narrows them down. */
 export const COMMANDS: readonly CommandSpec[] = [
   // ── open ──
-  { id: 'step', verb: 'open', object: 'step', bare: true, former: ['step', 'firststep', 'laststep'], group: 'steps', summary: 'a step or screen (or type its number alone)', arg: { label: 'number, s#, c#, first, last…', kind: 'steps', choices: ['next', 'previous', 'first', 'last', 'pending'] } },
+  { id: 'step', verb: 'open', object: 'step', bare: true, former: ['step', 'firststep', 'laststep'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'a step or screen (or type its number alone)', arg: { label: 'number, s#, c#, first, last…', kind: 'steps', choices: ['next', 'previous', 'first', 'last', 'pending'] } },
   { id: 'steps', verb: 'open', object: 'steps', former: ['steps'], group: 'pathway', summary: 'the steps of this run' },
   { id: 'pathway', verb: 'open', object: 'pathway', former: ['pathway'], group: 'steps', summary: 'the pathway of this run' },
-  { id: 'phases', verb: 'open', object: 'phases', former: ['phases'], group: 'pathway', summary: 'the list of phases' },
-  { id: 'run', verb: 'open', object: 'run', former: ['run'], group: 'analysis', summary: 'a run of the video', arg: { label: 'number or name', kind: 'choice', choices: ['next', 'previous'] } },
-  { id: 'details', verb: 'open', object: 'task details', also: ['details'], group: 'analysis', summary: 'the details of a run in the tasks list', arg: { label: 'run', kind: 'choice', optional: true } },
+  { id: 'phases', verb: 'open', object: 'phases', former: ['phases'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'the list of phases' },
+  { id: 'run', verb: 'open', object: 'run', former: ['run'], group: 'analysis', place: 'with a run of the video', summary: 'a run of the video', arg: { label: 'number or name', kind: 'choice', choices: ['next', 'previous'] } },
+  { id: 'details', verb: 'open', object: 'task details', also: ['details'], group: 'analysis', place: 'with a run of the video', summary: 'the details of a run in the tasks list', arg: { label: 'run', kind: 'choice', optional: true } },
   { id: 'video', verb: 'open', object: 'video', former: ['video'], group: 'analysis', summary: 'a video of the project', arg: { label: 'name', kind: 'choice' } },
   { id: 'preview', verb: 'open', object: 'preview', former: ['preview'], group: 'analysis', summary: 'the video preview', arg: { label: 'video name', kind: 'choice', optional: true } },
-  { id: 'goto', verb: 'open', object: 'section', bare: true, group: 'analysis', summary: 'a section of the analysis page', arg: { label: 'section', kind: 'choice', choices: ['videos', 'parameters', 'tasks'] } },
-  { id: 'fold', verb: 'open', object: 'review', former: ['fold', 'review'], group: 'analysis', summary: 'review mode', keywords: ['hide', 'setup', 'layout'] },
-  { id: 'unfold', verb: 'open', object: 'workspace', former: ['unfold', 'workspace'], group: 'analysis', summary: 'workspace mode', keywords: ['show', 'setup', 'layout'] },
+  { id: 'goto', verb: 'open', object: 'section', bare: true, group: 'analysis', place: 'on the analysis page', summary: 'a section of the analysis page', arg: { label: 'section', kind: 'choice', choices: ['videos', 'parameters', 'tasks'] } },
+  { id: 'fold', verb: 'open', object: 'review', former: ['fold', 'review'], group: 'analysis', place: 'with a finished run open', summary: 'review mode', keywords: ['hide', 'setup', 'layout'] },
+  { id: 'unfold', verb: 'open', object: 'workspace', former: ['unfold', 'workspace'], group: 'analysis', place: 'with a finished run open', summary: 'workspace mode', keywords: ['show', 'setup', 'layout'] },
   { id: 'areas', verb: 'open', object: 'ignore areas', also: ['areas'], group: 'parameters', summary: 'draw the areas to ignore', keywords: ['draw', 'mask'] },
-  { id: 'project', verb: 'open', object: 'project', former: ['project'], group: 'everywhere', summary: 'a project', arg: { label: 'name', kind: 'choice' } },
+  { id: 'project', verb: 'open', object: 'project', former: ['project'], group: 'everywhere', place: 'once there is a project', summary: 'a project', arg: { label: 'name', kind: 'choice' } },
   { id: 'projects', verb: 'open', object: 'projects', former: ['projects'], group: 'everywhere', summary: 'the list of projects' },
   { id: 'import', verb: 'open', object: 'import', group: 'everywhere', summary: 'the import page' },
-  { id: 'analysis', verb: 'open', object: 'analysis', former: ['analysis'], group: 'everywhere', summary: 'the analysis page' },
+  { id: 'analysis', verb: 'open', object: 'analysis', former: ['analysis'], group: 'everywhere', place: 'in an open project with videos', summary: 'the analysis page' },
   { id: 'settings', verb: 'open', object: 'settings', former: ['settings'], group: 'everywhere', summary: 'the settings panel' },
   { id: 'about', verb: 'open', object: 'about', former: ['about'], group: 'everywhere', summary: 'the about panel' },
-  { id: 'account', verb: 'open', object: 'account', group: 'everywhere', summary: 'your account' },
-  { id: 'users', verb: 'open', object: 'admin panel', also: ['users', 'admin'], group: 'everywhere', summary: 'accounts and server settings' },
+  { id: 'account', verb: 'open', object: 'account', group: 'everywhere', place: 'when signed in', summary: 'your account' },
+  { id: 'users', verb: 'open', object: 'admin panel', also: ['users', 'admin'], group: 'everywhere', place: 'for admins', summary: 'accounts and server settings' },
   { id: 'guide', verb: 'open', object: 'guide', former: ['tutorial'], group: 'everywhere', summary: 'a guide', keywords: ['tutorial', 'how it works'], arg: oneOf('guide', 'how it works', 'pathways', "what's new") },
   { id: 'top', verb: 'open', object: 'top', short: ['gg'], former: ['top'], group: 'everywhere', summary: 'the top of the page', keywords: ['scroll'] },
   { id: 'end', verb: 'open', object: 'bottom', also: ['end'], short: ['G'], former: ['end'], group: 'everywhere', summary: 'the bottom of the page', keywords: ['scroll'] },
   // ── next, previous, close ──
   { id: 'nextstep', verb: 'next', plain: 'step', former: ['nextstep'], short: ['n'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the next step or screen' },
   { id: 'pending', verb: 'next', object: 'pending', also: ['undecided'], former: ['pending'], group: 'steps', summary: 'the next step not yet decided' },
-  { id: 'nextrun', does: 'run', fixed: 'next', verb: 'next', object: 'run', group: 'analysis', summary: 'the next run in the list' },
+  { id: 'nextrun', does: 'run', fixed: 'next', verb: 'next', object: 'run', group: 'analysis', place: 'with a run of the video', summary: 'the next run in the list' },
   { id: 'nextvideo', verb: 'next', object: 'video', group: 'analysis', summary: 'the next video in the list' },
   { id: 'prevstep', verb: 'previous', plain: 'step', former: ['prevstep'], short: ['N'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the step or screen before' },
-  { id: 'prevrun', does: 'run', fixed: 'previous', verb: 'previous', object: 'run', group: 'analysis', summary: 'the run before in the list' },
+  { id: 'prevrun', does: 'run', fixed: 'previous', verb: 'previous', object: 'run', group: 'analysis', place: 'with a run of the video', summary: 'the run before in the list' },
   { id: 'prevvideo', verb: 'previous', object: 'video', group: 'analysis', summary: 'the video before in the list' },
   { id: 'closepreview', verb: 'close', object: 'preview', short: ['q'], former: ['closepreview'], group: 'playback', summary: 'the video preview', keywords: ['hide', 'video'] },
   { id: 'closecomparison', verb: 'close', object: 'comparison', group: 'analysis', place: 'while comparing runs', summary: 'the comparison of runs' },
   // ── review ──
-  { id: 'accept', verb: 'accept', short: ['a'], group: 'steps', summary: 'accept steps', arg: { label: 'steps, all, shown, pending…', kind: 'steps', choices: ['all', 'shown', 'pending', 'rejected', 'selected'], optional: true } },
-  { id: 'reject', verb: 'reject', short: ['r'], group: 'steps', summary: 'reject steps', arg: { label: 'steps, all, shown, pending…', kind: 'steps', choices: ['all', 'shown', 'pending', 'accepted', 'selected'], optional: true } },
-  { id: 'reset', verb: 'reset', plain: 'steps', short: ['u'], group: 'steps', summary: 'steps back to undecided', arg: { label: 'steps, all, shown, accepted…', kind: 'steps', choices: ['all', 'shown', 'accepted', 'rejected', 'selected'], optional: true } },
+  { id: 'accept', verb: 'accept', short: ['a'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'accept steps', arg: { label: 'steps, all, shown, pending…', kind: 'steps', choices: ['all', 'shown', 'pending', 'rejected', 'selected'], optional: true } },
+  { id: 'reject', verb: 'reject', short: ['r'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'reject steps', arg: { label: 'steps, all, shown, pending…', kind: 'steps', choices: ['all', 'shown', 'pending', 'accepted', 'selected'], optional: true } },
+  { id: 'reset', verb: 'reset', plain: 'steps', short: ['u'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'steps back to undecided', arg: { label: 'steps, all, shown, accepted…', kind: 'steps', choices: ['all', 'shown', 'accepted', 'rejected', 'selected'], optional: true } },
   { id: 'defaults', verb: 'reset', object: 'parameters', former: ['defaults'], group: 'parameters', summary: 'parameters back to their defaults', keywords: ['defaults', 'preset', 'factory'], arg: { ...oneOf('project, universal or factory', 'project', 'universal', 'factory'), optional: true } },
   { id: 'select', verb: 'select', plain: 'steps', short: ['x'], group: 'steps', summary: 'select steps', arg: { label: 'steps, all, none, invert, pending…', kind: 'steps', choices: ['all', 'none', 'invert', 'pending', 'accepted', 'rejected'], optional: true } },
-  { id: 'selectruns', verb: 'select', object: 'runs', also: ['tasks'], group: 'analysis', summary: 'select runs in the tasks list', arg: { label: 'run numbers, all or none', kind: 'text' } },
-  { id: 'find', verb: 'find', group: 'steps', summary: 'steps with this text on the screen', keywords: ['search', 'ocr', 'text'], arg: { label: 'text', kind: 'text', optional: true } },
+  { id: 'selectruns', verb: 'select', object: 'runs', also: ['tasks'], group: 'analysis', place: 'on the analysis page, once there is a run', summary: 'select runs in the tasks list', arg: { label: 'run numbers, all or none', kind: 'text' } },
+  { id: 'find', verb: 'find', group: 'steps', place: 'in the steps, once text is read', summary: 'steps with this text on the screen', keywords: ['search', 'ocr', 'text'], arg: { label: 'text', kind: 'text', optional: true } },
   { id: 'filter', verb: 'filter', object: 'steps', bare: true, group: 'steps', summary: 'which steps show', arg: oneOf('filter', 'all', 'pending', 'accepted', 'rejected') },
-  { id: 'tasks', verb: 'filter', object: 'runs', also: ['tasks'], bare: true, former: ['tasks'], group: 'analysis', summary: 'which runs show in the tasks list', arg: oneOf('filter', 'all', 'active', 'completed', 'failed') },
-  { id: 'note', verb: 'note', group: 'steps', summary: 'annotate the active step', arg: { label: 'text', kind: 'text' } },
-  { id: 'popup', verb: 'popup', group: 'steps', summary: 'the active or selected steps as a pop-up', keywords: ['modal', 'overlay', 'dialog'], arg: onOff() },
-  { id: 'same', verb: 'stack', lead: ['onto', 'on'], former: ['same'], group: 'steps', summary: 'the active step with an earlier one, or auto', keywords: ['screen', 'automatic', 'onto'], arg: { label: 'step, screen or auto', kind: 'steps', choices: ['auto'] } },
-  { id: 'newscreen', verb: 'unstack', former: ['newscreen'], group: 'steps', summary: 'the active step as a screen of its own', keywords: ['new screen'], arg: { ...oneOf('all or visits', 'all', 'visits'), optional: true } },
-  { id: 'showsteps', verb: 'show', object: 'in steps', group: 'pathway', summary: 'the selected box or step in the steps' },
-  { id: 'showpathway', verb: 'show', object: 'in pathway', group: 'steps', summary: 'the active step in the pathway' },
-  { id: 'showlabel', verb: 'show', object: 'label', bare: true, group: 'steps', summary: 'steps with a label hidden before', arg: oneOf('label', ...STEP_LABELS, 'all') },
-  { id: 'hidelabel', verb: 'hide', object: 'label', bare: true, group: 'steps', summary: 'steps with a label, such as scroll', arg: oneOf('label', ...STEP_LABELS) },
-  { id: 'editsteps', verb: 'edit', object: 'steps', group: 'pathway', summary: 'the steps of the selected box' },
-  { id: 'editphase', verb: 'edit', object: 'phase', group: 'pathway', summary: 'a phase in the pathway', arg: { label: 'phase', kind: 'choice', optional: true } },
-  { id: 'returnto', verb: 'return', lead: ['to'], group: 'pathway', summary: 'where the walkthrough goes back to after the selected box', arg: { label: 'screen, or none', kind: 'steps', choices: ['none'] } },
-  { id: 'carryover', verb: 'carry', object: 'over', group: 'analysis', place: 'while comparing runs', summary: 'bring the review of the left run over to the right one' },
+  { id: 'tasks', verb: 'filter', object: 'runs', also: ['tasks'], bare: true, former: ['tasks'], group: 'analysis', place: 'on the analysis page', summary: 'which runs show in the tasks list', arg: oneOf('filter', 'all', 'active', 'completed', 'failed') },
+  { id: 'note', verb: 'note', group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'annotate the active step', arg: { label: 'text', kind: 'text' } },
+  { id: 'popup', verb: 'popup', group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the active or selected steps as a pop-up', keywords: ['modal', 'overlay', 'dialog'], arg: onOff() },
+  { id: 'same', verb: 'stack', lead: ['onto', 'on'], former: ['same'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the active step with an earlier one, or auto', keywords: ['screen', 'automatic', 'onto'], arg: { label: 'step, screen or auto', kind: 'steps', choices: ['auto'] } },
+  { id: 'newscreen', verb: 'unstack', former: ['newscreen'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the active step as a screen of its own', keywords: ['new screen'], arg: { ...oneOf('all or visits', 'all', 'visits'), optional: true } },
+  { id: 'showsteps', verb: 'show', object: 'in steps', group: 'pathway', place: 'in a pathway with accepted steps', summary: 'the selected box or step in the steps' },
+  { id: 'showpathway', verb: 'show', object: 'in pathway', group: 'steps', place: 'with an accepted step active, in the steps', summary: 'the active step in the pathway' },
+  { id: 'showlabel', verb: 'show', object: 'label', bare: true, group: 'steps', place: 'in the steps, when the run has labels', summary: 'steps with a label hidden before', arg: oneOf('label', ...STEP_LABELS, 'all') },
+  { id: 'hidelabel', verb: 'hide', object: 'label', bare: true, group: 'steps', place: 'in the steps, when the run has labels', summary: 'steps with a label, such as scroll', arg: oneOf('label', ...STEP_LABELS) },
+  { id: 'editsteps', verb: 'edit', object: 'steps', group: 'pathway', place: 'in a pathway with accepted steps', summary: 'the steps of the selected box' },
+  { id: 'editphase', verb: 'edit', object: 'phase', group: 'pathway', place: 'in a pathway with accepted steps', summary: 'a phase in the pathway', arg: { label: 'phase', kind: 'choice', optional: true } },
+  { id: 'returnto', verb: 'return', lead: ['to'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'where the walkthrough goes back to after the selected box', arg: { label: 'screen, or none', kind: 'steps', choices: ['none'] } },
+  { id: 'carryover', verb: 'carry', object: 'over', group: 'analysis', place: 'while comparing two runs with review to carry over', summary: 'bring the review of the left run over to the right one' },
   // ── the video ──
   { id: 'play', verb: 'play', plain: 'video', group: 'playback', summary: 'the video' },
-  { id: 'playfrom', verb: 'play', object: 'step', short: ['p'], former: ['playfrom'], group: 'steps', summary: 'the video from the active step, or from another', keywords: ['from'], arg: { label: 'step', kind: 'steps', optional: true } },
+  { id: 'playfrom', verb: 'play', object: 'step', short: ['p'], former: ['playfrom'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the video from the active step, or from another', keywords: ['from'], arg: { label: 'step', kind: 'steps', optional: true } },
   { id: 'pause', verb: 'pause', group: 'playback', summary: 'the video' },
   { id: 'seek', verb: 'seek', plain: 'time', group: 'playback', summary: 'to a moment', arg: { label: 'time, as 1:23 or 83.5', kind: 'time' } },
   { id: 'frame', verb: 'seek', object: 'frame', former: ['frame'], group: 'playback', summary: 'some frames forward or back', arg: { label: '+n or -n', kind: 'frames', optional: true } },
   // ── make, change and take out ──
   { id: 'analyse', verb: 'analyse', group: 'analysis', summary: 'run analysis on the selected video', keywords: ['run analysis', 'start', 'detect'] },
-  { id: 'stoprun', verb: 'stop', object: 'run', group: 'analysis', summary: 'a run that is going', arg: { label: 'run', kind: 'choice', optional: true } },
-  { id: 'stopreading', verb: 'stop', object: 'reading', also: ['text', 'ocr'], group: 'steps', summary: 'reading the text of this run' },
+  { id: 'stoprun', verb: 'stop', object: 'run', group: 'analysis', place: 'while a run is going', summary: 'a run that is going', arg: { label: 'run', kind: 'choice', optional: true } },
+  { id: 'stopreading', verb: 'stop', object: 'reading', also: ['text', 'ocr'], group: 'steps', place: 'while the text of a run is being read', summary: 'reading the text of this run' },
   { id: 'readtext', verb: 'read', object: 'text', former: ['readtext'], group: 'steps', summary: 'the text of this run (asks first)', keywords: ['ocr'] },
-  { id: 'compare', verb: 'compare', object: 'runs', group: 'analysis', summary: 'two runs of the video side by side' },
+  { id: 'compare', verb: 'compare', object: 'runs', group: 'analysis', place: 'with two finished runs of a video', summary: 'two runs of the video side by side' },
   { id: 'newproject', verb: 'new', object: 'project', group: 'everywhere', summary: 'a project', arg: { label: 'name', kind: 'text', optional: true } },
-  { id: 'newphase', verb: 'new', object: 'phase', group: 'pathway', summary: 'a phase from the selected boxes or steps', arg: { label: 'name', kind: 'text', optional: true } },
+  { id: 'newphase', verb: 'new', object: 'phase', group: 'pathway', place: 'in a pathway with accepted steps', summary: 'a phase from the selected boxes or steps', arg: { label: 'name', kind: 'text', optional: true } },
   { id: 'mark', verb: 'new', object: 'step', former: ['mark'], group: 'playback', summary: 'a step at this moment of the video', keywords: ['mark', 'manual'] },
   { id: 'importvideos', verb: 'import', object: 'videos', group: 'everywhere', summary: 'choose videos to add to this project', keywords: ['upload', 'recording'] },
   { id: 'importproject', verb: 'import', object: 'project', group: 'everywhere', summary: 'choose a project file', keywords: ['upload', 'zip'] },
-  { id: 'export', verb: 'export', object: 'steps', bare: true, short: ['w'], former: ['exportrun'], group: 'analysis', summary: 'the steps of this run as a ZIP', keywords: ['zip'], arg: oneOf('accepted or all', 'accepted', 'all') },
-  { id: 'download', verb: 'export', object: 'pathway', also: ['figure'], bare: true, former: ['exportfigure', 'download'], group: 'pathway', summary: 'the pathway figure', keywords: ['svg', 'png', 'image'], arg: oneOf('png or svg', 'png', 'svg') },
-  { id: 'exportruns', verb: 'export', object: 'runs', also: ['tasks'], former: ['exportruns'], group: 'analysis', summary: 'several finished runs as ZIPs', arg: oneOf('selected, video or completed', 'selected', 'video', 'completed') },
-  { id: 'exportproject', verb: 'export', object: 'project', former: ['exportproject'], group: 'everywhere', summary: 'a project file with its videos and runs', arg: { label: 'project name', kind: 'choice', optional: true } },
-  { id: 'title', verb: 'rename', object: 'step', also: ['screen'], former: ['title'], group: 'steps', summary: 'title the active step', keywords: ['title'], arg: { label: 'title', kind: 'text' } },
-  { id: 'renamephase', verb: 'rename', object: 'phase', group: 'pathway', summary: 'a phase in the pathway', arg: { label: '‹phase› to ‹name›', kind: 'text' } },
-  { id: 'renamerun', verb: 'rename', object: 'run', group: 'analysis', summary: 'the open run', arg: { label: 'name, or ‹run› to ‹name›', kind: 'text' } },
+  { id: 'export', verb: 'export', object: 'steps', bare: true, short: ['w'], former: ['exportrun'], group: 'analysis', place: 'with a finished run open', summary: 'the steps of this run as a ZIP', keywords: ['zip'], arg: oneOf('accepted or all', 'accepted', 'all') },
+  { id: 'download', verb: 'export', object: 'pathway', also: ['figure'], bare: true, former: ['exportfigure', 'download'], group: 'pathway', place: 'in the pathway, once a figure is drawn', summary: 'the pathway figure', keywords: ['svg', 'png', 'image'], arg: oneOf('png or svg', 'png', 'svg') },
+  { id: 'exportruns', verb: 'export', object: 'runs', also: ['tasks'], former: ['exportruns'], group: 'analysis', place: 'with a finished run of the video', summary: 'several finished runs as ZIPs', arg: oneOf('selected, video or completed', 'selected', 'video', 'completed') },
+  { id: 'exportproject', verb: 'export', object: 'project', former: ['exportproject'], group: 'everywhere', place: 'once there is a project', summary: 'a project file with its videos and runs', arg: { label: 'project name', kind: 'choice', optional: true } },
+  { id: 'title', verb: 'rename', object: 'step', also: ['screen'], former: ['title'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'title the active step', keywords: ['title'], arg: { label: 'title', kind: 'text' } },
+  { id: 'renamephase', verb: 'rename', object: 'phase', group: 'pathway', place: 'in a pathway with accepted steps', summary: 'a phase in the pathway', arg: { label: '‹phase› to ‹name›', kind: 'text' } },
+  { id: 'renamerun', verb: 'rename', object: 'run', group: 'analysis', place: 'with a run of the video', summary: 'the open run', arg: { label: 'name, or ‹run› to ‹name›', kind: 'text' } },
   { id: 'renamevideo', verb: 'rename', object: 'video', group: 'analysis', summary: 'the selected video', arg: { label: 'name, or ‹video› to ‹name›', kind: 'text' } },
-  { id: 'renameproject', verb: 'rename', object: 'project', group: 'everywhere', summary: 'this project', arg: { label: 'name, or ‹project› to ‹name›', kind: 'text' } },
-  { id: 'duplicaterun', verb: 'duplicate', object: 'run', group: 'analysis', summary: 'a run, with its review', arg: { label: 'run', kind: 'choice', optional: true } },
-  { id: 'deletephase', verb: 'delete', object: 'phase', group: 'pathway', summary: 'a phase of the pathway', arg: { label: 'phase', kind: 'choice', optional: true } },
-  { id: 'deleterun', verb: 'delete', object: 'run', also: ['task'], former: ['deleterun', 'rmrun', 'deleteruns', 'rmruns'], group: 'analysis', summary: 'a run, the selected runs, or all runs of the video', arg: { label: 'run, selected or all', kind: 'choice', choices: ['selected', 'all'], optional: true } },
+  { id: 'renameproject', verb: 'rename', object: 'project', group: 'everywhere', place: 'once there is a project', summary: 'this project', arg: { label: 'name, or ‹project› to ‹name›', kind: 'text' } },
+  { id: 'duplicaterun', verb: 'duplicate', object: 'run', group: 'analysis', place: 'with a finished run of the video', summary: 'a run, with its review', arg: { label: 'run', kind: 'choice', optional: true } },
+  { id: 'deletephase', verb: 'delete', object: 'phase', group: 'pathway', place: 'in a pathway with accepted steps', summary: 'a phase of the pathway', arg: { label: 'phase', kind: 'choice', optional: true } },
+  { id: 'deleterun', verb: 'delete', object: 'run', also: ['task'], former: ['deleterun', 'rmrun', 'deleteruns', 'rmruns'], group: 'analysis', place: 'with a run of the video', summary: 'a run, the selected runs, or all runs of the video', arg: { label: 'run, selected or all', kind: 'choice', choices: ['selected', 'all'], optional: true } },
   { id: 'deletevideo', verb: 'delete', object: 'video', also: ['recording'], group: 'analysis', summary: 'a video and its runs', arg: { label: 'video name', kind: 'choice', optional: true } },
-  { id: 'deleteproject', verb: 'delete', object: 'project', former: ['deleteproject', 'rmproject'], group: 'everywhere', summary: 'a project and its videos and runs', arg: { label: 'project name', kind: 'choice', optional: true } },
+  { id: 'deleteproject', verb: 'delete', object: 'project', former: ['deleteproject', 'rmproject'], group: 'everywhere', place: 'once there is a project', summary: 'a project and its videos and runs', arg: { label: 'project name', kind: 'choice', optional: true } },
   { id: 'undo', verb: 'undo', group: 'pathway', summary: 'the last pathway change', keywords: ['revert'] },
   // ── set: the view ──
   { id: 'view', verb: 'set', object: 'view', former: ['view'], group: 'steps', summary: 'how the steps are laid out', keywords: ['layout'], arg: oneOf('layout', 'grid', 'list', 'gallery') },
   { id: 'size', verb: 'set', object: 'step size', also: ['size'], former: ['size'], group: 'steps', summary: 'size of the step images', arg: { label: 'pixels or fit', kind: 'number', unit: 'px', min: 120, max: 420, step: 20, fit: true } },
-  { id: 'zoom', verb: 'set', object: 'zoom', former: ['zoom'], group: 'pathway', summary: 'size of the figure', arg: { label: 'percent or fit', kind: 'number', unit: '%', min: 25, max: 150, step: 10, fit: true } },
-  { id: 'boxes', verb: 'set', object: 'boxes', former: ['boxes'], group: 'pathway', summary: 'what a box stands for', arg: oneOf('screens or steps', 'screens', 'steps') },
-  { id: 'notes', verb: 'set', object: 'notes', former: ['notes'], group: 'pathway', summary: 'where notes go', arg: oneOf('under, key or off', 'under', 'key', 'off') },
-  { id: 'detours', verb: 'set', object: 'detours', former: ['detours'], group: 'pathway', summary: 'optional detours', arg: oneOf('counted or out', 'counted', 'out') },
-  { id: 'times', verb: 'set', object: 'times', former: ['times'], group: 'pathway', summary: 'the time of each visit', arg: onOff() },
-  { id: 'legend', verb: 'set', object: 'legend', former: ['legend'], group: 'pathway', summary: 'title and legend', arg: onOff() },
-  { id: 'row', verb: 'set', object: 'row', group: 'pathway', summary: 'where the selected box goes', arg: oneOf('automatic, beside or below', 'automatic', 'beside', 'below') },
+  { id: 'zoom', verb: 'set', object: 'zoom', former: ['zoom'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'size of the figure', arg: { label: 'percent or fit', kind: 'number', unit: '%', min: 25, max: 150, step: 10, fit: true } },
+  { id: 'boxes', verb: 'set', object: 'boxes', former: ['boxes'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'what a box stands for', arg: oneOf('screens or steps', 'screens', 'steps') },
+  { id: 'notes', verb: 'set', object: 'notes', former: ['notes'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'where notes go', arg: oneOf('under, key or off', 'under', 'key', 'off') },
+  { id: 'detours', verb: 'set', object: 'detours', former: ['detours'], group: 'pathway', place: 'in a pathway with optional detours', summary: 'optional detours', arg: oneOf('counted or out', 'counted', 'out') },
+  { id: 'times', verb: 'set', object: 'times', former: ['times'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'the time of each visit', arg: onOff() },
+  { id: 'legend', verb: 'set', object: 'legend', former: ['legend'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'title and legend', arg: onOff() },
+  { id: 'row', verb: 'set', object: 'row', group: 'pathway', place: 'in a pathway with accepted steps', summary: 'where the selected box goes', arg: oneOf('automatic, beside or below', 'automatic', 'beside', 'below') },
   { id: 'speed', verb: 'set', object: 'speed', former: ['speed'], group: 'playback', summary: 'playback speed', arg: oneOf('speed', '0.5', '1', '1.5', '2') },
   { id: 'player', verb: 'set', object: 'video size', also: ['player'], former: ['player'], group: 'playback', summary: 'size of the video', arg: oneOf('size', 'small', 'medium', 'large') },
   // ── set: the parameters, as the panel names them ──
   { id: 'type', verb: 'set', object: 'recording type', also: ['type'], former: ['type'], group: 'parameters', summary: 'phone or tablet, or computer', arg: oneOf('type', 'phone', 'computer') },
   { id: 'min', verb: 'set', object: 'minimum time', also: ['minimum time on screen', 'min'], former: ['min'], group: 'parameters', summary: 'how long a screen must stay still', arg: { label: 'milliseconds', kind: 'number', unit: 'ms', min: 100, max: 10_000, step: 50 } },
   { id: 'change', verb: 'set', object: 'smallest change', also: ['change'], former: ['change'], group: 'parameters', summary: 'how much of the screen must change', arg: { label: 'percent', kind: 'number', unit: '%', min: 0.01, max: 25, step: 0.05 } },
-  { id: 'statusbar', verb: 'set', object: 'status bar', also: ['phone status bar', 'statusbar'], former: ['statusbar'], group: 'parameters', summary: 'the phone status bar', arg: oneOf('include or ignore', 'include', 'ignore') },
+  { id: 'statusbar', verb: 'set', object: 'status bar', also: ['phone status bar', 'statusbar'], former: ['statusbar'], group: 'parameters', place: 'for phone recordings, on the analysis page', summary: 'the phone status bar', arg: oneOf('include or ignore', 'include', 'ignore') },
   { id: 'scrolling', verb: 'set', object: 'scrolling', former: ['scrolling'], group: 'parameters', summary: 'each stop, or merge stops', arg: oneOf('each or merge', 'each', 'merge') },
   { id: 'typing', verb: 'set', object: 'group typing', also: ['typing'], former: ['typing'], group: 'parameters', summary: 'a burst of typing as one step', arg: onOff() },
   { id: 'opening', verb: 'set', object: 'opening screen', also: ['opening'], former: ['opening'], group: 'parameters', summary: 'the first screen as step 0', arg: onOff() },
@@ -273,7 +273,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'preset', verb: 'save', object: 'preset', bare: true, former: ['preset'], group: 'parameters', summary: 'the parameters for this project, or as universal defaults', arg: oneOf('project or universal', 'project', 'universal') },
   { id: 'copypreset', does: 'preset', fixed: 'copy', verb: 'copy', object: 'preset', group: 'parameters', summary: 'the preset text to the clipboard' },
   { id: 'loadpreset', verb: 'load', object: 'preset', group: 'parameters', summary: 'preset text, pasted after it', arg: { label: 'preset text', kind: 'text', optional: true } },
-  { id: 'logout', verb: 'logout', group: 'everywhere', summary: 'log out' },
+  { id: 'logout', verb: 'logout', group: 'everywhere', place: 'when signed in', summary: 'log out' },
   { id: 'help', verb: 'help', plain: 'commands', short: ['?'], group: 'everywhere', summary: 'every command that can be used here' },
   { id: 'keys', verb: 'help', object: 'keys', former: ['keys', 'map'], group: 'everywhere', summary: 'the keyboard shortcuts' },
 ];
@@ -1013,6 +1013,27 @@ function verbState(parsed: ParsedLine, lookup: HandlerLookup): BarState {
   };
 }
 
+/** When the first word is an exact verb, alias, former or short name whose commands cannot be used here. */
+function exactUnavailable(first: string, lookup: HandlerLookup): { verb: VerbSpec | null; specs: CommandSpec[] } | null {
+  if (!first) return null;
+  const short = BY_SHORT.get(first);
+  if (short) return lookup(handlerKey(short)) ? null : { verb: null, specs: [short] };
+  const verb = BY_VERB.get(first.toLowerCase());
+  if (verb) {
+    const specs = commandsOf(verb.name);
+    return specs.some((spec) => lookup(handlerKey(spec))) ? null : { verb, specs };
+  }
+  const former = BY_FORMER.get(first.toLowerCase());
+  if (former) return lookup(handlerKey(former)) ? null : { verb: null, specs: [former] };
+  return null;
+}
+
+function unavailableProblem(verb: VerbSpec | null, specs: readonly CommandSpec[]): string {
+  const first = specs[0];
+  if (specs.length === 1 || !verb) return `/${phraseOf(first)} works ${placeOf(first)}`;
+  return `/${verb.name} works ${placeOf(first)}`;
+}
+
 /** The list after a verb: its objects, and for /open the things themselves, by name. */
 function objectState(parsed: ParsedLine, lookup: HandlerLookup): BarState {
   const verb = parsed.verb as VerbSpec;
@@ -1044,6 +1065,19 @@ function objectState(parsed: ParsedLine, lookup: HandlerLookup): BarState {
       });
   const here = [...rows.filter(({ row }) => !row.elsewhere), ...things];
   if (query) here.sort((a, b) => b.score - a.score || byContext(a.spec, b.spec));
+  const verbUsable = specs.some((spec) => lookup(handlerKey(spec)));
+  if (!verbUsable) {
+    // Nothing of this verb can be used here: show its commands dimmed with their place, no ghost, and the problem.
+    const ownSpecs = commandsOf(verb.name);
+    const dimmed = query ? rows.map(({ row }) => row) : ownSpecs.map((spec) => commandRow(spec, lookup, spec.object ?? verb.name));
+    return {
+      ...EMPTY,
+      mode: 'object',
+      spec: null,
+      items: dimmed.slice(0, query ? SUGGESTIONS : COMMANDS.length),
+      problem: dimmed.length ? unavailableProblem(verb, ownSpecs) : `/${verb.name} has no ${query}`,
+    };
+  }
   const away = rows.filter(({ row }) => row.elsewhere && query.length >= 2).slice(0, here.length ? 2 : 4);
   const items = [...here, ...away].map(({ row }) => row).slice(0, query ? SUGGESTIONS : COMMANDS.length);
   const top = items[0];
@@ -1063,7 +1097,13 @@ function argumentState(line: string, parsed: ParsedLine, lookup: HandlerLookup):
   const spec = parsed.spec as CommandSpec;
   const handler = lookup(handlerKey(spec));
   if (!handler) {
-    return { ...EMPTY, mode: 'argument', spec, items: [], problem: `/${phraseOf(spec)} works ${placeOf(spec)}` };
+    return {
+      ...EMPTY,
+      mode: 'argument',
+      spec,
+      items: [commandRow(spec, lookup, phraseOf(spec))],
+      problem: `/${phraseOf(spec)} works ${placeOf(spec)}`,
+    };
   }
   const take = spec.arg;
   const value = parsed.arg;
@@ -1129,17 +1169,36 @@ export function settledValue(spec: CommandSpec, value: string, options: readonly
 /** What the bar shows for a line: the suggestions, the grey rest of the best one, and what the argument needs. */
 export function barState(line: string, lookup: HandlerLookup): BarState {
   const parsed = parseLine(line);
+  const text = line.replace(/^\s*\/?\s*/, '');
+  const space = text.search(/\s/);
+  const first = space >= 0 ? text.slice(0, space) : text;
+  if (!parsed.named) {
+    // An exact verb, alias, former or short name with nothing usable here puts its dimmed commands first, with no ghost.
+    const missed = exactUnavailable(first, lookup);
+    if (missed) {
+      const own = missed.specs.map((spec) => commandRow(spec, lookup, phraseOf(spec)));
+      const seen = new Set(own.map((row) => row.label));
+      const loose = verbState({ ...parsed, query: text }, lookup).items.filter((row) => !seen.has(row.label));
+      return {
+        ...EMPTY,
+        mode: 'verb',
+        spec: missed.specs.length === 1 ? missed.specs[0] : null,
+        items: [...own, ...loose].slice(0, SUGGESTIONS),
+        problem: unavailableProblem(missed.verb, missed.specs),
+      };
+    }
+  }
   if (parsed.spec) {
     if (parsed.named || parsed.expanded || parsed.arg) {
       return argumentState(line, parsed, lookup);
     }
     // a verb typed in full without a space after it: it can run, and the list still shows what else begins that way
-    const list = verbState({ ...parsed, query: line.replace(/^\s*\/?\s*/, '') }, lookup);
+    const list = verbState({ ...parsed, query: text }, lookup);
     const own = argumentState(line, parsed, lookup);
     const problem = own.ready ? null : list.items.some((item) => !item.elsewhere) ? list.problem : own.problem;
     return { ...list, spec: parsed.spec, detail: own.detail, preview: own.preview, problem, ready: own.ready };
   }
-  return parsed.verb && parsed.named ? objectState(parsed, lookup) : verbState({ ...parsed, query: parsed.query || line.replace(/^\s*\/?\s*/, '') }, lookup);
+  return parsed.verb && parsed.named ? objectState(parsed, lookup) : verbState({ ...parsed, query: parsed.query || text }, lookup);
 }
 
 /** The keyboard shortcuts, for /help keys. */

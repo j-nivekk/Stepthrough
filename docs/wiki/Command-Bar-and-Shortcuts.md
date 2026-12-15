@@ -84,7 +84,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/reset` | `/u` | `[‹steps, all, shown, accepted…›]` | reset steps back to undecided: step references, `all`, `shown` (`visible`), `accepted`, `rejected`, `selected`, or omit for selected or active | steps or pathway |
 | `/reset parameters` | - | `[‹project, universal or factory›]` | reset analysis parameters to `project` (default), `universal`, or `factory` defaults | analysis page |
 | `/select` | `/x` | `[‹steps, all, none, invert, pending…›]` | select steps: step references, `all` (`shown`/`visible`), `none`, `invert`, `pending`, `accepted`, `rejected`, or omit to toggle the active step | steps |
-| `/select runs` | - | `‹run numbers, all or none›` | select runs in the tasks list: run numbers (such as `2`, `1-3`, `1 4`), `all`, `completed`, or `none` (also `/select tasks`) | analysis page |
+| `/select runs` | - | `‹run numbers, all or none›` | select runs in the tasks list: run numbers (such as `2`, `1-3`, `1 4`), `all`, `completed`, or `none` (also `/select tasks`) | analysis page (once there is a run) |
 | `/find` | - | `[‹text›]` | show only steps with this text on the screen, or omit to clear the search | steps (once text is read) |
 | `/filter steps` | - | `‹filter›` | filter which steps show: `all`, `pending`, `accepted`, or `rejected` (also `/filter all`, etc.) | steps |
 | `/filter runs` | - | `‹filter›` | filter which runs show in the tasks list: `all`, `active`, `completed`, or `failed` (also `/filter tasks`, `/filter active`, etc.) | analysis page |
@@ -92,14 +92,14 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/popup` | - | `[‹on or off›]` | mark or unmark the active or selected steps as a pop-up (omit to toggle) | steps or pathway |
 | `/stack` | - | `‹step, screen or auto›` | stack the active step with an earlier step or screen, `auto` for automatic stacking, or `together` for two or more selected boxes in the pathway | steps or pathway |
 | `/unstack` | - | `[‹all or visits›]` | give the active step a screen of its own; in the pathway also `all` (every step in the box) or `visits` (split by visit) | steps or pathway |
-| `/show in steps` | - | - | switch to the steps view at the selected box or step | pathway |
-| `/show in pathway` | - | - | switch to the pathway view at the active accepted step | steps |
-| `/show label` | - | `‹label›` | show steps with a hidden label: `opening`, `scroll`, `dwell`, `navigation`, `modal`, `modal closed`, `feed swap`, `update`, or `all` (also `/show scroll`, etc.) | steps |
-| `/hide label` | - | `‹label›` | hide steps with a label: `opening`, `scroll`, `dwell`, `navigation`, `modal`, `modal closed`, `feed swap`, or `update` (also `/hide scroll`, etc.) | steps |
-| `/edit steps` | - | - | open the stacked steps of the selected box for editing | pathway |
-| `/edit phase` | - | `[‹phase›]` | edit a phase in the pathway (omit for the phase of the selected box) | pathway |
-| `/return` | - | `‹screen, or none›` | set which earlier screen the walkthrough returns to after the selected box, or `none` to clear it | pathway |
-| `/carry over` | - | - | bring the review of the left run over to the right run | while comparing runs |
+| `/show in steps` | - | - | switch to the steps view at the selected box or step | pathway (with accepted steps) |
+| `/show in pathway` | - | - | switch to the pathway view at the active accepted step | steps (with an accepted step active) |
+| `/show label` | - | `‹label›` | show steps with a hidden label: `opening`, `scroll`, `dwell`, `navigation`, `modal`, `modal closed`, `feed swap`, `update`, or `all` (also `/show scroll`, etc.) | steps (when the run has labels) |
+| `/hide label` | - | `‹label›` | hide steps with a label: `opening`, `scroll`, `dwell`, `navigation`, `modal`, `modal closed`, `feed swap`, or `update` (also `/hide scroll`, etc.) | steps (when the run has labels) |
+| `/edit steps` | - | - | open the stacked steps of the selected box for editing | pathway (with accepted steps) |
+| `/edit phase` | - | `[‹phase›]` | edit a phase in the pathway (omit for the phase of the selected box) | pathway (with accepted steps) |
+| `/return` | - | `‹screen, or none›` | set which earlier screen the walkthrough returns to after the selected box, or `none` to clear it | pathway (with accepted steps) |
+| `/carry over` | - | - | bring the review of the left run over to the right run | while comparing two runs with review to carry over |
 
 ### Go to
 
@@ -108,14 +108,14 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/open step` | `/‹number›`, `/s‹n›`, `/c‹n›` | `‹number, s#, c#, first, last…›` | jump to a step, detour, screen or candidate, or `next`, `previous`, `first`, `last`, `start`, or `pending` (steps only); also `/open 12`, `/open next`, etc. | steps or pathway |
 | `/open steps` | - | - | switch from the pathway to the steps view | pathway |
 | `/open pathway` | - | - | switch from the steps view to the pathway | steps |
-| `/open phases` | - | - | open the list of phases | pathway |
+| `/open phases` | - | - | open the list of phases | pathway (with accepted steps) |
 | `/open run` | - | `‹number or name›` | open a run of the selected video by number or name, or `next` / `previous` | analysis page (with runs) |
-| `/open task details` | - | `[‹run›]` | show or hide the details of a run in the tasks list (also `/open details`; omit for the open run) | analysis page |
+| `/open task details` | - | `[‹run›]` | show or hide the details of a run in the tasks list (also `/open details`; omit for the open run) | analysis page (with runs) |
 | `/open video` | - | `‹name›` | select a video in the project | analysis page |
 | `/open preview` | - | `[‹video name›]` | open the video preview (omit for the selected video) | analysis page |
 | `/open section` | - | `‹section›` | jump to `videos`, `parameters`, or `tasks` (and when shown: `preview`, `comparison`, `run`, `timeline`, `steps`, `pathway`); also `/open videos`, etc. | analysis page |
-| `/open review` | - | - | switch to review mode (fold videos, parameters and tasks away) | analysis page |
-| `/open workspace` | - | - | switch to workspace mode (show videos, parameters and tasks) | analysis page |
+| `/open review` | - | - | switch to review mode (fold videos, parameters and tasks away) | with a finished run open |
+| `/open workspace` | - | - | switch to workspace mode (show videos, parameters and tasks) | with a finished run open |
 | `/open ignore areas` | - | - | open the ignore-area drawing tool on the parameters panel (also `/open areas`) | analysis page |
 | `/open project` | - | `‹name›` | open a project by name | everywhere (with projects) |
 | `/open projects` | - | - | open the list of projects | everywhere |
@@ -158,22 +158,22 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/read text` | - | - | start reading the screen text of this run (asks first) | steps |
 | `/compare runs` | - | - | compare two finished runs of the selected video side by side | analysis page (2+ finished runs) |
 | `/new project` | - | `[‹name›]` | create a new project with the given name, or open the new-project dialog | everywhere |
-| `/new phase` | - | `[‹name›]` | create a phase from the selected boxes or steps, or open the phases panel | pathway |
+| `/new phase` | - | `[‹name›]` | create a phase from the selected boxes or steps, or open the phases panel | pathway (with accepted steps) |
 | `/new step` | - | - | add a manual step at the current moment of the video | while a video preview is open |
 | `/import videos` | - | - | choose video files to add to this project | in an open project |
 | `/import project` | - | - | choose a `.stepthrough.zip` project file to import | everywhere |
 | `/export steps` | `/w` | `‹accepted or all›` | download the steps of the open run as a ZIP (`accepted` or `all`; also `/export accepted`, `/export all`) | analysis page (finished run) |
-| `/export pathway` | - | `‹png or svg›` | download the pathway figure as `png` or `svg` (also `/export figure`, `/export png`, `/export svg`) | pathway |
+| `/export pathway` | - | `‹png or svg›` | download the pathway figure as `png` or `svg` (also `/export figure`, `/export png`, `/export svg`) | pathway (once a figure is drawn) |
 | `/export runs` | - | `‹selected, video or completed›` | download ZIP exports for `selected` runs, this `video`, or all `completed` runs (also `/export tasks`) | analysis page (with finished runs) |
 | `/export project` | - | `[‹project name›]` | download a `.stepthrough.zip` file with the project's videos and runs (omit for the open project) | everywhere (with projects) |
 | `/rename step` | - | `‹title›` | set the title of the active step (or selected box/step in the pathway; also `/rename screen`) | steps or pathway |
-| `/rename phase` | - | `‹phase› to ‹name›` | rename a phase in the pathway (or just `‹name›` when a box inside that phase is selected) | pathway |
-| `/rename run` | - | `‹name›` or `‹run› to ‹name›` | rename the open run, or another run of this video | analysis page |
+| `/rename phase` | - | `‹phase› to ‹name›` | rename a phase in the pathway (or just `‹name›` when a box inside that phase is selected) | pathway (with accepted steps) |
+| `/rename run` | - | `‹name›` or `‹run› to ‹name›` | rename the open run, or another run of this video | analysis page (with runs) |
 | `/rename video` | - | `‹name›` or `‹video› to ‹name›` | rename the selected video, or another video in the project | analysis page |
 | `/rename project` | - | `‹name›` or `‹project› to ‹name›` | rename the open project, or another project | everywhere (with projects) |
 | `/duplicate run` | - | `[‹run›]` | duplicate a finished run along with its review (omit for the open run) | analysis page (finished run) |
-| `/delete phase` | - | `[‹phase›]` | remove a phase from the pathway (omit for the phase of the selected box) | pathway |
-| `/delete run` | - | `[‹run, selected or all›]` | delete the open run, a named run, the `selected` runs, or `all` runs of this video (also `/delete task`; asks first) | analysis page |
+| `/delete phase` | - | `[‹phase›]` | remove a phase from the pathway (omit for the phase of the selected box) | pathway (with accepted steps) |
+| `/delete run` | - | `[‹run, selected or all›]` | delete the open run, a named run, the `selected` runs, or `all` runs of this video (also `/delete task`; asks first) | analysis page (with runs) |
 | `/delete video` | - | `[‹video name›]` | delete a video and its runs (also `/delete recording`; omit for the selected video; asks first) | analysis page |
 | `/delete project` | - | `[‹project name›]` | delete a project with its videos and runs (omit for the open project; asks first) | everywhere (with projects) |
 | `/undo` | - | - | undo the last change in the pathway | pathway |
@@ -184,12 +184,12 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | --- | --- | --- | --- | --- |
 | `/set view` | - | `‹layout›` | set step layout: `grid`, `list`, or `gallery` | steps |
 | `/set step size` | - | `‹pixels or fit›` | set step image size (`120` to `420 px`, or `fit`; also `/set size`) | steps |
-| `/set zoom` | - | `‹percent or fit›` | set pathway figure zoom (`25` to `150 %`, or `fit`) | pathway |
-| `/set boxes` | - | `‹screens or steps›` | set what a pathway box stands for: `screens` or `steps` | pathway |
-| `/set notes` | - | `‹under, key or off›` | set where pathway notes appear: `under`, `key`, or `off` | pathway |
+| `/set zoom` | - | `‹percent or fit›` | set pathway figure zoom (`25` to `150 %`, or `fit`) | pathway (with accepted steps) |
+| `/set boxes` | - | `‹screens or steps›` | set what a pathway box stands for: `screens` or `steps` | pathway (with accepted steps) |
+| `/set notes` | - | `‹under, key or off›` | set where pathway notes appear: `under`, `key`, or `off` | pathway (with accepted steps) |
 | `/set detours` | - | `‹counted or out›` | set optional detours in the pathway: `counted` or `out` | pathway (when detours exist) |
-| `/set times` | - | `[‹on or off›]` | show or hide visit timestamps next to step numbers (omit to toggle) | pathway |
-| `/set legend` | - | `[‹on or off›]` | show or hide the title above the chart and legend below it (omit to toggle) | pathway |
+| `/set times` | - | `[‹on or off›]` | show or hide visit timestamps next to step numbers (omit to toggle) | pathway (with accepted steps) |
+| `/set legend` | - | `[‹on or off›]` | show or hide the title above the chart and legend below it (omit to toggle) | pathway (with accepted steps) |
 | `/set row` | - | `‹automatic, beside or below›` | place the selected box on its `automatic` row, `beside` its previous screen, or `below` it | pathway (one box selected) |
 | `/set speed` | - | `‹speed›` | set video playback speed: `0.5`, `1`, `1.5`, or `2` | while a video preview is open |
 | `/set video size` | - | `‹size›` | set video preview size: `small`, `medium`, or `large` (also `/set player`) | while a video preview is open |

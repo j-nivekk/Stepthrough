@@ -62,7 +62,7 @@ reviewing.
 
 ## Step 5: add a step by hand
 
-If an important moment is missing, switch to **workspace** (or press `/` and type `/preview`), open the video with
+If an important moment is missing, switch to **workspace** (or press `/` and type `/open preview`), open the video with
 **preview** next to the recording's name, pause at that moment and press **mark** (or `k`). The moment is added
 to the run as a manual step.
 

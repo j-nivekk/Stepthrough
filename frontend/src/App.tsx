@@ -1209,7 +1209,7 @@ function App({ session, onSessionChange }: AppProps) {
     mutationFn: async ({ downloadName, mode, runId }: { downloadName?: string; mode: ExportMode; runId: string }) => {
       const bundle = await exportRun(runId, mode);
       await downloadExportBundle(bundle, downloadName);
-      return { runId };
+      return { runId, itemCount: bundle.item_count };
     },
     onSuccess: ({ runId }) => {
       const task = analysisTaskItemByRunId.get(runId);
@@ -1468,7 +1468,7 @@ function App({ session, onSessionChange }: AppProps) {
 
   /** The whole project as one file, videos included (backend/app/project_file.py): the browser's own download.
    *  A file larger than this server takes back is said so first, as it could only be kept, not brought back here. */
-  async function downloadProjectFile(projectId: string) {
+  async function downloadProjectFile(projectId: string): Promise<boolean> {
     try {
       const size = await getProjectFileSize(projectId);
       if (
@@ -1479,12 +1479,13 @@ function App({ session, onSessionChange }: AppProps) {
           confirmLabel: 'download anyway',
         }))
       ) {
-        return;
+        return false;
       }
     } catch {
       // without an answer about its size, the download itself still works
     }
     triggerDownload(projectFileUrl(projectId));
+    return true;
   }
 
   async function handleRenameProject(projectId: string, name: string, previousName: string) {
@@ -1715,10 +1716,11 @@ function App({ session, onSessionChange }: AppProps) {
     setWorkflowStage('analysis');
   }
 
-  async function handleExportRun(runId: string, mode: ExportMode, downloadName?: string): Promise<void> {
+  async function handleExportRun(runId: string, mode: ExportMode, downloadName?: string): Promise<number> {
     clearAnalysisMessages();
-    await exportRunMutation.mutateAsync({ downloadName, mode, runId });
+    const { itemCount } = await exportRunMutation.mutateAsync({ downloadName, mode, runId });
     setAnalysisActionMessage(mode === 'accepted' ? 'exported accepted steps.' : 'exported all steps.');
+    return itemCount;
   }
 
   async function handleBulkUpdateCandidates(
@@ -1787,7 +1789,7 @@ function App({ session, onSessionChange }: AppProps) {
     }
   }
 
-  async function handleExportTaskRuns(runIds: string[]): Promise<void> {
+  async function handleExportTaskRuns(runIds: string[]): Promise<{ exported: number; failed: number }> {
     const uniqueRunIds = Array.from(new Set(runIds));
     const tasks = uniqueRunIds
       .map((runId) => analysisTaskItemByRunId.get(runId))
@@ -1798,7 +1800,7 @@ function App({ session, onSessionChange }: AppProps) {
     clearAnalysisMessages();
     if (!completedTasks.length) {
       setAppError('Only completed tasks can be exported.');
-      return;
+      return { exported: 0, failed: 0 };
     }
 
     setBulkExportPending(true);
@@ -1837,6 +1839,7 @@ function App({ session, onSessionChange }: AppProps) {
           `Could not export ${failures.length === 1 ? 'a task' : `${failures.length} tasks`}: ${failures.join(' · ')}`,
         );
       }
+      return { exported: successCount, failed: failures.length };
     } finally {
       setBulkExportPending(false);
     }
@@ -2137,11 +2140,12 @@ function App({ session, onSessionChange }: AppProps) {
         const project = name ? namedProject(name) : selectedProjectSummary;
         return project && !('problem' in project) ? `export ${project.name}` : null;
       },
-      run: (name) => {
+      run: async (name) => {
         const project = name ? namedProject(name) : selectedProjectSummary;
         if (!project) return { problem: 'give a project name' };
         if ('problem' in project) return project;
-        return downloadProjectFile(project.id);
+        const started = await downloadProjectFile(project.id);
+        return started ? `downloading ${project.name}` : undefined;
       },
     } : undefined,
     deleteproject: commandProjects.length || selectedProjectSummary ? {

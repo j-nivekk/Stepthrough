@@ -709,7 +709,8 @@ export function CommandBar() {
     const lineParsed = parseLine(text);
     const spec = lineParsed.spec;
     if (!spec) {
-      setProblem(`there is no /${raw}`);
+      const problemText = lineParsed.verb ? barState(text, lookupRef.current).problem : null;
+      setProblem(problemText ?? `there is no /${raw}`);
       return;
     }
     endPeekSync();
@@ -809,7 +810,7 @@ export function CommandBar() {
       chooseRow(items[0], keepOpen);
       return;
     }
-    if (afterVerbEmpty) return;
+    if (afterVerbEmpty && !state.problem) return;
     if (hasTyped) void run(line, keepOpen);
   }
 
@@ -978,13 +979,14 @@ export function CommandBar() {
     return '';
   })();
   const missingHandler = Boolean(state?.mode === 'argument' && state.spec && !barLookup(handlerKey(state.spec)));
+  const allElsewhere = Boolean(state && !state.items.some((item) => !item.elsewhere));
   const status = problem ?? state?.problem ?? null;
   const showProblem =
     Boolean(problem) ||
     (Boolean(state?.problem) &&
       hasTyped &&
       (state?.mode === 'verb' ||
-        (state?.mode === 'object' && parsed.query.length > 0) ||
+        (state?.mode === 'object' && (parsed.query.length > 0 || allElsewhere)) ||
         (state?.mode === 'argument' && (parsed.arg.length > 0 || missingHandler))));
 
   const adjustSelected = Boolean(adjustableSpec);

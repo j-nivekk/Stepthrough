@@ -28,6 +28,7 @@ import {
   parseStepTargets,
   parseTime,
   phraseOf,
+  placeOf,
   settledValue,
   type CommandHandler,
 } from '../src/lib/commands';
@@ -594,10 +595,10 @@ test('barState: verbs, objects, things by name, /set values, choices, elsewhere,
   // Commands that work elsewhere shown with where, and problem when named
   const away = barState('/zoo', lookup);
   assert.equal(away.items[0].label, 'set zoom');
-  assert.equal(away.items[0].elsewhere, 'in the pathway');
+  assert.equal(away.items[0].elsewhere, 'in a pathway with accepted steps');
   assert.equal(away.ghost, '');
-  assert.equal(barState('/zoom', lookup).problem, '/set zoom works in the pathway');
-  assert.equal(barState('/set zoom 80', lookup).problem, '/set zoom works in the pathway');
+  assert.equal(barState('/zoom', lookup).problem, '/set zoom works in a pathway with accepted steps');
+  assert.equal(barState('/set zoom 80', lookup).problem, '/set zoom works in a pathway with accepted steps');
   assert.equal(barState('/undo', lookup).problem, '/undo works in the pathway');
   assert.equal(barState('/qq', lookup).problem, 'nothing here is called qq');
 
@@ -708,6 +709,149 @@ test('/return to and /stack onto list choices, and suggest: false aliases only l
     barState('/delete run 1', namedOnly).items.map((item) => item.label),
     ['1'],
   );
+});
+
+test('unavailable exact verb, alias, former or short name puts dimmed commands first with no ghost and its problem', () => {
+  // Opening screen, open review and set read text are usable here, so loose matches would otherwise win.
+  const lookup = here({
+    opening: { run, current: () => 'on' },
+    fold: { run },
+    text: { run, current: () => 'off' },
+  });
+
+  // Multi-command verb (/stop, alias /abort, and with trailing space /stop )
+  for (const typed of ['/stop', '/abort']) {
+    const state = barState(typed, lookup);
+    assert.equal(state.items[0].label, 'stop run');
+    assert.equal(state.items[0].elsewhere, 'while a run is going');
+    assert.equal(state.items[1].label, 'stop reading');
+    assert.equal(state.items[1].elsewhere, 'while the text of a run is being read');
+    assert.equal(state.ghost, '');
+    assert.equal(state.ready, false);
+    assert.equal(state.problem, '/stop works while a run is going');
+  }
+  const stopSpace = barState('/stop ', lookup);
+  assert.deepEqual(
+    stopSpace.items.map((item) => [item.label, item.elsewhere]),
+    [
+      ['run', 'while a run is going'],
+      ['reading', 'while the text of a run is being read'],
+    ],
+  );
+  assert.equal(stopSpace.ghost, '');
+  assert.equal(stopSpace.ready, false);
+  assert.equal(stopSpace.problem, '/stop works while a run is going');
+
+  // Single-command verbs (/hide, /read) and with trailing space
+  const hide = barState('/hide', lookup);
+  assert.equal(hide.items[0].label, 'hide label');
+  assert.equal(hide.items[0].elsewhere, 'in the steps, when the run has labels');
+  assert.ok(hide.items.some((item) => item.label === 'open review' && !item.elsewhere));
+  assert.equal(hide.ghost, '');
+  assert.equal(hide.ready, false);
+  assert.equal(hide.problem, '/hide label works in the steps, when the run has labels');
+  assert.equal(barState('/hide ', lookup).problem, '/hide label works in the steps, when the run has labels');
+  assert.equal(barState('/hide ', lookup).items[0].elsewhere, 'in the steps, when the run has labels');
+
+  const read = barState('/read', lookup);
+  assert.equal(read.items[0].label, 'read text');
+  assert.equal(read.items[0].elsewhere, 'in the steps of a finished run');
+  assert.ok(read.items.some((item) => item.label === 'set read text' && !item.elsewhere));
+  assert.equal(read.ghost, '');
+  assert.equal(read.ready, false);
+  assert.equal(read.problem, '/read text works in the steps of a finished run');
+  assert.equal(barState('/read ', lookup).problem, '/read text works in the steps of a finished run');
+
+  // Former name and short form
+  const zoom = barState('/zoom', lookup);
+  assert.equal(zoom.items[0].label, 'set zoom');
+  assert.equal(zoom.items[0].elsewhere, 'in a pathway with accepted steps');
+  assert.equal(zoom.ghost, '');
+  assert.equal(zoom.problem, '/set zoom works in a pathway with accepted steps');
+
+  const shortNext = barState('/n', lookup);
+  assert.equal(shortNext.items[0].label, 'next');
+  assert.equal(shortNext.items[0].elsewhere, 'in the steps or pathway of a finished run');
+  assert.equal(shortNext.ghost, '');
+  assert.equal(shortNext.problem, '/next works in the steps or pathway of a finished run');
+
+  // A verb with something usable keeps working normally
+  const withStop = here({ stoprun: { run }, opening: { run, current: () => 'on' } });
+  const stopUsable = barState('/stop', withStop);
+  assert.equal(stopUsable.items[0].label, 'stop run');
+  assert.equal(stopUsable.items[0].elsewhere, undefined);
+  assert.equal(stopUsable.problem, null);
+});
+
+test('every conditional command states its real place', () => {
+  const conditionalPlaces: ReadonlyArray<[string, string]> = [
+    ['project', 'once there is a project'],
+    ['renameproject', 'once there is a project'],
+    ['exportproject', 'once there is a project'],
+    ['deleteproject', 'once there is a project'],
+    ['analysis', 'in an open project with videos'],
+    ['account', 'when signed in'],
+    ['logout', 'when signed in'],
+    ['users', 'for admins'],
+    ['goto', 'on the analysis page'],
+    ['tasks', 'on the analysis page'],
+    ['run', 'with a run of the video'],
+    ['nextrun', 'with a run of the video'],
+    ['prevrun', 'with a run of the video'],
+    ['details', 'with a run of the video'],
+    ['renamerun', 'with a run of the video'],
+    ['deleterun', 'with a run of the video'],
+    ['selectruns', 'on the analysis page, once there is a run'],
+    ['duplicaterun', 'with a finished run of the video'],
+    ['exportruns', 'with a finished run of the video'],
+    ['export', 'with a finished run open'],
+    ['fold', 'with a finished run open'],
+    ['unfold', 'with a finished run open'],
+    ['stoprun', 'while a run is going'],
+    ['stopreading', 'while the text of a run is being read'],
+    ['compare', 'with two finished runs of a video'],
+    ['closecomparison', 'while comparing runs'],
+    ['carryover', 'while comparing two runs with review to carry over'],
+    ['statusbar', 'for phone recordings, on the analysis page'],
+    ['showpathway', 'with an accepted step active, in the steps'],
+    ['showlabel', 'in the steps, when the run has labels'],
+    ['hidelabel', 'in the steps, when the run has labels'],
+    ['find', 'in the steps, once text is read'],
+    ['detours', 'in a pathway with optional detours'],
+    ['download', 'in the pathway, once a figure is drawn'],
+    ['zoom', 'in a pathway with accepted steps'],
+    ['boxes', 'in a pathway with accepted steps'],
+    ['notes', 'in a pathway with accepted steps'],
+    ['times', 'in a pathway with accepted steps'],
+    ['legend', 'in a pathway with accepted steps'],
+    ['row', 'in a pathway with accepted steps'],
+    ['phases', 'in a pathway with accepted steps'],
+    ['showsteps', 'in a pathway with accepted steps'],
+    ['editsteps', 'in a pathway with accepted steps'],
+    ['editphase', 'in a pathway with accepted steps'],
+    ['returnto', 'in a pathway with accepted steps'],
+    ['newphase', 'in a pathway with accepted steps'],
+    ['renamephase', 'in a pathway with accepted steps'],
+    ['deletephase', 'in a pathway with accepted steps'],
+    ['step', 'in the steps or pathway of a finished run'],
+    ['nextstep', 'in the steps or pathway of a finished run'],
+    ['prevstep', 'in the steps or pathway of a finished run'],
+    ['accept', 'in the steps or pathway of a finished run'],
+    ['reject', 'in the steps or pathway of a finished run'],
+    ['reset', 'in the steps or pathway of a finished run'],
+    ['same', 'in the steps or pathway of a finished run'],
+    ['newscreen', 'in the steps or pathway of a finished run'],
+    ['title', 'in the steps or pathway of a finished run'],
+    ['note', 'in the steps or pathway of a finished run'],
+    ['popup', 'in the steps or pathway of a finished run'],
+    ['playfrom', 'in the steps or pathway of a finished run'],
+  ];
+
+  for (const [id, expected] of conditionalPlaces) {
+    const spec = commandById(id);
+    assert.ok(spec.place, `${id} should define its own place`);
+    assert.equal(placeOf(spec), expected, id);
+  }
 });
 
 test('fuzzyMatch scores prefixes, word starts, substrings and initials, and rejects scattered letters', () => {

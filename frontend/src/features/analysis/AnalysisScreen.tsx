@@ -175,8 +175,8 @@ export interface AnalysisScreenProps {
   onCancelUpload: (localId: string) => void;
   onDeleteSelectedRuns: (runIds: string[]) => Promise<string[] | null>;
   onDuplicateRun: (runId: string) => Promise<void>;
-  onExportRun: (runId: string, mode: ExportMode, downloadName?: string) => Promise<void>;
-  onExportTaskRuns: (runIds: string[]) => Promise<void>;
+  onExportRun: (runId: string, mode: ExportMode, downloadName?: string) => Promise<number>;
+  onExportTaskRuns: (runIds: string[]) => Promise<{ exported: number; failed: number }>;
   onNavigateStage: (stage: WorkflowStage) => void;
   onPreviewRecording: (recordingId: string) => void;
   /** Open the preview on a recording without toggling it closed when it is already open. */
@@ -1446,12 +1446,13 @@ export function AnalysisScreen({
     );
   }
 
-  async function handleSelectedRunExport(mode: ExportMode) {
+  async function handleSelectedRunExport(mode: ExportMode): Promise<number | null> {
     if (!selectedRun) {
-      return;
+      return null;
     }
-    await onExportRun(selectedRun.summary.id, mode, exportNameDraft);
+    const count = await onExportRun(selectedRun.summary.id, mode, exportNameDraft);
     closePopover();
+    return count;
   }
 
   async function handleCopyPresetText() {
@@ -1793,7 +1794,9 @@ export function AnalysisScreen({
     onEnterTaskSelectMode: handleEnterTaskSelectMode,
     onExitTaskSelectMode: handleExitTaskSelectMode,
     onExpandTaskRun: (runId: string) => setExpandedTaskRunId((current) => (current === runId ? null : runId)),
-    onExportRun: (runId: string, mode: ExportMode) => onExportRun(runId, mode),
+    onExportRun: async (runId: string, mode: ExportMode) => {
+      await onExportRun(runId, mode);
+    },
     onExportAllCompletedTasks: () => void handleExportAllCompletedTasks(),
     onExportSelectedTasks: () => void handleExportSelectedTasks(),
     onSelectRun: handleSelectTaskRun,
@@ -2948,14 +2951,34 @@ export function AnalysisScreen({
         if (exportableRunIds(scope).length) return null;
         return scope === 'selected' ? 'select completed runs in the tasks list first' : 'the selected video has no completed runs';
       },
-      run: (scope) => onExportTaskRuns(exportableRunIds(scope)),
+      run: async (scope) => {
+        const { exported, failed } = await onExportTaskRuns(exportableRunIds(scope));
+        const runs = (count: number) => `${count} ${count === 1 ? 'run' : 'runs'}`;
+        if (failed > 0) {
+          return {
+            problem: exported > 0 ? `exported ${runs(exported)}, ${failed} failed` : `could not export ${runs(failed)}`,
+          };
+        }
+        if (!exported) return { problem: 'no completed runs to export' };
+        return `exported ${runs(exported)}`;
+      },
     } : undefined,
     export: canExportAll && !selectedRunStale && !comparison ? {
       check: (value) => {
         if (exportRunPending || bulkExportPending) return 'an export is in progress';
         return value === 'accepted' && !canExportAccepted ? 'no step is accepted yet' : null;
       },
-      run: (value) => handleSelectedRunExport(value === 'accepted' ? 'accepted' : 'all'),
+      run: async (value) => {
+        const mode: ExportMode = value === 'accepted' ? 'accepted' : 'all';
+        try {
+          const count = await handleSelectedRunExport(mode);
+          if (count === null) return { problem: 'no run is open' };
+          const steps = `${count} ${count === 1 ? 'step' : 'steps'}`;
+          return mode === 'accepted' ? `exported ${count} accepted ${count === 1 ? 'step' : 'steps'}` : `exported all ${steps}`;
+        } catch (error) {
+          return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not export the steps' };
+        }
+      },
     } : undefined,
     fold: setupFoldable || setupFolded
       ? {
@@ -3586,7 +3609,7 @@ export function AnalysisScreen({
             check: () => {
               if (!ocrAvailable) return ocrStatusMessage ?? 'text cannot be read here';
               if (textPending) return 'the text request is in progress';
-              return textNotice?.action?.does === 'read' ? null : textNotice?.label || 'the text is being read';
+              return textNotice?.action?.does === 'read' ? null : textNotice?.label || 'the text of this run is already read';
             },
             run: async () => {
               if (!(await confirmCommand(readTextQuestion))) return { problem: 'the text is not read' };
