@@ -1,46 +1,64 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 
-import { getRunPathway, mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
+import { mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
 import interItalicUrl from '../../assets/fonts/InterVariable-Italic.ttf?url';
 import interUrl from '../../assets/fonts/InterVariable.ttf?url';
 import { markPathwayTutorialSeen, PathwayTutorial, pathwayTutorialSeen } from '../../components/pathwayTutorial/PathwayTutorial';
 import { downloadBlob, downloadText } from '../../lib/accountLinks';
 import { APP_VERSION } from '../../lib/buildInfo';
 import { buildPathwayFigure, formatPathwayTime, pathwayColumnsFor, pathwayFrameWidth, pathwayScale, type PathwayFigureOptions, type PathwayNotesPlacement } from '../../lib/pathwayFigure';
+import { record, undoChanges } from '../../lib/pathwayHistory';
 import { screenshotUrl, screenshotWidth } from '../../lib/screenshots';
 import { renderPathwayPng } from '../../lib/pathwayPng';
 import {
   clampPathwayZoom,
-  loadPathwayView,
   pathwayDisplaySummary,
   PATHWAY_ZOOM_MAX,
   PATHWAY_ZOOM_MIN,
-  savePathwayView,
   type PathwayView,
 } from '../../lib/pathwayView';
 import { rangeFillStyle } from '../../lib/rangeFill';
-import { pathwayQueryOptions } from '../../lib/pathwayQuery';
 import { recordingAspect } from '../../lib/stepLayout';
+import { candidateIndices, reviewNumbers } from '../../lib/stepNumbers';
+import { decisionMeta, pluralSteps } from '../../lib/stepTargets';
 import { isCommandBarInput, splitFilename } from '../../lib/utils';
-import type { CandidateChanges, Pathway, PathwayDetail, PathwayStep, RecordingSummary, RunDetail } from '../../types';
+import type { CandidateChanges, CandidateFrame, CandidateStatus, Pathway, PathwayDetail, PathwayStep, RecordingSummary, RunDetail } from '../../types';
 import { useElementWidth } from '../analysis/useElementWidth';
 import { holdPlace, keepPlace, type HeldPlace } from './holdPlace';
-import { PathwayCanvas, type PhaseRequest } from './PathwayCanvas';
+import {
+  PathwayCanvas,
+  type PathwayCanvasHandle,
+  type PathwayFocusRequest,
+  type PathwayUndoable,
+  type PhaseRequest,
+} from './PathwayCanvas';
+import { pathwayCommands } from './pathwayCommands';
 import { usePathwayPeek } from './usePathwayPeek';
 import { track } from '../../lib/usage';
 import { PlaceholderFigure } from '../../components/Placeholders';
 import { useCommands } from '../../lib/commandRegistry';
-import { argNumber } from '../../lib/commands';
 
 interface PathwayPanelProps {
+  busyExternal?: boolean;
   commandsEnabled: boolean;
+  downloadHandlerRef?: MutableRefObject<((format: 'png' | 'svg') => void) | null>;
+  focusRequest?: PathwayFocusRequest | null;
+  onGoToSteps: (candidateId?: string) => void;
   /** Opens the about panel at the bottom right, where the tutorial stays within reach. */
   onOpenAbout: () => void;
+  onPlayFromStep: (candidate: CandidateFrame) => void;
+  onSetStatuses: (candidateIds: string[], status: CandidateStatus) => Promise<string[]>;
   onUpdateCandidate: (candidateId: string, changes: CandidateChanges) => void;
+  onViewChange: (updater: PathwayView | ((current: PathwayView) => PathwayView)) => void;
+  pathway: Pathway | undefined;
+  pathwayError: boolean;
+  pathwayFetching: boolean;
+  pathwayPlaceholder: boolean;
   projectName: string;
   recording: RecordingSummary | null;
   run: RunDetail;
+  view: PathwayView;
 }
 
 /** Both draw boxes as screens; they differ in how readily two steps count as one. The tooltip says when to use
@@ -108,14 +126,43 @@ async function embedImage(url: string, maxWidth: number): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.86);
 }
 
-export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, projectName, recording, run }: PathwayPanelProps) {
+const HISTORY_LIMIT = 30;
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+}
+
+export function PathwayPanel({
+  busyExternal = false,
+  commandsEnabled,
+  downloadHandlerRef,
+  focusRequest,
+  onGoToSteps,
+  onOpenAbout,
+  onPlayFromStep,
+  onSetStatuses,
+  onUpdateCandidate,
+  onViewChange: setView,
+  pathway: pathwayData,
+  pathwayError,
+  pathwayFetching,
+  pathwayPlaceholder,
+  projectName,
+  recording,
+  run,
+  view,
+}: PathwayPanelProps) {
   const queryClient = useQueryClient();
   const editingCandidates = useIsMutating({ mutationKey: ['candidate-update'] }) > 0;
-  const [view, setView] = useState<PathwayView>(() => loadPathwayView());
   const [areaRef, areaWidth] = useElementWidth<HTMLDivElement>();
   const [downloading, setDownloading] = useState<FigureFormat | null>(null);
   const [downloadError, setDownloadError] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const canvasRef = useRef<PathwayCanvasHandle | null>(null);
+  // Shared undo history and status message across both populated and empty pathway states.
+  const [history, setHistory] = useState<PathwayUndoable[]>([]);
+  const [message, setMessage] = useState<{ text: string; key: number } | null>(null);
   // Shown once, until the tutorial is started or the invitation dismissed.
   const [invite, setInvite] = useState(() => !pathwayTutorialSeen());
   useEffect(() => {
@@ -152,15 +199,35 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
     };
   }, [displayOpen]);
 
-  useEffect(() => {
-    savePathwayView(view);
-  }, [view]);
-
   const runId = run.summary.id;
   useEffect(() => {
     setPhases(null);
+    setHistory([]);
+    setMessage(null);
   }, [runId]);
-  const pathwayQuery = useQuery(pathwayQueryOptions(run, view.detail, getRunPathway));
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage((current) => (current?.key === message.key ? null : current)), 6000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
+  const say = useCallback((text: string | null) => {
+    setMessage(text ? { text, key: Date.now() } : null);
+  }, []);
+
+  const pushHistory = useCallback((entry: PathwayUndoable) => {
+    setHistory((current) => [...current.slice(-(HISTORY_LIMIT - 1)), entry]);
+  }, []);
+
+  const replaceHistory = useCallback((target: PathwayUndoable, next: PathwayUndoable) => {
+    setHistory((current) => current.map((item) => (item === target ? next : item)));
+  }, []);
+
+  const removeHistory = useCallback((target: PathwayUndoable) => {
+    setHistory((current) => current.filter((item) => item !== target));
+  }, []);
+
   const mergeMutation = useMutation({
     mutationFn: ({ sourceId, targetId }: { sourceId: string; targetId: string }) =>
       mergePathwayScreens(runId, sourceId, targetId, view.detail),
@@ -171,8 +238,108 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
       ]);
     },
   });
-  const pathway = run.accepted_steps.length > 0 ? pathwayQuery.data : undefined;
-  const updating = pathwayQuery.isFetching || pathwayQuery.isPlaceholderData || mergeMutation.isPending || editingCandidates;
+  const pathway = run.accepted_steps.length > 0 ? pathwayData : undefined;
+  const updating = pathwayFetching || pathwayPlaceholder || mergeMutation.isPending || editingCandidates || statusBusy || busyExternal;
+  const stepNumbers = useMemo(() => reviewNumbers(run.candidates, run.accepted_steps), [run.candidates, run.accepted_steps]);
+  const candidateIdx = useMemo(() => candidateIndices(run.candidates), [run.candidates]);
+
+  const setStatuses = useCallback(
+    async (candidateIds: string[], status: CandidateStatus): Promise<string[]> => {
+      setStatusBusy(true);
+      try {
+        return await onSetStatuses(candidateIds, status);
+      } finally {
+        setStatusBusy(false);
+      }
+    },
+    [onSetStatuses],
+  );
+
+  const undo = useCallback(async () => {
+    const entry = history[history.length - 1];
+    if (!entry || updating) return;
+    setHistory((current) => current.slice(0, -1));
+    if ('phases' in entry) {
+      try {
+        await restoreRunPhases(runId, entry.phases.before, entry.phases.after);
+        say(`undone: ${entry.label}`);
+      } catch {
+        say(`not undone (${entry.label}): someone else has changed the phases since, so they stay as they are`);
+      } finally {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['pathway', runId] }),
+          queryClient.invalidateQueries({ queryKey: ['run', runId] }),
+        ]);
+      }
+      return;
+    }
+    const { changes, kept } = undoChanges(entry, run.candidates);
+    const statusBatches = new Map<CandidateStatus, string[]>();
+    const otherChanges: Array<[string, CandidateChanges]> = [];
+    for (const [id, change] of changes) {
+      const keys = Object.keys(change);
+      if (keys.length === 1 && change.status) {
+        const batch = statusBatches.get(change.status) ?? [];
+        batch.push(id);
+        statusBatches.set(change.status, batch);
+      } else {
+        otherChanges.push([id, change]);
+      }
+    }
+    let failedCount = 0;
+    for (const [targetStatus, ids] of statusBatches) {
+      const failed = await setStatuses(ids, targetStatus);
+      failedCount += failed.length;
+    }
+    for (const [id, change] of otherChanges) onUpdateCandidate(id, change);
+    const others = kept ? `; ${kept === 1 ? 'one change' : `${kept} changes`} someone else made since stayed` : '';
+    if (failedCount > 0) {
+      say(`could not undo ${failedCount} of ${changes.length} steps`);
+      return;
+    }
+    say(changes.length ? `undone: ${entry.label}${others}` : `nothing to undo of: ${entry.label}${others}`);
+  }, [history, onUpdateCandidate, queryClient, run.candidates, runId, say, setStatuses, updating]);
+
+  // Allow ⌘Z undo even if the pathway just became empty (e.g. after rejecting the last screen).
+  useEffect(() => {
+    if (run.accepted_steps.length > 0 || !history.length) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey && !isEditableTarget(event.target)) {
+        event.preventDefault();
+        void undo();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [history.length, run.accepted_steps.length, undo]);
+
+  async function applyStatusDecision(
+    steps: CandidateFrame[],
+    status: CandidateStatus,
+    label: string,
+  ): Promise<string | { problem: string }> {
+    const { doneWord, past } = decisionMeta(status);
+    const changing = steps.filter((step) => step.status !== status);
+    if (!changing.length) return `${label} already ${doneWord}`;
+    const ids = changing.map((step) => step.id);
+    const entryLabel = `${past} ${label}`;
+    const entry = record(
+      entryLabel,
+      run.candidates,
+      ids.map((id): [string, CandidateChanges] => [id, { status }]),
+    );
+    pushHistory(entry);
+    const failed = await setStatuses(ids, status);
+    if (failed.length) {
+      removeHistory(entry);
+      const problem = `could not update ${failed.length} of ${ids.length} steps`;
+      say(problem);
+      return { problem };
+    }
+    say(entryLabel);
+    const already = steps.length - changing.length;
+    return already > 0 ? `${past} ${pluralSteps(changing.length)} (${already} already ${doneWord})` : entryLabel;
+  }
 
   const aspect = recordingAspect(recording?.width, recording?.height);
   const options: PathwayFigureOptions = useMemo(
@@ -275,6 +442,19 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
     }
   }
 
+  useEffect(() => {
+    if (!downloadHandlerRef) return;
+    downloadHandlerRef.current =
+      pathway && pathway.screens.length > 0 && !updating && !downloading
+        ? (format) => {
+            void handleDownload(format);
+          }
+        : null;
+    return () => {
+      downloadHandlerRef.current = null;
+    };
+  });
+
   function openTutorial() {
     track({ kind: 'tutorial_opened', from: invite ? 'invitation' : 'pathway' });
     markPathwayTutorialSeen();
@@ -341,90 +521,148 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
     </div>
   ) : null;
 
-  // The command bar's pathway commands (lib/commands.ts), while the pathway is shown.
-  const onOrToggle = (value: string, now: boolean) => (value ? value === 'on' : !now);
-  useCommands(!commandsEnabled ? null : run.accepted_steps.length === 0 ? { tutorial: { run: openTutorial } } : {
-    boxes: {
-      current: () => view.detail,
-      run: (value) => {
-        const detail = value as PathwayDetail;
-        if (view.detail !== detail) track({ kind: 'boxes_switched', to: detail });
-        setView((current) => ({ ...current, detail }));
-        return `boxes: ${detail}`;
-      },
-    },
-    notes: {
-      current: () => view.notes === 'hidden' ? 'off' : view.notes,
-      run: (value) => {
-        setView((current) => ({ ...current, notes: (value === 'key' ? 'key' : value === 'off' ? 'hidden' : 'under') as PathwayNotesPlacement }));
-        return `notes: ${value}`;
-      },
-    },
-    detours: hasDetours
-      ? {
-          current: () => (view.countDetours ? 'counted' : 'out'),
-          run: (value) => {
-            setView((current) => ({ ...current, countDetours: value === 'counted' }));
-            return `detours: ${value === 'counted' ? 'counted' : 'out'}`;
-          },
-        }
-      : undefined,
-    times: {
-      current: () => (view.times ? 'on' : 'off'),
-      run: (value) => {
-        const next = onOrToggle(value, view.times);
-        setView((current) => ({ ...current, times: next }));
-        return `visit times ${next ? 'on' : 'off'}`;
-      },
-    },
-    legend: {
-      current: () => (view.caption ? 'on' : 'off'),
-      run: (value) => {
-        const next = onOrToggle(value, view.caption);
-        setView((current) => ({ ...current, caption: next }));
-        return `title and legend ${next ? 'on' : 'off'}`;
-      },
-    },
-    phases: pathway
-      ? {
-          run: () => {
-            const button = document.querySelector('[data-phases-toggle]')?.getBoundingClientRect();
-            setPhases({ list: true, at: { x: button?.left ?? 24, y: (button?.bottom ?? 80) + 6 } });
-          },
-        }
-      : undefined,
-    zoom: {
-      current: () => (view.zoom === null ? 'fit' : String(Math.round(view.zoom * 100))),
-      defaultValue: () => 'fit',
-      run: (value) => {
-        const percent = argNumber(value);
-        const control = document.querySelector('.pathway-panel .candidate-size-slider') ?? document.querySelector('.pathway-panel');
-        if (!control) return;
-        const clamped = percent === null ? null : clampPathwayZoom(percent / 100);
-        setSize(control, clamped);
-        return clamped === null ? 'zoom: fit' : `zoom: ${Math.round(clamped * 100)}%`;
-      },
-    },
-    download: figure
-      ? {
-          check: () => (downloading !== null || updating ? 'the figure is being made' : null),
-          run: async (value) => {
-            const downloaded = await handleDownload(value === 'svg' ? 'svg' : 'png');
-            return downloaded ? `downloaded the ${value.toUpperCase()} figure` : { problem: 'could not download the figure' };
-          },
-        }
-      : undefined,
-    tutorial: { run: () => openTutorial() },
-  });
+  const candidateById = useMemo(() => new Map(run.candidates.map((candidate) => [candidate.id, candidate])), [run.candidates]);
+
+  useCommands(
+    commandsEnabled
+      ? pathwayCommands({
+          run,
+          pathway,
+          view,
+          setView,
+          setSize,
+          canvasRef,
+          updating,
+          hasFigure: Boolean(figure),
+          hasDetours,
+          downloading: downloading !== null,
+          history,
+          stepNumbers,
+          candidateIdx,
+          candidateById,
+          applyStatusDecision,
+          undo,
+          onGoToSteps,
+          onPlayFromStep,
+          onOpenPhases: setPhases,
+          onDownload: handleDownload,
+        })
+      : null,
+  );
 
   if (run.accepted_steps.length === 0) {
+    const total = run.candidates.length;
+    const pendingCandidates = run.candidates.filter((candidate) => candidate.status === 'pending');
+    const rejectedCount = run.candidates.filter((candidate) => candidate.status === 'rejected').length;
+    const stepsLink = (
+      <button className="analysis-task-link" onClick={() => onGoToSteps()} type="button">
+        steps
+      </button>
+    );
+    const acceptFromEmpty = (targets: CandidateFrame[], label: string) => {
+      void applyStatusDecision(targets, 'accepted', label);
+    };
     return (
       <div className="pathway-panel" id="analysis-pathway" tabIndex={-1}>
         {invitation}
-        <p className="entry-empty-copy candidate-empty-copy">
-          a pathway is drawn from the accepted steps. accept the steps that belong in the walkthrough under <b>steps</b>,
-          then come back here. new to pathways? {tutorialLink}.
-        </p>
+        {message ? (
+          <div className="pathway-status" role="status">
+            <span className="pathway-status-text" key={message.key}>
+              {message.text}.{' '}
+              {history.length && message.text === history[history.length - 1]?.label ? (
+                <button className="analysis-task-link" disabled={updating} onClick={() => void undo()} type="button">
+                  undo
+                </button>
+              ) : null}
+            </span>
+            {history.length ? (
+              <span className="pathway-status-meta">
+                <span className="pathway-status-keys">
+                  <button className="analysis-task-link subtle" disabled={updating} onClick={() => void undo()} type="button">
+                    undo ⌘Z
+                  </button>
+                </span>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="pathway-empty">
+          {total === 0 ? (
+            <p className="entry-empty-copy candidate-empty-copy">
+              this run has no steps yet. new to pathways? {tutorialLink}.
+            </p>
+          ) : pendingCandidates.length > 0 && rejectedCount === 0 ? (
+            <>
+              <p className="entry-empty-copy candidate-empty-copy">
+                a pathway is drawn from accepted steps. accept all {pluralSteps(total)} to examine and prune them right
+                here, or review them under {stepsLink} first. new to pathways? {tutorialLink}.
+              </p>
+              <div className="pathway-empty-actions">
+                <button
+                  className="analysis-pill success"
+                  disabled={updating}
+                  onClick={() => acceptFromEmpty(run.candidates, `all ${pluralSteps(total)}`)}
+                  type="button"
+                >
+                  {statusBusy ? 'accepting…' : `accept all ${pluralSteps(total)}`}
+                </button>
+                <button className="analysis-task-link subtle" onClick={() => onGoToSteps()} type="button">
+                  go to steps
+                </button>
+              </div>
+            </>
+          ) : pendingCandidates.length > 0 && rejectedCount > 0 ? (
+            <>
+              <p className="entry-empty-copy candidate-empty-copy">
+                a pathway is drawn from accepted steps — {pluralSteps(pendingCandidates.length, 'undecided')} and{' '}
+                {rejectedCount} rejected so far. accept the undecided ones here, or review them under {stepsLink}. new to
+                pathways? {tutorialLink}.
+              </p>
+              <div className="pathway-empty-actions">
+                <button
+                  className="analysis-pill success"
+                  disabled={updating}
+                  onClick={() => acceptFromEmpty(pendingCandidates, pluralSteps(pendingCandidates.length, 'undecided'))}
+                  type="button"
+                >
+                  {statusBusy ? 'accepting…' : `accept ${pluralSteps(pendingCandidates.length, 'undecided')}`}
+                </button>
+                <button
+                  className="analysis-task-link subtle"
+                  disabled={updating}
+                  onClick={() => acceptFromEmpty(run.candidates, `all ${pluralSteps(total)}`)}
+                  type="button"
+                >
+                  accept all {total}
+                </button>
+                <button className="analysis-task-link subtle" onClick={() => onGoToSteps()} type="button">
+                  go to steps
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="entry-empty-copy candidate-empty-copy">
+                a pathway is drawn from accepted steps — all {pluralSteps(rejectedCount)} in this run are currently
+                rejected. review them under {stepsLink}, or bring them all into the pathway. new to pathways?{' '}
+                {tutorialLink}.
+              </p>
+              <div className="pathway-empty-actions">
+                <button
+                  className="analysis-task-link"
+                  disabled={updating}
+                  onClick={() => acceptFromEmpty(run.candidates, `all ${pluralSteps(rejectedCount, 'rejected')}`)}
+                  type="button"
+                >
+                  {statusBusy ? 'accepting…' : `accept all ${rejectedCount} rejected`}
+                </button>
+                <button className="analysis-task-link subtle" onClick={() => onGoToSteps()} type="button">
+                  go to steps
+                </button>
+              </div>
+            </>
+          )}
+        </div>
         {tutorial}
       </div>
     );
@@ -432,7 +670,7 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
 
   const zoomPercent = Math.round((view.zoom ?? scale) * 100);
   const barNotes: ReactNode[] = [];
-  if (pathwayQuery.isError) barNotes.push('could not load the pathway.');
+  if (pathwayError) barNotes.push('could not load the pathway.');
   else if (!pathway) barNotes.push('loading the pathway…');
   if (downloadError) barNotes.push(downloadError);
   if (mergeMutation.isError) barNotes.push(`could not merge the screens: ${mergeMutation.error.message}`);
@@ -640,22 +878,19 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
           ariaLabel={`pathway of ${filename}: select a box or a step number to change it`}
           busy={updating}
           candidates={run.candidates}
-          commandsEnabled={commandsEnabled}
+          canvasRef={canvasRef}
           encodings={figure.encodings}
+          focusRequest={focusRequest}
+          history={history}
           leaveOut={!view.countDetours}
           markup={figureMarkup}
+          message={message}
           onMerge={async (sourceId, targetId) => (await mergeMutation.mutateAsync({ sourceId, targetId })).changed}
           onPhaseRequest={setPhases}
-          onRestorePhases={async (boundaries, expected) => {
-            try {
-              await restoreRunPhases(runId, boundaries, expected);
-            } finally {
-              await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['pathway', runId] }),
-                queryClient.invalidateQueries({ queryKey: ['run', runId] }),
-              ]);
-            }
-          }}
+          onPushHistory={pushHistory}
+          onRemoveHistory={removeHistory}
+          onReplaceHistory={replaceHistory}
+          onSay={say}
           onSetPhase={async (phase) => {
             const answer = await setRunPhase(runId, phase);
             await Promise.all([
@@ -665,6 +900,9 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
             ]);
             return answer.phases;
           }}
+          onSetStatuses={setStatuses}
+          onShowInSteps={(candidateId) => onGoToSteps(candidateId)}
+          onUndo={() => void undo()}
           phaseBoundaries={run.phases}
           phaseRequest={phases}
           onPointerLeave={peek.onPointerLeave}
@@ -678,7 +916,7 @@ export function PathwayPanel({ commandsEnabled, onOpenAbout, onUpdateCandidate, 
       ) : (
         <>
           {controlsBar}
-          {!pathwayQuery.isError ? <PlaceholderFigure label="loading the pathway" /> : null}
+          {!pathwayError ? <PlaceholderFigure label="loading the pathway" /> : null}
         </>
       )}
     </div>

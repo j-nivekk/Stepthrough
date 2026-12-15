@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { numberRange, pathwayNumber, returnLinks, returnsTo, reviewNumbers, stepName, stepsPhrase, stretchName } from '../src/lib/stepNumbers';
+import {
+  candidateCode,
+  candidateCodePhrase,
+  candidateIndices,
+  candidatePhrase,
+  numberRange,
+  pathwayNumber,
+  returnLinks,
+  returnsTo,
+  reviewNumbers,
+  stepName,
+  stepsPhrase,
+  stretchName,
+} from '../src/lib/stepNumbers';
 import type { AcceptedStep, CandidateFrame, CandidateStatus } from '../src/types';
 
 const candidate = (index: number, status: CandidateStatus, label = 'navigation') =>
@@ -24,6 +37,20 @@ test('in the review, an accepted step has its number in the files and the others
   // Without the opening screen (another engine, or turned off) both count from 1.
   const without = reviewNumbers([candidate(1, 'accepted'), candidate(2, 'pending')], accepted(['c1', 1]));
   assert.deepEqual([...without.values()].map((entry) => entry.name), ['step 1', 'candidate 2']);
+
+  // Candidate codes stay fixed even after earlier steps are rejected and later steps renumber.
+  assert.deepEqual([...numbers.values()].map((entry) => entry.code), ['c0', 'c1', 'c2', 'c3', 'c4']);
+  assert.deepEqual([...without.values()].map((entry) => entry.code), ['c1', 'c2']);
+  assert.equal(candidateIndices(candidates).get('c4'), 3);
+  assert.equal(candidateCode(14), 'c14');
+  assert.equal(candidateCodePhrase([14]), 'c14');
+  assert.equal(candidateCodePhrase([14, 15, 16]), 'c14–16');
+  assert.equal(candidateCodePhrase([14, 15, 19, 14]), 'c14–15, c19');
+  assert.equal(candidateCodePhrase([]), '');
+  assert.equal(candidatePhrase([14]), 'candidate 14');
+  assert.equal(candidatePhrase([14, 15, 16]), 'candidates 14–16');
+  assert.equal(candidatePhrase([3, 5, 6, 7]), 'candidates 3, 5–7');
+  assert.equal(candidatePhrase([]), '');
 });
 
 const step = (index: number, way = String(index)) => ({ step_index: index, path_step: way, detour: /[a-z]/.test(way) });

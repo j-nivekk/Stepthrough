@@ -1,9 +1,9 @@
 import type { CandidateChanges, CandidateFrame } from '../types';
 
-/** What a change in the pathway can touch on a step: where it belongs, whether it is a pop-up, its row, where it goes
- *  back to, its title. */
-export type HistoryField = 'screen_link' | 'screen_kind' | 'pathway_row' | 'returns_to' | 'title';
-const FIELDS: HistoryField[] = ['screen_link', 'screen_kind', 'pathway_row', 'returns_to', 'title'];
+/** What a change in the pathway can touch on a step: whether it is accepted/rejected/pending, where it belongs,
+ *  whether it is a pop-up, its row, where it goes back to, its title. */
+export type HistoryField = 'status' | 'screen_link' | 'screen_kind' | 'pathway_row' | 'returns_to' | 'title';
+const FIELDS: HistoryField[] = ['status', 'screen_link', 'screen_kind', 'pathway_row', 'returns_to', 'title'];
 
 /** A field of a step as it is stored: no say at all is null. */
 type Stored = string | null;
@@ -17,12 +17,13 @@ export interface HistoryEntry {
 
 /** How a change is stored: `auto` (and an empty title) is no say at all. */
 function stored(field: HistoryField, value: string | undefined): Stored {
-  if (value === undefined || value === '' || (field !== 'title' && value === 'auto')) return null;
+  if (value === undefined || value === '' || (field !== 'title' && field !== 'status' && value === 'auto')) return null;
   return value;
 }
 
 /** How a stored value is sent back. */
 function sendable(field: HistoryField, value: Stored): string {
+  if (field === 'status') return value ?? 'pending';
   return value ?? (field === 'title' ? '' : 'auto');
 }
 

@@ -39,3 +39,42 @@ test('a return to an earlier screen is taken back, to the screen it said before 
   // someone else has said otherwise since: that stays
   assert.deepEqual(undoChanges(entry, [step('a', { returns_to: 'z' }), step('b', { returns_to: 'x' })]), { changes: [], kept: 1 });
 });
+
+test('status decisions made in the pathway (reject and accept all) undo cleanly and respect concurrent edits', () => {
+  const before = [
+    step('a', { status: 'accepted' }),
+    step('b', { status: 'pending' }),
+    step('c', { status: 'rejected' }),
+  ];
+  const acceptedAll = record('accepted all 3 steps', before, [
+    ['b', { status: 'accepted' }],
+    ['c', { status: 'accepted' }],
+  ]);
+  const afterAccept = [
+    step('a', { status: 'accepted' }),
+    step('b', { status: 'accepted' }),
+    step('c', { status: 'accepted' }),
+  ];
+  assert.deepEqual(undoChanges(acceptedAll, afterAccept), {
+    changes: [
+      ['b', { status: 'pending' }],
+      ['c', { status: 'rejected' }],
+    ],
+    kept: 0,
+  });
+
+  const rejectedBox = record('rejected Screen 2 (2 steps)', afterAccept, [
+    ['a', { status: 'rejected' }],
+    ['b', { status: 'rejected' }],
+  ]);
+  // Another browser reset b to pending meanwhile: only a is restored.
+  const concurrent = [
+    step('a', { status: 'rejected' }),
+    step('b', { status: 'pending' }),
+    step('c', { status: 'accepted' }),
+  ];
+  assert.deepEqual(undoChanges(rejectedBox, concurrent), {
+    changes: [['a', { status: 'accepted' }]],
+    kept: 1,
+  });
+});

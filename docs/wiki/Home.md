@@ -18,7 +18,7 @@ on that computer. Nothing is uploaded anywhere.
 
 - [How detection works and settings](How-Detection-Works-and-Settings.md) — stable-screen rules, labels, limits, parameters and presets
 - [Reviewing steps](Reviewing-Steps.md) — workspace/review modes, video preview, step decisions, tasks and comparing runs
-- [Command bar and shortcuts](Command-Bar-and-Shortcuts.md) — the `/` command bar, Vim-style aliases and keyboard shortcuts
+- [Command bar and shortcuts](Command-Bar-and-Shortcuts.md) — the `/` command bar, commands, inline settings, short forms and keyboard shortcuts
 - [Text recognition (OCR)](Text-Recognition.md) — reading, inspecting, searching and exporting screen text (including PAGE XML)
 - [Pathways](Pathways.md) — reading, correcting, dragging, phases, optional detours, manual returns and SVG/PNG figures
 - [Exports and project files](Exports-and-Project-Files.md) — ZIP export layout (`steps.csv`, `steps.json`, `pathway.json`, `images/page`) and portable `.stepthrough.zip` project files

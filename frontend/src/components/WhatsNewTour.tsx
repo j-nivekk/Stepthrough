@@ -57,9 +57,10 @@ const STOPS: Stop[] = [
     title: 'slash opens a command bar',
     text: (
       <>
-        press <code>/</code> outside a text field to open the command bar at the bottom of the window. jump to a step
-        (<code>/30</code>), decide a range (<code>/a 3-7</code>), change settings, switch runs or export;{' '}
-        <code>/help</code> lists what works here.
+        press <code>/</code> or <code>:</code> outside a text field (or <code>⌘K</code> / <code>ctrl+K</code>) to
+        open the command bar at the bottom of the window. jump to a step (<code>/30</code>), accept a range (
+        <code>/accept 3-7</code>), adjust settings with <code>/set</code>, switch runs or export; <code>/help</code>{' '}
+        lists what works here.
       </>
     ),
     find: () => first('.candidate-review-key-hint', '#analysis-review-toolbar'),

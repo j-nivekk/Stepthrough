@@ -6,18 +6,20 @@ import { pathwayQueryOptions } from '../../../lib/pathwayQuery';
 import { returnTargets } from '../../../lib/pathwayReturns';
 import { loadPathwayView } from '../../../lib/pathwayView';
 import { returningStep, stepMenuHeading, stepMenuItems, type StepMenuContext } from '../../../lib/stepMenu';
-import type { RunDetail } from '../../../types';
+import type { Pathway, RunDetail } from '../../../types';
 
-/** The right-click menu of the steps views (lib/stepMenu.ts). Only the pathway knows which screens a step can return
- *  to, so it is fetched when the menu opens, if the pathway was not shown yet. */
+/** The right-click menu of the steps views (lib/stepMenu.ts). Uses the shared pathway when available, or fetches it
+ *  when needed to list screens a step can return to. */
 export function StepMenu({
   context,
+  pathway: sharedPathway,
   run,
   x,
   y,
   onClose,
 }: {
-  context: Omit<StepMenuContext, 'returns'>;
+  context: Omit<StepMenuContext, 'returns' | 'screenLabel' | 'candidateCode'>;
+  pathway?: Pathway;
   run: RunDetail;
   x: number;
   y: number;
@@ -25,7 +27,19 @@ export function StepMenu({
 }) {
   const returning = returningStep(context);
   const options = pathwayQueryOptions(run, loadPathwayView().detail, getRunPathway);
-  const pathway = useQuery({ ...options, enabled: options.enabled && Boolean(returning) }).data;
-  const whole: StepMenuContext = { ...context, returns: returning && pathway ? returnTargets(pathway, returning.id) : undefined };
+  const fetched = useQuery({ ...options, enabled: options.enabled && !sharedPathway && Boolean(returning) }).data;
+  const pathway = sharedPathway ?? fetched;
+  const pathwayStep = pathway?.steps.find((step) => step.source_candidate_id === context.step.id);
+  const pathwayScreen = pathwayStep ? pathway?.screens.find((screen) => screen.id === pathwayStep.screen_id) : undefined;
+  const number = context.numberOf(context.step);
+  const whole: StepMenuContext = {
+    ...context,
+    screenLabel: pathwayScreen ? `screen ${pathwayScreen.index}` : undefined,
+    candidateCode:
+      context.step.status === 'accepted' && number.candidateIndex !== undefined
+        ? `candidate ${number.candidateIndex}`
+        : undefined,
+    returns: returning && pathway ? returnTargets(pathway, returning.id) : undefined,
+  };
   return <FloatingActionMenu heading={stepMenuHeading(whole)} items={stepMenuItems(whole)} onClose={onClose} x={x} y={y} />;
 }

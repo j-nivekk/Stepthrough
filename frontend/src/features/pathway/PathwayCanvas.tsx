@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode } from 'react';
 
 import { type PhaseBoundary, type PhaseSteps } from '../../api';
 import { ActionMenu, type ActionItem } from '../../components/ActionMenu';
+import { MENUBAR_HEIGHT } from '../../components/AppMenuBar';
 import { isPopupStep, popupChange } from '../../components/ScreenChoice';
 import { formatPathwayTime, type PathwayFigure } from '../../lib/pathwayFigure';
-import { useCommands } from '../../lib/commandRegistry';
-import { record, undoChanges, type HistoryEntry } from '../../lib/pathwayHistory';
-import { returnTargets, screenName, shorten } from '../../lib/pathwayReturns';
+import { movesAtOnce, scrollMotion } from '../../lib/commandRun';
+import { record, type HistoryEntry } from '../../lib/pathwayHistory';
+import { returnTargets, screenName, shorten, type ReturnTarget } from '../../lib/pathwayReturns';
 import { unstackAllChanges, unstackByVisitChanges, unstackStepsChanges } from '../../lib/pathwayUnstack';
 import { screenshotUrl } from '../../lib/screenshots';
-import { pathwayNumber, stepName, stepsPhrase } from '../../lib/stepNumbers';
-import type { CandidateChanges, CandidateFrame, Pathway, PathwayPhase, PathwayRowChoice, PathwayScreen, PathwayStep } from '../../types';
+import { candidateCode, candidateIndices, candidatePhrase, pathwayNumber, stepName, stepsPhrase } from '../../lib/stepNumbers';
+import type { CandidateChanges, CandidateFrame, CandidateStatus, Pathway, PathwayPhase, PathwayRowChoice, PathwayScreen, PathwayStep } from '../../types';
 import { translateOf } from './holdPlace';
-import { PathwayPhases } from './PathwayPhases';
+import { PathwayPhases, type PhaseChange } from './PathwayPhases';
 
 /** What the phases panel opens with (a stretch of steps for a new phase, a phase to change, or the list), and where
  *  in the window. */
@@ -23,14 +24,50 @@ export type PhaseRequest = ({ from: number; to: number } | { phase: PathwayPhase
 };
 
 /** A phase change, remembered as every phase before and after it: phases are the run's, not a step's. */
-interface PhaseEntry {
+export interface PhaseEntry {
   label: string;
   phases: { before: PhaseBoundary[]; after: PhaseBoundary[] };
 }
-type Undoable = HistoryEntry | PhaseEntry;
+export type PathwayUndoable = HistoryEntry | PhaseEntry;
+
+/** Ask the pathway canvas to scroll to, highlight, and select a screen or step. */
+export interface PathwayFocusRequest {
+  candidateId: string;
+  mode: 'screen' | 'step';
+  key: number;
+}
+
+/** Selection and navigation handle exposed to PathwayPanel for command-bar actions in the pathway. */
+export interface PathwayCanvasHandle {
+  getSelection: () => {
+    kind: 'boxes' | 'step' | null;
+    candidateIds: string[];
+    steps: PathwayStep[];
+    boxes: PathwayScreen[];
+  };
+  jumpToCandidate: (candidateId: string, mode: 'screen' | 'step') => boolean;
+  selectScreenStep: (position: 'first' | 'previous' | 'next' | 'last') => PathwayScreen | { problem: string };
+  togglePopupSelected: (on?: boolean) => string | { problem: string };
+  renameSelected: (title: string) => string | { problem: string };
+  annotateSelected: (notes: string) => string | { problem: string };
+  stackSelected: (target: PathwayScreen | 'auto' | 'together') => Promise<string | { problem: string }>;
+  unstackSelected: (mode: 'default' | 'all' | 'visits') => Promise<string | { problem: string }>;
+  editStepsSelected: () => string | { problem: string };
+  getReturnInfo: () => {
+    step: PathwayStep;
+    what: string;
+    said: string | null | undefined;
+    targets: ReturnTarget[];
+  } | null;
+  setReturnSelected: (target: ReturnTarget | 'none') => Promise<string | { problem: string }>;
+  setRowSelected: (choice: 'automatic' | 'beside' | 'below') => Promise<string | { problem: string }>;
+  openNewPhase: () => void;
+  openPhase: (phase: PathwayPhase) => void;
+  applyPhaseChange: (change: PhaseChange) => Promise<string | { problem: string }>;
+}
 
 interface PathwayCanvasProps {
-  /** The run shown: the selection and the history start afresh with another. */
+  /** The run shown: the selection starts afresh with another. */
   runId: string;
   pathway: Pathway;
   /** Every step of the run, with what the reviewer chose for it. */
@@ -41,7 +78,16 @@ interface PathwayCanvasProps {
   ariaLabel: string;
   /** While the pathway is being saved or loaded again: nothing can be moved meanwhile. */
   busy: boolean;
+  history: PathwayUndoable[];
+  message: { text: string; key: number } | null;
+  onPushHistory: (entry: PathwayUndoable) => void;
+  onReplaceHistory: (target: PathwayUndoable, next: PathwayUndoable) => void;
+  onRemoveHistory: (target: PathwayUndoable) => void;
+  onSay: (text: string | null) => void;
+  onUndo: () => void;
   onUpdateCandidate: (candidateId: string, changes: CandidateChanges) => void;
+  onSetStatuses: (candidateIds: string[], status: CandidateStatus) => Promise<string[]>;
+  onShowInSteps: (candidateId: string) => void;
   /** Stack a box onto another; resolves to the steps the server linked (rejected ones included). */
   onMerge: (sourceId: string, targetId: string) => Promise<string[]>;
   /** The phases panel, when open, and how to open or close it. */
@@ -51,8 +97,6 @@ interface PathwayCanvasProps {
   phaseBoundaries: PhaseBoundary[] | undefined;
   /** Name a stretch of steps as a phase; resolves to every phase after the change. */
   onSetPhase: (phase: PhaseSteps & { name: string; replacing?: PhaseSteps | null }) => Promise<PhaseBoundary[]>;
-  /** Put every phase back, as long as they are still `expected`; rejects when someone else changed them since. */
-  onRestorePhases: (phases: PhaseBoundary[], expected: PhaseBoundary[]) => Promise<void>;
   /** Controls rendered at the top of the sticky bar so zoom, view and download stay reachable on tall charts. */
   stickyHeader?: ReactNode;
   /** Which route encodings appear in this chart, shown as a compact inline key in the sticky status strip. */
@@ -61,8 +105,8 @@ interface PathwayCanvasProps {
   onPointerLeave: () => void;
   /** The optional detours are left out of the numbers (PathwayFigureOptions.countDetours). */
   leaveOut: boolean;
-  /** Whether the pathway owns the command bar right now. */
-  commandsEnabled?: boolean;
+  focusRequest?: PathwayFocusRequest | null;
+  canvasRef?: MutableRefObject<PathwayCanvasHandle | null>;
 }
 
 /** What is selected, kept as steps (candidate ids): boxes are numbered again whenever the grouping changes. */
@@ -111,15 +155,6 @@ interface HoveredMove {
 const DRAG_START = 5;
 /** How wide the menus draw a screen's thumbnail, in CSS pixels (styles.css .pathway-menu-thumb). */
 const MENU_THUMB = 34;
-const HISTORY = 30;
-
-function prefersStill(): boolean {
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-}
 
 function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -146,25 +181,35 @@ export function PathwayCanvas({
   width,
   ariaLabel,
   busy,
+  history,
+  message,
+  onPushHistory,
+  onReplaceHistory,
+  onRemoveHistory,
+  onSay,
+  onUndo,
   onUpdateCandidate,
+  onSetStatuses,
+  onShowInSteps,
   onMerge,
   phaseRequest,
   onPhaseRequest,
   phaseBoundaries,
   onSetPhase,
-  onRestorePhases,
   stickyHeader,
   encodings,
   onPointerOver,
   onPointerLeave,
   leaveOut,
-  commandsEnabled = false,
+  focusRequest,
+  canvasRef,
 }: PathwayCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const figureRef = useRef<HTMLDivElement | null>(null);
   const toolboxRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
   const focusTitleRef = useRef(false);
+  const handledFocusKeyRef = useRef<number | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -172,10 +217,8 @@ export function PathwayCanvas({
   const panRef = useRef<{ startX: number; startY: number; scrollLeft: number; scrollTop: number; winY: number } | null>(null);
   const [hoveredMove, setHoveredMove] = useState<HoveredMove | null>(null);
   const [jumpPulse, setJumpPulse] = useState<{ screenId: string; key: number } | null>(null);
-  const [history, setHistory] = useState<Undoable[]>([]);
   /** Where the pointer last chose something, for placing the phases panel near it. */
   const lastPoint = useRef<{ x: number; y: number }>({ x: 24, y: 120 });
-  const [message, setMessage] = useState<{ text: string; key: number } | null>(null);
   const [rects, setRects] = useState<{ selected: Rect[]; target: Rect | null; source: Rect | null; pulse: Rect | null }>({
     selected: [],
     target: null,
@@ -198,6 +241,7 @@ export function PathwayCanvas({
   const stepByCandidate = useMemo(() => new Map(pathway.steps.map((step) => [step.source_candidate_id, step])), [pathway]);
   const screenById = useMemo(() => new Map(pathway.screens.map((screen) => [screen.id, screen])), [pathway]);
   const candidateById = useMemo(() => new Map(candidates.map((candidate) => [candidate.id, candidate])), [candidates]);
+  const candidateIdx = useMemo(() => candidateIndices(candidates), [candidates]);
   const firstOf = useCallback((screen: PathwayScreen): string => stepById.get(screen.image_step_id)?.source_candidate_id ?? '', [stepById]);
   const screenOf = useCallback(
     (candidateId: string): PathwayScreen | undefined => {
@@ -207,10 +251,27 @@ export function PathwayCanvas({
     [stepByCandidate, screenById],
   );
   const name = screenName;
-  const stepsOf = (screen: PathwayScreen): PathwayStep[] =>
-    screen.visits.flatMap((visit) => visit.step_ids).map((id) => stepById.get(id)).filter((step): step is PathwayStep => Boolean(step));
+  const stepsOf = useCallback(
+    (screen: PathwayScreen): PathwayStep[] =>
+      screen.visits.flatMap((visit) => visit.step_ids).map((id) => stepById.get(id)).filter((step): step is PathwayStep => Boolean(step)),
+    [stepById],
+  );
   const numberOfStep = (step: PathwayStep): string => pathwayNumber(step, leaveOut);
   const numbersOf = (steps: PathwayStep[]): string => stepsPhrase(steps, leaveOut);
+  const candidateOfStep = (step: PathwayStep): string => {
+    const idx = candidateIdx.get(step.source_candidate_id);
+    return idx === undefined ? '' : `candidate ${idx}`;
+  };
+  const codeOfStep = (step: PathwayStep): string => {
+    const idx = candidateIdx.get(step.source_candidate_id);
+    return idx === undefined ? '' : candidateCode(idx);
+  };
+  const candidatesOf = (steps: PathwayStep[]): string =>
+    candidatePhrase(
+      steps
+        .map((step) => candidateIdx.get(step.source_candidate_id))
+        .filter((value): value is number => value !== undefined),
+    );
 
   // The selection as boxes and steps of the pathway now; a step that left the pathway lets it go.
   const selectedBoxes = useMemo(
@@ -225,15 +286,11 @@ export function PathwayCanvas({
     if (selection && !selectedBoxes.length && !selectedSteps.length) setSelection(null);
   }, [selection, selectedBoxes, selectedSteps]);
 
-  // ── changes, each of which can be taken back ──
-  // The history is this browser's own, in memory: in a shared account everyone has theirs, and an undo takes back
-  // only what this browser did (lib/pathwayHistory.ts). Another run starts it afresh.
+  // Another run starts selection and highlight afresh.
   useEffect(() => {
-    setHistory([]);
     setSelection(null);
     setHoveredMove(null);
     setJumpPulse(null);
-    setMessage(null);
   }, [runId]);
 
   useEffect(() => {
@@ -247,73 +304,43 @@ export function PathwayCanvas({
   }, [jumpPulse]);
 
   function say(text: string) {
-    setMessage({ text, key: Date.now() });
+    onSay(text);
   }
 
   /** Make a change and remember it. `changes` is what it does to each step; `perform` does it, when that is not
-   *  simply sending those changes: a merge, which the server does, and which then says which steps it changed. */
+   *  simply sending those changes: a merge or bulk status update, which the server does in one request. */
   async function act(
     label: string,
     changes: Array<[string, CandidateChanges]>,
     perform?: () => Promise<Array<[string, CandidateChanges]> | void>,
-  ) {
-    if (busy || !changes.length) return;
+  ): Promise<string | { problem: string }> {
+    if (busy) return { problem: 'a pathway update is in progress' };
+    if (!changes.length) return { problem: 'nothing to change here' };
     const before = candidates;
     const entry = record(label, before, changes);
-    setHistory((current) => [...current.slice(-(HISTORY - 1)), entry]);
+    onPushHistory(entry);
     try {
       if (perform) {
         const done = await perform();
         if (done) {
           const actual = record(label, before, done);
-          setHistory((current) => current.map((item) => (item === entry ? actual : item)));
+          onReplaceHistory(entry, actual);
         }
       } else for (const [id, change] of changes) onUpdateCandidate(id, change);
       say(label);
+      return label;
     } catch (error) {
-      setHistory((current) => current.filter((item) => item !== entry));
-      say(`could not do that: ${error instanceof Error ? error.message.toLocaleLowerCase() : 'unknown error'}`);
+      onRemoveHistory(entry);
+      const problem = `could not do that: ${error instanceof Error ? error.message.toLocaleLowerCase() : 'unknown error'}`;
+      say(problem);
+      return { problem };
     }
   }
-
-  function undo() {
-    const entry = history[history.length - 1];
-    if (!entry || busy) return;
-    setHistory((current) => current.slice(0, -1));
-    if ('phases' in entry) {
-      onRestorePhases(entry.phases.before, entry.phases.after).then(
-        () => say(`undone: ${entry.label}`),
-        () => say(`not undone (${entry.label}): someone else has changed the phases since, so they stay as they are`),
-      );
-      return;
-    }
-    const { changes, kept } = undoChanges(entry, candidates);
-    for (const [id, change] of changes) onUpdateCandidate(id, change);
-    const others = kept ? `; ${kept === 1 ? 'one change' : `${kept} changes`} someone else made since stayed` : '';
-    say(changes.length ? `undone: ${entry.label}${others}` : `nothing to undo of: ${entry.label}${others}`);
-  }
-
-  useCommands(
-    commandsEnabled
-      ? {
-          undo: {
-            check: () => (!history.length ? 'nothing to undo' : busy ? 'a pathway change is in progress' : null),
-            describe: () => (history.length ? history[history.length - 1].label : null),
-            run: () => {
-              const entry = history[history.length - 1];
-              if (!entry) return { problem: 'nothing to undo' };
-              undo();
-              return `undone: ${entry.label}`;
-            },
-          },
-        }
-      : null,
-  );
 
   async function setPhase(phase: PhaseSteps & { name: string; replacing?: PhaseSteps | null }, label: string) {
     const before = phaseBoundaries ?? [];
     const after = await onSetPhase(phase);
-    setHistory((current) => [...current.slice(-(HISTORY - 1)), { label, phases: { before, after } }]);
+    onPushHistory({ label, phases: { before, after } });
     say(label);
   }
 
@@ -323,6 +350,11 @@ export function PathwayCanvas({
     const underToolbox = !request.at && Boolean(toolbox);
     onPhaseRequest({ ...request, underToolbox, at: request.at ?? (toolbox ? { x: toolbox.left, y: toolbox.bottom + 8 } : lastPoint.current) });
   }
+  const phaseAnchor = () => {
+    if (toolboxRef.current) return undefined;
+    const button = document.querySelector('[data-phases-toggle]')?.getBoundingClientRect();
+    return button ? { x: button.left, y: button.bottom + 6 } : undefined;
+  };
   /** Where the phases panel opened from the toolbox is now: under the toolbox, wherever that has moved to. */
   const [underToolbox, setUnderToolbox] = useState<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
@@ -342,7 +374,7 @@ export function PathwayCanvas({
   const boxLinks = (source: PathwayScreen, target: PathwayScreen): Array<[string, CandidateChanges]> =>
     stepsOf(source).map((step) => [step.source_candidate_id, { screen_link: firstOf(target) }]);
   const stackBox = (source: PathwayScreen, target: PathwayScreen) =>
-    void act(`stacked ${name(source)} onto ${name(target)}`, boxLinks(source, target), async () => {
+    act(`stacked ${name(source)} onto ${name(target)}`, boxLinks(source, target), async () => {
       const link = firstOf(target);
       const changed = await onMerge(firstOf(source), link);
       setSelection({ kind: 'boxes', ids: [link] });
@@ -350,7 +382,7 @@ export function PathwayCanvas({
     });
   const stackTogether = (boxes: PathwayScreen[]) => {
     const [target, ...rest] = [...boxes].sort((a, b) => a.index - b.index);
-    void act(`stacked ${boxes.length} boxes together`, rest.flatMap((source) => boxLinks(source, target)), async () => {
+    return act(`stacked ${boxes.length} boxes together`, rest.flatMap((source) => boxLinks(source, target)), async () => {
       const link = firstOf(target);
       const changed: string[] = [];
       for (const source of rest) changed.push(...(await onMerge(firstOf(source), link)));
@@ -358,48 +390,98 @@ export function PathwayCanvas({
       return changed.map((id): [string, CandidateChanges] => [id, { screen_link: link }]);
     });
   };
-  const moveStep = (steps: PathwayStep[], target: PathwayScreen | 'own' | 'auto') => {
+  const moveStep = (steps: PathwayStep[], target: PathwayScreen | 'own' | 'auto'): Promise<string | { problem: string }> => {
     const first = steps[0];
-    if (!first) return;
+    if (!first) return Promise.resolve({ problem: 'select a step first' });
+    if (busy) return Promise.resolve({ problem: 'a pathway update is in progress' });
     if (target === 'own') {
       const own = screenOf(first.source_candidate_id);
       const allSteps = own ? stepsOf(own) : [];
       if (own && allSteps.length > 1 && steps.length < allSteps.length) {
         const changes = unstackStepsChanges(steps, allSteps, candidateById);
-        if (!changes.length) return;
-        void act(`gave ${numbersOf(steps)} a screen of its own`, changes);
+        if (!changes.length) return Promise.resolve({ problem: 'nothing is stacked here' });
+        const result = act(`gave ${numbersOf(steps)} a screen of its own`, changes);
         setSelection({ kind: 'boxes', ids: [first.source_candidate_id] });
-        return;
+        return result;
       }
     }
     const label =
       target === 'own' ? `gave ${numbersOf(steps)} a screen of its own` : target === 'auto' ? `stacked ${numbersOf(steps)} automatically` : `put ${numbersOf(steps)} on ${name(target)}`;
     const link = target === 'own' ? 'new' : target === 'auto' ? 'auto' : firstOf(target);
-    void act(label, [[first.source_candidate_id, { screen_link: link }]]);
+    return act(label, [[first.source_candidate_id, { screen_link: link }]]);
   };
   const stepMenuLabel = (step: PathwayStep): string => {
     const customTitle = candidateById.get(step.source_candidate_id)?.title?.trim();
     const called = stepName(numberOfStep(step));
     return customTitle ? `${called}: ${shorten(customTitle)}` : `${called}, at ${formatPathwayTime(step.timestamp_ms)}`;
   };
+  const stepMenuHint = (step: PathwayStep): string | undefined => candidateOfStep(step) || undefined;
+  const rejectSteps = (stepsToReject: PathwayStep[], label: string) => {
+    const ids = [...new Set(stepsToReject.map((step) => step.source_candidate_id))];
+    if (!ids.length) return;
+    const changes: Array<[string, CandidateChanges]> = ids.map((id) => [id, { status: 'rejected' }]);
+    void act(label, changes, async () => {
+      const failed = await onSetStatuses(ids, 'rejected');
+      if (failed.length) {
+        throw new Error(`could not reject ${failed.length} of ${ids.length} steps`);
+      }
+      setSelection((current) => {
+        if (!current) return null;
+        const removed = new Set(ids);
+        const remaining = current.ids.filter((id) => !removed.has(id));
+        return remaining.length ? { ...current, ids: remaining } : null;
+      });
+    });
+  };
+  const rejectMenuItem = (stepsToReject: PathwayStep[], singleLabel: string, allLabel: string, allStatusLabel: string, divider = false): ActionItem => {
+    if (stepsToReject.length <= 1) {
+      const only = stepsToReject[0];
+      return {
+        label: singleLabel,
+        danger: true,
+        divider,
+        run: () => only && rejectSteps([only], allStatusLabel),
+      };
+    }
+    return {
+      label: 'reject',
+      danger: true,
+      divider,
+      items: [
+        {
+          label: allLabel,
+          danger: true,
+          run: () => rejectSteps(stepsToReject, allStatusLabel),
+        },
+        ...stepsToReject.map((step, index): ActionItem => ({
+          label: stepMenuLabel(step),
+          hint: stepMenuHint(step),
+          thumb: step.image_url ? screenshotUrl(step.image_url, MENU_THUMB) : undefined,
+          danger: true,
+          divider: index === 0,
+          run: () => rejectSteps([step], `rejected ${stepName(numberOfStep(step))}`),
+        })),
+      ],
+    };
+  };
   /** The steps of a box whose screen was chosen (stacked, unstacked or given a screen of its own), not left automatic. */
   const chosenScreens = (screen: PathwayScreen): PathwayStep[] =>
     stepsOf(screen).filter((step) => Boolean(candidateById.get(step.source_candidate_id)?.screen_link));
-  const stackAutomatically = (screen: PathwayScreen) => {
+  const stackAutomatically = (screen: PathwayScreen): Promise<string | { problem: string }> => {
     const changes = chosenScreens(screen).map((step): [string, CandidateChanges] => [step.source_candidate_id, { screen_link: 'auto' }]);
-    if (!changes.length) return;
-    void act(`stacked ${name(screen)} automatically`, changes);
+    if (!changes.length) return Promise.resolve({ problem: `${name(screen)} is already stacked automatically` });
+    return act(`stacked ${name(screen)} automatically`, changes);
   };
-  const unstackAll = (screen: PathwayScreen) => {
+  const unstackAll = (screen: PathwayScreen): Promise<string | { problem: string }> => {
     const steps = stepsOf(screen);
     const changes = unstackAllChanges(steps, candidateById);
-    if (!changes.length) return;
-    void act(`unstacked all ${steps.length} steps of ${name(screen)}`, changes);
+    if (!changes.length) return Promise.resolve({ problem: 'nothing is stacked here' });
+    return act(`unstacked all ${steps.length} steps of ${name(screen)}`, changes);
   };
-  const unstackByVisit = (screen: PathwayScreen) => {
+  const unstackByVisit = (screen: PathwayScreen): Promise<string | { problem: string }> => {
     const changes = unstackByVisitChanges(screen, stepById, candidateById);
-    if (!changes.length) return;
-    void act(`unstacked ${name(screen)} by visit`, changes);
+    if (!changes.length) return Promise.resolve({ problem: 'nothing is stacked here' });
+    return act(`unstacked ${name(screen)} by visit`, changes);
   };
   const unstackOneStep = (screen: PathwayScreen, step: PathwayStep) => {
     const changes = unstackStepsChanges([step], stepsOf(screen), candidateById);
@@ -412,13 +494,13 @@ export function PathwayCanvas({
     if (!steps.length) return;
     setSelection({ kind: 'step', ids: [steps[0].source_candidate_id] });
   };
-  const chooseRow = (screen: PathwayScreen, value: 'auto' | PathwayRowChoice) => {
+  const chooseRow = (screen: PathwayScreen, value: 'auto' | PathwayRowChoice): Promise<string | { problem: string }> => {
     const first = firstOf(screen);
     // a say left on another step of the box would still count after this one's
     const leftOver = stepsOf(screen)
       .filter((step) => step.source_candidate_id !== first && candidateById.get(step.source_candidate_id)?.pathway_row)
       .map((step): [string, CandidateChanges] => [step.source_candidate_id, { pathway_row: 'auto' }]);
-    void act(
+    return act(
       `moved ${name(screen)} ${value === 'below' ? 'to a row below' : value === 'continue' ? 'onto its row' : 'back to its automatic row'}`,
       [[first, { pathway_row: value }], ...leftOver],
     );
@@ -464,6 +546,7 @@ export function PathwayCanvas({
       steps.forEach((step, index) => {
         list.push({
           label: stepMenuLabel(step),
+          hint: stepMenuHint(step),
           thumb: step.image_url ? screenshotUrl(step.image_url, MENU_THUMB) : undefined,
           divider: index === 0,
           run: () => unstackOneStep(box, step),
@@ -489,6 +572,7 @@ export function PathwayCanvas({
     steps.forEach((step, index) => {
       list.push({
         label: stepMenuLabel(step),
+        hint: stepMenuHint(step),
         thumb: step.image_url ? screenshotUrl(step.image_url, MENU_THUMB) : undefined,
         divider: index === 0,
         run: () => unstackOneStep(box, step),
@@ -496,6 +580,11 @@ export function PathwayCanvas({
     });
     return list;
   }
+
+  const setReturn = (step: PathwayStep, what: string, target: ReturnTarget | 'none') =>
+    target === 'none'
+      ? act(`took the return from ${what} away`, [[step.source_candidate_id, { returns_to: 'auto' }]])
+      : act(`${what} returns to ${target.name}`, [[step.source_candidate_id, { returns_to: target.id }]]);
 
   /**
    * Where the user went back to after a step, when nothing shows it: the screens seen before, the latest first. The
@@ -509,11 +598,11 @@ export function PathwayCanvas({
         label: target.label,
         hint: target.current ? '✓' : undefined,
         thumb: target.imageUrl ? screenshotUrl(target.imageUrl, MENU_THUMB) : undefined,
-        run: () => void act(`${what} returns to ${target.name}`, [[step.source_candidate_id, { returns_to: target.id }]]),
+        run: () => void setReturn(step, what, target),
       }),
     );
     if (said && items.length) {
-      items.unshift({ label: 'no return', run: () => void act(`took the return from ${what} away`, [[step.source_candidate_id, { returns_to: 'auto' }]]) });
+      items.unshift({ label: 'no return', run: () => void setReturn(step, what, 'none') });
       if (items[1]) items[1].divider = true;
     }
     return items;
@@ -527,6 +616,31 @@ export function PathwayCanvas({
   const returnItemsOfSteps = (steps: PathwayStep[]): ActionItem[] => {
     const last = steps.slice(-1)[0];
     return returnItems(last, last ? numbersOf([last]) : '');
+  };
+  const selectedReturnInfo = () => {
+    if (selectedBoxes.length === 1) {
+      const box = selectedBoxes[0];
+      const last = lastStepOf(box);
+      if (!last) return null;
+      const what = box.visits.length > 1 ? `${name(box)} (after ${numbersOf([last])})` : name(box);
+      return {
+        step: last,
+        what,
+        said: candidateById.get(last.source_candidate_id)?.returns_to,
+        targets: returnTargets(pathway, last.source_candidate_id, leaveOut),
+      };
+    }
+    if (selectedSteps.length) {
+      const last = selectedSteps.slice(-1)[0];
+      if (!last) return null;
+      return {
+        step: last,
+        what: numbersOf([last]),
+        said: candidateById.get(last.source_candidate_id)?.returns_to,
+        targets: returnTargets(pathway, last.source_candidate_id, leaveOut),
+      };
+    }
+    return null;
   };
   /** ", then back to Screen 7", for the status line. */
   const backNote = (step: PathwayStep | undefined): string => {
@@ -548,13 +662,38 @@ export function PathwayCanvas({
   function overflowMenuItems(): ActionItem[] {
     if (selectedBoxes.length === 1) {
       const box = selectedBoxes[0];
+      const steps = stepsOf(box);
+      const firstId = firstOf(box);
       const parent = pathway.screens.find((screen) => screen.id === box.reached_from);
       const items = parent ? rowChoiceItems(box, parent, true) : [];
       const back = returnItemsOfBox(box);
       if (back.length) items.push({ label: 'return to', divider: items.length > 0, items: back });
+      if (firstId) items.push({ label: 'show in steps', divider: items.length > 0, run: () => onShowInSteps(firstId) });
+      if (steps.length) {
+        items.push(
+          rejectMenuItem(
+            steps,
+            'reject',
+            `all ${steps.length} steps`,
+            steps.length === 1 ? `rejected ${name(box)} (${numbersOf(steps)})` : `rejected ${name(box)} (${steps.length} steps)`,
+            !firstId && items.length > 0,
+          ),
+        );
+      }
       return items;
     }
-    if (selectedBoxes.length > 1) return [];
+    if (selectedBoxes.length > 1) {
+      const steps = selectedBoxes.flatMap(stepsOf);
+      return steps.length
+        ? [
+            {
+              label: `reject all ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`,
+              danger: true,
+              run: () => rejectSteps(steps, `rejected ${selectedBoxes.length} boxes (${steps.length} steps)`),
+            },
+          ]
+        : [];
+    }
     if (selectedSteps.length) {
       const own = screenOf(selectedSteps[0].source_candidate_id);
       const first = candidateById.get(selectedSteps[0].source_candidate_id);
@@ -572,6 +711,15 @@ export function PathwayCanvas({
         phase
           ? { label: `change the phase ${phase.name}…`, divider: items.length > 0, run: () => openPhases({ phase }) }
           : { label: 'make a phase from here…', divider: items.length > 0, run: () => phaseFor(selectedSteps) },
+      );
+      items.push({ label: 'show in steps', divider: true, run: () => onShowInSteps(selectedSteps[0].source_candidate_id) });
+      items.push(
+        rejectMenuItem(
+          selectedSteps,
+          'reject',
+          `all ${selectedSteps.length} steps`,
+          `rejected ${numbersOf(selectedSteps)}`,
+        ),
       );
       return items;
     }
@@ -636,9 +784,31 @@ export function PathwayCanvas({
           ? { label: `change the phase ${phase.name}…`, divider: !parent, run: () => openPhases({ phase }) }
           : { label: 'make a phase from here…', divider: !parent, run: () => phaseFor(steps) },
       );
+      const firstId = firstOf(box);
+      if (firstId) items.push({ label: 'show in steps', divider: true, run: () => onShowInSteps(firstId) });
+      if (steps.length) {
+        items.push(
+          rejectMenuItem(
+            steps,
+            'reject',
+            `all ${steps.length} steps`,
+            steps.length === 1 ? `rejected ${name(box)} (${numbersOf(steps)})` : `rejected ${name(box)} (${steps.length} steps)`,
+            !firstId,
+          ),
+        );
+      }
     } else if (selectedBoxes.length > 1) {
+      const steps = selectedBoxes.flatMap(stepsOf);
       items.push({ label: `stack these ${selectedBoxes.length} together`, run: () => stackTogether(selectedBoxes) });
-      items.push({ label: 'make a phase of these…', run: () => phaseFor(selectedBoxes.flatMap(stepsOf)) });
+      items.push({ label: 'make a phase of these…', run: () => phaseFor(steps) });
+      if (steps.length) {
+        items.push({
+          label: `reject all ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`,
+          danger: true,
+          divider: true,
+          run: () => rejectSteps(steps, `rejected ${selectedBoxes.length} boxes (${steps.length} steps)`),
+        });
+      }
     } else if (selectedSteps.length) {
       const own = screenOf(selectedSteps[0].source_candidate_id);
       const first = candidateById.get(selectedSteps[0].source_candidate_id);
@@ -657,10 +827,41 @@ export function PathwayCanvas({
       if (back.length) items.push({ label: 'return to', items: back });
       const phase = phaseOfStep(selectedSteps[0]);
       items.push(phase ? { label: `change the phase ${phase.name}…`, run: () => openPhases({ phase }) } : { label: 'make a phase from here…', run: () => phaseFor(selectedSteps) });
+      items.push({ label: 'show in steps', divider: true, run: () => onShowInSteps(selectedSteps[0].source_candidate_id) });
+      items.push(
+        rejectMenuItem(
+          selectedSteps,
+          'reject',
+          `all ${selectedSteps.length} steps`,
+          `rejected ${numbersOf(selectedSteps)}`,
+        ),
+      );
     } else {
       items.push({ label: 'add a phase…', run: () => phaseFor(pathway.steps.slice(0, 1)) });
     }
     return items;
+  }
+
+  function menuHeading(): string | undefined {
+    if (menu?.kind !== 'context') return undefined;
+    if (selectedBoxes.length === 1) {
+      const box = selectedBoxes[0];
+      const steps = stepsOf(box);
+      if (steps.length === 1) {
+        const cand = candidateOfStep(steps[0]);
+        return `${name(box)} — ${numbersOf(steps)}${cand ? ` (${cand})` : ''}`;
+      }
+      return `${name(box)} — ${steps.length} steps`;
+    }
+    if (selectedBoxes.length > 1) {
+      const total = selectedBoxes.flatMap(stepsOf).length;
+      return `${selectedBoxes.length} screens — ${total} ${total === 1 ? 'step' : 'steps'}`;
+    }
+    if (selectedSteps.length) {
+      const cands = candidatesOf(selectedSteps);
+      return cands ? `${numbersOf(selectedSteps)} (${cands})` : numbersOf(selectedSteps);
+    }
+    return undefined;
   }
 
   // ── where things are on the page ──
@@ -732,14 +933,15 @@ export function PathwayCanvas({
     return () => observer.disconnect();
   }, [measure]);
 
-  // Boxes that moved in a new layout glide to their new place; nothing moves for those who asked for less motion.
+  // Boxes that moved in a new layout glide to their new place; nothing moves for those who asked for less motion, or
+  // when a command caused the change.
   const placesRef = useRef<Map<string, [number, number]>>(new Map());
   useLayoutEffect(() => {
     const figure = figureRef.current;
     if (!figure) return;
     const previous = placesRef.current;
     const next = new Map<string, [number, number]>();
-    const still = prefersStill();
+    const still = movesAtOnce();
     for (const group of figure.querySelectorAll('[data-screen]')) {
       const screen = screenById.get(group.getAttribute('data-screen') ?? '');
       const at = translateOf(group);
@@ -859,19 +1061,189 @@ export function PathwayCanvas({
     };
   }
 
-  function jumpToScreen(target: PathwayScreen) {
+  const jumpToScreen = useCallback((target: PathwayScreen, announce = true) => {
     setHoveredMove(null);
     setSelection({ kind: 'boxes', ids: [firstOf(target)] });
     setJumpPulse({ screenId: target.id, key: Date.now() });
     const element = figureRef.current?.querySelector(`[data-screen="${CSS.escape(target.id)}"]`);
     if (element) {
-      element.scrollIntoView({ behavior: prefersStill() ? 'auto' : 'smooth', block: 'center', inline: 'center' });
+      element.scrollIntoView({ behavior: scrollMotion(), block: 'center', inline: 'center' });
     }
-    say(`jumped to ${name(target)}`);
-  }
+    if (announce) onSay(`jumped to ${name(target)}`);
+  }, [firstOf, name, onSay]);
+
+  const jumpToCandidate = useCallback(
+    (candidateId: string, mode: 'screen' | 'step'): boolean => {
+      const step = stepByCandidate.get(candidateId);
+      const target = screenOf(candidateId);
+      if (!step || !target) return false;
+      setHoveredMove(null);
+      const targetSteps = stepsOf(target);
+      if (mode === 'step' && targetSteps.length > 1) {
+        setSelection({ kind: 'step', ids: [candidateId] });
+      } else {
+        setSelection({ kind: 'boxes', ids: [firstOf(target)] });
+      }
+      setJumpPulse({ screenId: target.id, key: Date.now() });
+      const element = figureRef.current?.querySelector(`[data-screen="${CSS.escape(target.id)}"]`);
+      if (element) {
+        element.scrollIntoView({ behavior: scrollMotion(), block: 'center', inline: 'center' });
+      }
+      return true;
+    },
+    [firstOf, screenOf, stepByCandidate, stepsOf],
+  );
+
+  useEffect(() => {
+    if (!focusRequest || handledFocusKeyRef.current === focusRequest.key) return;
+    if (jumpToCandidate(focusRequest.candidateId, focusRequest.mode)) {
+      handledFocusKeyRef.current = focusRequest.key;
+    }
+  }, [focusRequest, jumpToCandidate, markup]);
+
+  useLayoutEffect(() => {
+    if (!canvasRef) return;
+    canvasRef.current = {
+      getSelection: () => {
+        if (selectedBoxes.length) {
+          const steps = selectedBoxes.flatMap(stepsOf);
+          return {
+            kind: 'boxes',
+            candidateIds: steps.map((step) => step.source_candidate_id),
+            steps,
+            boxes: selectedBoxes,
+          };
+        }
+        if (selectedSteps.length) {
+          return {
+            kind: 'step',
+            candidateIds: selectedSteps.map((step) => step.source_candidate_id),
+            steps: selectedSteps,
+            boxes: [],
+          };
+        }
+        return { kind: null, candidateIds: [], steps: [], boxes: [] };
+      },
+      jumpToCandidate,
+      selectScreenStep: (position) => {
+        if (!pathway.screens.length) return { problem: 'no screens in the pathway' };
+        const currentScreen = selectedBoxes[0] ?? (selectedSteps[0] ? screenOf(selectedSteps[0].source_candidate_id) : undefined);
+        const at = currentScreen ? pathway.screens.findIndex((screen) => screen.id === currentScreen.id) : -1;
+        let index = 0;
+        if (position === 'last') index = pathway.screens.length - 1;
+        else if (position === 'next') index = at < 0 ? 0 : at + 1;
+        else if (position === 'previous') index = at < 0 ? pathway.screens.length - 1 : at - 1;
+        const target = pathway.screens[index];
+        if (!target) {
+          return { problem: position === 'next' ? 'this is the last screen' : 'this is the first screen' };
+        }
+        jumpToScreen(target, false);
+        return target;
+      },
+      togglePopupSelected: (on) => {
+        if (selectedBoxes.length > 1) {
+          const firsts = selectedBoxes.map((box) => candidateById.get(firstOf(box))).filter((c): c is CandidateFrame => Boolean(c));
+          if (!firsts.length) return { problem: 'no box is selected' };
+          const next = on ?? !firsts.every(isPopupStep);
+          const changes = firsts
+            .filter((c) => isPopupStep(c) !== next)
+            .map((c): [string, CandidateChanges] => [c.id, popupChange(c, next)]);
+          if (!changes.length) return `all ${firsts.length} boxes already ${next ? 'pop-ups' : 'not pop-ups'}`;
+          const label = `${next ? 'marked' : 'unmarked'} ${changes.length} ${changes.length === 1 ? 'box' : 'boxes'} as ${next ? 'pop-ups' : 'not pop-ups'}`;
+          void act(label, changes);
+          return label;
+        }
+        const candidateId = selectedBoxes.length === 1 ? firstOf(selectedBoxes[0]) : selectedSteps[0]?.source_candidate_id;
+        const candidate = candidateId ? candidateById.get(candidateId) : undefined;
+        if (!candidate) return { problem: 'select a box or step first' };
+        const labelTarget = selectedBoxes.length === 1 ? name(selectedBoxes[0]) : numbersOf(selectedSteps);
+        const next = on ?? !isPopupStep(candidate);
+        const label = `${next ? 'marked' : 'unmarked'} ${labelTarget} as a pop-up`;
+        void act(label, [[candidate.id, popupChange(candidate, next)]]);
+        return label;
+      },
+      renameSelected: (value) => {
+        if (selectedBoxes.length === 1) {
+          const box = selectedBoxes[0];
+          const next = value.trim();
+          const titleStep = stepById.get(box.title_step_id ?? box.image_step_id);
+          if (!titleStep) return { problem: 'select a box or step first' };
+          const label = next ? `renamed ${name(box)} to ${shorten(next)}` : `took the title of ${name(box)} away`;
+          void act(label, [[titleStep.source_candidate_id, { title: next }]]);
+          return label;
+        }
+        if (selectedSteps.length) {
+          const first = selectedSteps[0];
+          const next = value.trim();
+          const label = next ? `titled ${numbersOf([first])}` : `took the title of ${numbersOf([first])} away`;
+          void act(label, [[first.source_candidate_id, { title: next }]]);
+          return label;
+        }
+        return { problem: 'select one box or step first' };
+      },
+      annotateSelected: (value) => {
+        const targetId = selectedBoxes.length === 1 ? firstOf(selectedBoxes[0]) : selectedSteps[0]?.source_candidate_id;
+        const candidate = targetId ? candidateById.get(targetId) : undefined;
+        if (!candidate) return { problem: 'select one box or step first' };
+        const labelTarget = selectedBoxes.length === 1 ? name(selectedBoxes[0]) : numbersOf([selectedSteps[0]]);
+        onUpdateCandidate(candidate.id, { notes: value.trim(), previous_notes: candidate.notes ?? '' });
+        say(`annotated ${labelTarget}`);
+        return `annotated ${labelTarget}`;
+      },
+      stackSelected: (target) => {
+        if (target === 'together') return stackTogether(selectedBoxes);
+        if (target === 'auto') {
+          return selectedBoxes.length === 1 ? stackAutomatically(selectedBoxes[0]) : moveStep(selectedSteps, 'auto');
+        }
+        return selectedBoxes.length === 1 ? stackBox(selectedBoxes[0], target) : moveStep(selectedSteps, target);
+      },
+      unstackSelected: (mode) => {
+        if (selectedSteps.length && mode === 'default') return moveStep(selectedSteps, 'own');
+        const box = selectedBoxes.length === 1 ? selectedBoxes[0] : selectedSteps[0] ? screenOf(selectedSteps[0].source_candidate_id) : undefined;
+        if (!box) return Promise.resolve({ problem: 'nothing is stacked here' });
+        return mode === 'visits' ? unstackByVisit(box) : unstackAll(box);
+      },
+      editStepsSelected: () => {
+        const box = selectedBoxes[0];
+        if (!box) return { problem: 'select one stacked box first' };
+        editStepsOf(box);
+        return `editing steps of ${name(box)}`;
+      },
+      getReturnInfo: selectedReturnInfo,
+      setReturnSelected: (target) => {
+        const info = selectedReturnInfo();
+        if (!info) return Promise.resolve({ problem: 'select one box or step first' });
+        return setReturn(info.step, info.what, target);
+      },
+      setRowSelected: (choice) => {
+        const box = selectedBoxes[0];
+        if (!box) return Promise.resolve({ problem: 'select one box first' });
+        return chooseRow(box, choice === 'automatic' ? 'auto' : choice === 'beside' ? 'continue' : 'below');
+      },
+      openNewPhase: () => {
+        const steps = selectedBoxes.length ? selectedBoxes.flatMap(stepsOf) : selectedSteps.length ? selectedSteps : pathway.steps.slice(0, 1);
+        const numbers = steps.map((step) => step.step_index);
+        if (!numbers.length) return;
+        openPhases({ from: Math.min(...numbers), to: Math.max(...numbers), at: phaseAnchor() });
+      },
+      openPhase: (phase) => openPhases({ phase, at: phaseAnchor() }),
+      applyPhaseChange: async (change) => {
+        if (busy) return { problem: 'a pathway update is in progress' };
+        try {
+          await setPhase(change.payload, change.label);
+          return change.label;
+        } catch (error) {
+          return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not save the phase' };
+        }
+      },
+    };
+    return () => {
+      canvasRef.current = null;
+    };
+  });
 
   function selectAt(at: ReturnType<typeof hit>, shift: boolean) {
-    setMessage(null); // a choice made by hand: the line says what is selected again
+    onSay(null); // a choice made by hand: the line says what is selected again
     if (at.jumpTo && !at.screen) {
       jumpToScreen(at.jumpTo);
       return;
@@ -1092,7 +1464,7 @@ export function PathwayCanvas({
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey && !typing(event.target)) {
         if (!history.length) return;
         event.preventDefault();
-        undo();
+        onUndo();
         return;
       }
       if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -1158,7 +1530,7 @@ export function PathwayCanvas({
       <>
         {message.text}.{' '}
         {history.length && message.text === history[history.length - 1]?.label ? (
-          <button className="analysis-task-link" onClick={undo} type="button">
+          <button className="analysis-task-link" onClick={onUndo} type="button">
             undo
           </button>
         ) : null}
@@ -1177,23 +1549,23 @@ export function PathwayCanvas({
   } else if (selectedBoxes.length === 1) {
     const box = selectedBoxes[0];
     const boxSteps = stepsOf(box);
+    const boxCandidates = candidatesOf(boxSteps);
+    const candPart = boxCandidates ? ` (${boxCandidates})` : '';
     status =
       boxSteps.length > 1
-        ? `${name(box)}: ${numbersOf(boxSteps)}${backNote(lastStepOf(box))}. drag onto another box to stack, or use stacking to separate steps.`
-        : `${name(box)}: ${numbersOf(boxSteps)}${backNote(lastStepOf(box))}. drag it onto another box to stack it, or right-click for more.`;
+        ? `${name(box)} — ${numbersOf(boxSteps)}${candPart}${backNote(lastStepOf(box))}. drag onto another box to stack, or use stacking to separate steps.`
+        : `${name(box)} — ${numbersOf(boxSteps)}${candPart}${backNote(lastStepOf(box))}. drag it onto another box to stack it, or right-click for more.`;
   } else if (selectedBoxes.length > 1) {
-    status = `${selectedBoxes.length} boxes selected: stack them together, or make them a phase.`;
+    const screenList =
+      selectedBoxes.length <= 4 ? selectedBoxes.map((box) => `Screen ${box.index}`).join(', ') : `${selectedBoxes.length} screens`;
+    status = `${selectedBoxes.length} screens selected (${screenList}): stack them together, make them a phase, or right-click to reject.`;
   } else if (selectedSteps.length) {
-    status = `${numbersOf(selectedSteps)}${backNote(selectedSteps.slice(-1)[0])}: drag it onto another box, or off the boxes for a screen of its own.`;
+    const stepCandidates = candidatesOf(selectedSteps);
+    const candPart = stepCandidates ? ` (${stepCandidates})` : '';
+    status = `${numbersOf(selectedSteps)}${candPart}${backNote(selectedSteps.slice(-1)[0])}: drag it onto another box, or off the boxes for a screen of its own.`;
   } else {
     status = 'click a box to change it, or a step number for one step. drag a box onto another to stack them. right-click for more.';
   }
-  // A new message is said once, then the line goes back to what is selected.
-  useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => setMessage((current) => (current?.key === message.key ? null : current)), 6000);
-    return () => window.clearTimeout(timer);
-  }, [message]);
 
   // ── the toolbox, beside the selection (hidden while a right-click context menu is open so both never stack) ──
   const hasOverflow = overflowMenuItems().length > 0;
@@ -1239,8 +1611,21 @@ export function PathwayCanvas({
       const phase = phaseOfStep(steps[0]);
       const otherBoxes = others([box]);
       const hasStacking = otherBoxes.length > 0 || steps.length > 1 || chosenScreens(box).length > 0;
+      const hasCustomTitle = Boolean(box.title_step_id && box.title.trim() && box.title.trim() !== `Screen ${box.index}`);
+      const singleCand = steps.length === 1 ? candidateOfStep(steps[0]) : '';
+      const singleCode = steps.length === 1 ? codeOfStep(steps[0]) : '';
+      const boxTag = steps.length === 1 ? singleCand : `${steps.length} steps`;
+      const boxTagHint =
+        steps.length === 1
+          ? `${name(box)}, ${numbersOf(steps)}${singleCand ? ` (${singleCand})` : ''} — type s${box.index}${singleCode ? ` or ${singleCode}` : ''} in / commands`
+          : `${name(box)}, ${numbersOf(steps)} (${candidatesOf(steps)}) — type s${box.index} in / commands`;
       tools = (
         <>
+          {hasCustomTitle ? (
+            <span className="pathway-tool-label" title={`Screen ${box.index} — type s${box.index} in / commands`}>
+              screen {box.index}
+            </span>
+          ) : null}
           <input
             aria-label={`title of ${name(box)}`}
             className="pathway-tool-title"
@@ -1308,19 +1693,25 @@ export function PathwayCanvas({
           >
             {phase ? `phase: ${phase.name}` : 'phase…'}
           </button>
+          {boxTag ? (
+            <span className="pathway-tool-id" title={boxTagHint}>
+              {boxTag}
+            </span>
+          ) : null}
           {more}
         </>
       );
     } else if (selectedBoxes.length > 1) {
       tools = (
         <>
-          <span className="pathway-tool-label">{selectedBoxes.length} boxes</span>
+          <span className="pathway-tool-label">{selectedBoxes.length} screens</span>
           <button className="pathway-tool" onClick={() => stackTogether(selectedBoxes)} type="button">
             stack together
           </button>
           <button className="pathway-tool" onClick={() => phaseFor(selectedBoxes.flatMap(stepsOf))} type="button">
             phase…
           </button>
+          {more}
         </>
       );
     } else {
@@ -1330,27 +1721,40 @@ export function PathwayCanvas({
       const boxSteps = own ? stepsOf(own) : selectedSteps;
       const picked = new Set(selectedSteps.map((step) => step.step_id));
       const otherBoxes = others(own ? [own] : []);
+      const stepCandidates = candidatesOf(selectedSteps);
+      const singleCode = selectedSteps.length === 1 ? codeOfStep(selectedSteps[0]) : '';
       tools = (
         <>
           {boxSteps.length > 1 ? (
             <span aria-label="which step" className="pathway-tool-steps" role="group">
               <span className="pathway-tool-label">step</span>
-              {boxSteps.map((step) => (
-                <button
-                  aria-pressed={picked.has(step.step_id) && picked.size === 1}
-                  className={`pathway-tool ${picked.has(step.step_id) && picked.size === 1 ? 'is-on' : ''}`}
-                  key={step.step_id}
-                  onClick={() => setSelection({ kind: 'step', ids: [step.source_candidate_id] })}
-                  title={`select ${stepMenuLabel(step)}`}
-                  type="button"
-                >
-                  {numberOfStep(step)}
-                </button>
-              ))}
+              {boxSteps.map((step) => {
+                const cand = candidateOfStep(step);
+                return (
+                  <button
+                    aria-pressed={picked.has(step.step_id) && picked.size === 1}
+                    className={`pathway-tool ${picked.has(step.step_id) && picked.size === 1 ? 'is-on' : ''}`}
+                    key={step.step_id}
+                    onClick={() => setSelection({ kind: 'step', ids: [step.source_candidate_id] })}
+                    title={`select ${stepMenuLabel(step)}${cand ? ` (${cand})` : ''}`}
+                    type="button"
+                  >
+                    {numberOfStep(step)}
+                  </button>
+                );
+              })}
             </span>
           ) : (
             <span className="pathway-tool-label">{numbersOf(selectedSteps)}</span>
           )}
+          {stepCandidates ? (
+            <span
+              className="pathway-tool-id"
+              title={`${numbersOf(selectedSteps)} (${stepCandidates})${singleCode ? ` — type ${singleCode} in / commands` : ''}`}
+            >
+              {stepCandidates}
+            </span>
+          ) : null}
           {boxSteps.length > 1 ? (
             <button className="pathway-tool" onClick={() => moveStep(selectedSteps, 'own')} title="pop this step out into a box of its own" type="button">
               own screen
@@ -1456,7 +1860,7 @@ export function PathwayCanvas({
             ) : null}
             <span className="pathway-status-keys">
               {history.length ? (
-                <button className="analysis-task-link subtle" disabled={busy} onClick={undo} type="button">
+                <button className="analysis-task-link subtle" disabled={busy} onClick={onUndo} type="button">
                   undo ⌘Z
                 </button>
               ) : null}
@@ -1525,11 +1929,12 @@ export function PathwayCanvas({
                 return {
                   left: Math.max(8, scroller.left + 4),
                   right: Math.min(window.innerWidth - 8, scroller.right - 4),
-                  top: 8,
+                  top: MENUBAR_HEIGHT + 6,
                   bottom: window.innerHeight - 8,
                 };
               })()}
               flipY={menu.flipY}
+              heading={menuHeading()}
               items={menuItems()}
               onClose={() => setMenu(null)}
               x={menu.x}

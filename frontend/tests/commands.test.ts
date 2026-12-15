@@ -3,72 +3,385 @@ import test from 'node:test';
 
 import {
   COMMANDS,
-  CONTEXT_GROUP_ORDER,
+  KEYS,
+  VERBS,
+  VERB_GROUPS,
+  adjacentValue,
+  argNumber,
   argProblem,
+  argSignature,
   argTemplate,
   barState,
-  findCommand,
+  choicesOf,
+  commandById,
+  commandsOf,
+  fuzzyMatch,
+  handlerKey,
+  helpRows,
+  isStepShorthand,
   matchChoice,
   parseFrames,
   parseLine,
+  parseRename,
   parseStepList,
   parseStepReference,
+  parseStepTargets,
   parseTime,
+  phraseOf,
+  placeOf,
+  settledValue,
   type CommandHandler,
 } from '../src/lib/commands';
 
 const run = () => undefined;
 /** The commands usable "here", as the registry would give them. */
 function here(handlers: Record<string, CommandHandler>) {
-  return (name: string) => handlers[name];
+  return (key: string) => handlers[key];
 }
 
-test('every command has a name of its own, and short forms that are no other command', () => {
-  const names = COMMANDS.map((command) => command.name);
-  assert.equal(new Set(names).size, names.length);
-  const aliases = COMMANDS.flatMap((command) => command.aliases ?? []);
-  assert.equal(new Set(aliases).size, aliases.length);
-  for (const alias of aliases) assert.ok(!names.includes(alias), alias);
+test('table invariants: unique ids, short forms and former names; verbs and does all resolve', () => {
+  const ids = COMMANDS.map((command) => command.id);
+  assert.equal(new Set(ids).size, ids.length);
+  const idSet = new Set(ids);
+
+  const verbNames = VERBS.map((verb) => verb.name);
+  assert.equal(new Set(verbNames).size, verbNames.length);
+  const allVerbWords = VERBS.flatMap((verb) => [verb.name, ...(verb.aliases ?? [])]);
+  assert.equal(new Set(allVerbWords).size, allVerbWords.length);
+  const verbWordSet = new Set(allVerbWords);
+
+  const shorts = COMMANDS.flatMap((command) => command.short ?? []);
+  assert.equal(new Set(shorts).size, shorts.length);
+  const formers = COMMANDS.flatMap((command) => command.former ?? []);
+  assert.equal(new Set(formers).size, formers.length);
+
+  for (const command of COMMANDS) {
+    assert.ok(verbNames.includes(command.verb), `unknown verb ${command.verb} on ${command.id}`);
+    if (command.does) assert.ok(idSet.has(command.does), `unknown does ${command.does} on ${command.id}`);
+    for (const short of command.short ?? []) {
+      if (verbWordSet.has(short)) {
+        assert.equal(parseLine(`/${short}`).spec?.id, command.id, short);
+      }
+      assert.equal(isStepShorthand(short), false, short);
+    }
+    for (const former of command.former ?? []) {
+      if (verbWordSet.has(former)) {
+        assert.equal(parseLine(`/${former}`).spec?.id, command.id, former);
+      }
+    }
+  }
+
+  for (const verb of VERBS) {
+    assert.ok(commandsOf(verb.name).length > 0, `verb ${verb.name} has no commands`);
+  }
 });
 
-test('a line is a name and what follows it', () => {
-  assert.deepEqual(parseLine('/accept 3-7'), { name: 'accept', arg: '3-7', named: true });
-  assert.deepEqual(parseLine('/acc'), { name: 'acc', arg: '', named: false });
-  assert.deepEqual(parseLine('/title  Sign in page '), { name: 'title', arg: 'Sign in page', named: true });
-  assert.deepEqual(parseLine('/'), { name: '', arg: '', named: false });
+test('every old command name and alias still parses to the right command', () => {
+  // Literal table of every name and alias from 1.5.6 (HEAD:frontend/src/lib/commands.ts),
+  // except /import, /export, /filter and /goto alone which intentionally list their objects.
+  const OLD_COMMANDS: ReadonlyArray<[string, string]> = [
+    ['top', 'top'],
+    ['gg', 'top'],
+    ['end', 'end'],
+    ['G', 'end'],
+    ['projects', 'projects'],
+    ['project', 'project'],
+    ['analysis', 'analysis'],
+    ['exportproject', 'exportproject'],
+    ['deleteproject', 'deleteproject'],
+    ['rmproject', 'deleteproject'],
+    ['settings', 'settings'],
+    ['theme', 'theme'],
+    ['darkmode', 'theme'],
+    ['backdrop', 'backdrop'],
+    ['bg', 'backdrop'],
+    ['about', 'about'],
+    ['help', 'help'],
+    ['?', 'help'],
+    ['keys', 'keys'],
+    ['map', 'keys'],
+    ['video', 'video'],
+    ['preview', 'preview'],
+    ['run', 'run'],
+    ['deleterun', 'deleterun'],
+    ['rmrun', 'deleterun'],
+    ['deleteruns', 'deleterun'],
+    ['rmruns', 'deleterun'],
+    ['tasks', 'tasks'],
+    ['compare', 'compare'],
+    ['exportruns', 'exportruns'],
+    ['exportrun', 'export'],
+    ['w', 'export'],
+    ['fold', 'fold'],
+    ['review', 'fold'],
+    ['unfold', 'unfold'],
+    ['workspace', 'unfold'],
+    ['analyse', 'analyse'],
+    ['analyze', 'analyse'],
+    ['type', 'type'],
+    ['min', 'min'],
+    ['change', 'change'],
+    ['statusbar', 'statusbar'],
+    ['scrolling', 'scrolling'],
+    ['typing', 'typing'],
+    ['opening', 'opening'],
+    ['text', 'text'],
+    ['threshold', 'threshold'],
+    ['rate', 'rate'],
+    ['preset', 'preset'],
+    ['defaults', 'defaults'],
+    ['hints', 'hints'],
+    ['play', 'play'],
+    ['pause', 'pause'],
+    ['seek', 'seek'],
+    ['frame', 'frame'],
+    ['speed', 'speed'],
+    ['mark', 'mark'],
+    ['player', 'player'],
+    ['closepreview', 'closepreview'],
+    ['q', 'closepreview'],
+    ['step', 'step'],
+    ['nextstep', 'nextstep'],
+    ['next', 'nextstep'],
+    ['prevstep', 'prevstep'],
+    ['prev', 'prevstep'],
+    ['firststep', 'step'],
+    ['laststep', 'step'],
+    ['pending', 'pending'],
+    ['accept', 'accept'],
+    ['a', 'accept'],
+    ['reject', 'reject'],
+    ['r', 'reject'],
+    ['reset', 'reset'],
+    ['u', 'reset'],
+    ['select', 'select'],
+    ['x', 'select'],
+    ['view', 'view'],
+    ['size', 'size'],
+    ['find', 'find'],
+    ['title', 'title'],
+    ['note', 'note'],
+    ['popup', 'popup'],
+    ['same', 'same'],
+    ['newscreen', 'newscreen'],
+    ['playfrom', 'playfrom'],
+    ['p', 'playfrom'],
+    ['readtext', 'readtext'],
+    ['pathway', 'pathway'],
+    ['steps', 'steps'],
+    ['boxes', 'boxes'],
+    ['notes', 'notes'],
+    ['detours', 'detours'],
+    ['times', 'times'],
+    ['legend', 'legend'],
+    ['phases', 'phases'],
+    ['zoom', 'zoom'],
+    ['download', 'download'],
+    ['exportfigure', 'download'],
+    ['undo', 'undo'],
+    ['tutorial', 'guide'],
+  ];
+
+  for (const [oldName, expectedId] of OLD_COMMANDS) {
+    const alone = parseLine(`/${oldName}`);
+    assert.equal(alone.spec?.id, expectedId, `/${oldName} alone`);
+    const withArg = parseLine(`/${oldName} 2`);
+    assert.equal(withArg.spec?.id, expectedId, `/${oldName} 2`);
+    if (oldName === 'firststep') {
+      assert.equal(alone.arg, 'first');
+    } else if (oldName === 'laststep') {
+      assert.equal(alone.arg, 'last');
+    } else {
+      assert.equal(withArg.arg, '2', `/${oldName} 2 arg`);
+    }
+  }
+
+  // Case-insensitive old command names, case-sensitive short forms
+  assert.equal(parseLine('/Accept 3-7').spec?.id, 'accept');
+  assert.equal(parseLine('/title Sign in page').spec?.id, 'title');
+  assert.equal(parseLine('/title Sign in page').arg, 'Sign in page');
+  assert.equal(parseLine('/download png').spec?.id, 'download');
+  assert.equal(parseLine('/download png').arg, 'png');
+  assert.equal(parseLine('/G').spec?.id, 'end');
+  assert.equal(parseLine('/g').spec, null);
+
+  // Deliberate exceptions: alone they list what they can take; with their words they resolve
+  for (const verb of ['import', 'export', 'filter', 'goto']) {
+    const alone = parseLine(`/${verb}`);
+    assert.equal(alone.spec, null, `/${verb} alone should list objects`);
+    assert.ok(alone.verb, `/${verb} should resolve a verb`);
+  }
+  assert.equal(parseLine('/import videos').spec?.id, 'importvideos');
+  assert.equal(parseLine('/import project').spec?.id, 'importproject');
+  assert.equal(parseLine('/export accepted').spec?.id, 'export');
+  assert.equal(parseLine('/filter pending').spec?.id, 'filter');
+  assert.equal(parseLine('/goto parameters').spec?.id, 'goto');
 });
 
-test('short forms are typed as they are, names in any case, and a number alone is a step', () => {
-  assert.equal(findCommand('gg')?.name, 'top');
-  assert.equal(findCommand('G')?.name, 'end');
-  assert.equal(findCommand('a')?.name, 'accept');
-  assert.equal(findCommand('Accept')?.name, 'accept');
-  assert.equal(findCommand('exportfigure')?.name, 'download');
-  assert.equal(findCommand('next')?.name, 'nextstep');
-  assert.equal(findCommand('review')?.name, 'fold');
-  assert.equal(findCommand('workspace')?.name, 'unfold');
-  assert.equal(findCommand('undo')?.name, 'undo');
-  assert.equal(findCommand('theme')?.name, 'theme');
-  assert.equal(findCommand('darkmode')?.name, 'theme');
-  assert.equal(findCommand('backdrop')?.name, 'backdrop');
-  assert.equal(findCommand('bg')?.name, 'backdrop');
-  for (const key of ['j', 'k', 'i', 'l']) assert.equal(findCommand(key), null);
-  assert.equal(findCommand('w')?.name, 'export');
-  assert.equal(findCommand('q')?.name, 'closepreview');
-  assert.equal(findCommand('30')?.name, 'step');
-  assert.equal(findCommand('nope'), null);
+test('phrases, singular/plural objects, verb aliases, bare objects and single-command verbs', () => {
+  assert.equal(phraseOf(commandById('deleterun')), 'delete run');
+  assert.equal(phraseOf(commandById('accept')), 'accept');
+  assert.equal(phraseOf(commandById('zoom')), 'set zoom');
+  assert.equal(handlerKey(commandById('nextrun')), 'run');
+  assert.equal(handlerKey(commandById('deleterun')), 'deleterun');
+
+  // Singular / plural
+  assert.equal(parseLine('/delete runs').spec?.id, 'deleterun');
+  assert.equal(parseLine('/delete run 2').spec?.id, 'deleterun');
+  assert.equal(parseLine('/delete run 2').arg, '2');
+  assert.equal(parseLine('/open step 5').spec?.id, 'step');
+  assert.equal(parseLine('/open step 5').arg, '5');
+  assert.equal(parseLine('/open steps').spec?.id, 'steps');
+  assert.equal(parseLine('/open project demo').spec?.id, 'project');
+  assert.equal(parseLine('/open projects').spec?.id, 'projects');
+
+  // Verb aliases
+  assert.equal(parseLine('/rm run 2').spec?.id, 'deleterun');
+  assert.equal(parseLine('/rm run 2').arg, '2');
+  assert.equal(parseLine('/go projects').spec?.id, 'projects');
+  assert.equal(parseLine('/o top').spec?.id, 'top');
+  assert.equal(parseLine('/back run').spec?.id, 'prevrun');
+  assert.equal(parseLine('/create phase Intro').spec?.id, 'newphase');
+  assert.equal(parseLine('/create phase Intro').arg, 'Intro');
+
+  // Plain verb vs object
+  assert.equal(parseLine('/reset').spec?.id, 'reset');
+  assert.equal(parseLine('/reset').arg, '');
+  assert.equal(parseLine('/reset parameters').spec?.id, 'defaults');
+  assert.equal(parseLine('/reset parameters factory').spec?.id, 'defaults');
+  assert.equal(parseLine('/reset parameters factory').arg, 'factory');
+  assert.equal(parseLine('/reset 3').spec?.id, 'reset');
+  assert.equal(parseLine('/reset 3').arg, '3');
+
+  // Bare objects
+  assert.equal(parseLine('/export accepted').spec?.id, 'export');
+  assert.equal(parseLine('/export accepted').arg, 'accepted');
+  assert.equal(parseLine('/export png').spec?.id, 'download');
+  assert.equal(parseLine('/export png').arg, 'png');
+  assert.equal(parseLine('/filter active').spec?.id, 'tasks');
+  assert.equal(parseLine('/filter active').arg, 'active');
+  assert.equal(parseLine('/open 12').spec?.id, 'step');
+  assert.equal(parseLine('/open 12').arg, '12');
+  assert.equal(parseLine('/open parameters').spec?.id, 'goto');
+  assert.equal(parseLine('/open parameters').arg, 'parameters');
+  assert.equal(parseLine('/show scroll').spec?.id, 'showlabel');
+  assert.equal(parseLine('/show scroll').arg, 'scroll');
+  assert.equal(parseLine('/show modal closed').spec?.id, 'showlabel');
+  assert.equal(parseLine('/show modal closed').arg, 'modal closed');
+
+  // Single-command verbs accept what follows without their object, except object prefixes
+  assert.equal(parseLine('/compare').spec?.id, 'compare');
+  assert.equal(parseLine('/compare ').spec?.id, 'compare');
+  assert.equal(parseLine('/compare ru').spec, null);
+  assert.equal(parseLine('/compare ru').query, 'ru');
+  assert.equal(parseLine('/compare runs').spec?.id, 'compare');
+
+  assert.equal(parseLine('/duplicate').spec?.id, 'duplicaterun');
+  assert.equal(parseLine('/duplicate 2').spec?.id, 'duplicaterun');
+  assert.equal(parseLine('/duplicate 2').arg, '2');
+  assert.equal(parseLine('/duplicate ru').spec, null);
+  assert.equal(parseLine('/duplicate ru').query, 'ru');
+  assert.equal(parseLine('/duplicate run 2').spec?.id, 'duplicaterun');
+  assert.equal(parseLine('/duplicate run 2').arg, '2');
+
+  assert.equal(parseLine('/copy').spec?.id, 'copypreset');
+  assert.equal(parseLine('/copy pre').spec, null);
+  assert.equal(parseLine('/copy preset').spec?.id, 'copypreset');
+
+  assert.equal(parseLine('/load').spec?.id, 'loadpreset');
+  assert.equal(parseLine('/load {"min":500}').spec?.id, 'loadpreset');
+  assert.equal(parseLine('/load {"min":500}').arg, '{"min":500}');
+  assert.equal(parseLine('/load pre').spec, null);
+
+  assert.equal(parseLine('/save project').spec?.id, 'preset');
+  assert.equal(parseLine('/save project').arg, 'project');
+  assert.equal(parseLine('/save pre').spec, null);
+  assert.equal(parseLine('/save pre').query, 'pre');
+  assert.equal(parseLine('/save preset project').spec?.id, 'preset');
+  assert.equal(parseLine('/save preset project').arg, 'project');
+
+  assert.equal(parseLine('/carry').spec?.id, 'carryover');
+  assert.equal(parseLine('/carry over').spec?.id, 'carryover');
+  assert.equal(parseLine('/carry ov').spec, null);
+
+  assert.equal(parseLine('/hide ').spec?.id, 'hidelabel');
+  assert.equal(parseLine('/hide scroll').spec?.id, 'hidelabel');
+  assert.equal(parseLine('/hide scroll').arg, 'scroll');
+  assert.equal(parseLine('/hide la').spec, null);
+  assert.equal(parseLine('/hide label scroll').spec?.id, 'hidelabel');
+  assert.equal(parseLine('/hide label scroll').arg, 'scroll');
+
+  // New commands
+  assert.equal(parseLine('/open task details 2').spec?.id, 'details');
+  assert.equal(parseLine('/open details 2').spec?.id, 'details');
+  assert.equal(parseLine('/show in steps').spec?.id, 'showsteps');
+  assert.equal(parseLine('/show in pathway').spec?.id, 'showpathway');
+  assert.equal(parseLine('/edit steps').spec?.id, 'editsteps');
+  assert.equal(parseLine('/edit phase Intro').spec?.id, 'editphase');
+  assert.equal(parseLine('/new phase Onboarding').spec?.id, 'newphase');
+  assert.equal(parseLine('/rename phase Intro to Start').spec?.id, 'renamephase');
+  assert.equal(parseLine('/delete phase Intro').spec?.id, 'deletephase');
+  assert.equal(parseLine('/return s3').spec?.id, 'returnto');
+  assert.equal(parseLine('/return none').spec?.id, 'returnto');
+  assert.equal(parseLine('/return to s1').spec?.id, 'returnto');
+  assert.equal(parseLine('/return to s1').arg, 's1');
+  assert.equal(parseLine('/return to ').spec?.id, 'returnto');
+  assert.equal(parseLine('/return to ').arg, '');
+  assert.equal(parseLine('/stack onto s1').spec?.id, 'same');
+  assert.equal(parseLine('/stack onto s1').arg, 's1');
+  assert.equal(parseLine('/stack on s1').spec?.id, 'same');
+  assert.equal(parseLine('/stack on s1').arg, 's1');
+  assert.equal(parseLine('/stack onto ').spec?.id, 'same');
+  assert.equal(parseLine('/stack onto ').arg, '');
+  assert.equal(parseLine('/set row beside').spec?.id, 'row');
+  assert.equal(parseLine('/unstack visits').spec?.id, 'newscreen');
+  assert.equal(parseLine('/unstack visits').arg, 'visits');
 });
 
-test('times, frames and lists of steps', () => {
+test('expanded rewrites old and short names to their full phrase', () => {
+  assert.equal(parseLine('/zoom 80').expanded, '/set zoom 80');
+  assert.equal(parseLine('/zoom ').expanded, '/set zoom ');
+  assert.equal(parseLine('/zoom').expanded, '/set zoom');
+  assert.equal(parseLine('/w ').expanded, '/export steps ');
+  assert.equal(parseLine('/w accepted').expanded, '/export steps accepted');
+  assert.equal(parseLine('/title Sign in page').expanded, '/rename step Sign in page');
+  assert.equal(parseLine('/download png').expanded, '/export pathway png');
+  assert.equal(parseLine('/exportfigure svg').expanded, '/export pathway svg');
+  assert.equal(parseLine('/gg').expanded, '/open top');
+  assert.equal(parseLine('/G').expanded, '/open bottom');
+  assert.equal(parseLine('/firststep').expanded, '/open step first');
+  assert.equal(parseLine('/laststep').expanded, '/open step last');
+  assert.equal(parseLine('/rmrun 2').expanded, '/delete run 2');
+  assert.equal(parseLine('/set zoom 80').expanded, null);
+  assert.equal(parseLine('/12').expanded, null);
+});
+
+test('times, frames, numbers and step targets', () => {
   assert.equal(parseTime('1:23'), 83_000);
   assert.equal(parseTime('83.5'), 83_500);
   assert.equal(parseTime('1:02:03'), 3_723_000);
   assert.equal(parseTime('1:x'), null);
+
   assert.equal(parseFrames(''), 1);
   assert.equal(parseFrames('-3'), -3);
   assert.equal(parseFrames('+5'), 5);
   assert.equal(parseFrames('five'), null);
   assert.equal(parseFrames('9007199254740992'), null);
+
+  assert.equal(argNumber('450'), 450);
+  assert.equal(argNumber('450 ms'), 450);
+  assert.equal(argNumber('80%'), 80);
+  assert.equal(argNumber('fit'), null);
+  assert.equal(argNumber('fi'), null);
+
+  assert.equal(isStepShorthand('30'), true);
+  assert.equal(isStepShorthand('13a'), true);
+  assert.equal(isStepShorthand('s5'), true);
+  assert.equal(isStepShorthand('S12'), true);
+  assert.equal(isStepShorthand('c14'), true);
+  assert.equal(isStepShorthand('s'), false);
+  assert.equal(isStepShorthand('c'), false);
+
   assert.deepEqual(parseStepList('3-5, 9'), [3, 4, 5, 9]);
   assert.deepEqual(parseStepList('3,5,9'), [3, 5, 9]);
   assert.deepEqual(parseStepList('7-5'), [5, 6, 7]);
@@ -76,156 +389,573 @@ test('times, frames and lists of steps', () => {
   assert.equal(parseStepList('3-'), null);
   assert.equal(parseStepList(''), null);
   assert.equal(parseStepList('9007199254740992'), null);
+
   assert.deepEqual(parseStepReference('start - 2'), { numbers: [0, 1, 2], candidates: false });
   assert.deepEqual(parseStepReference('candidate 3-5'), { numbers: [3, 4, 5], candidates: true });
+
+  assert.deepEqual(parseStepTargets('s5'), [{ kind: 'screen', index: 5 }]);
+  assert.deepEqual(parseStepTargets('screen 5-7, 9'), [
+    { kind: 'screen', index: 5 },
+    { kind: 'screen', index: 6 },
+    { kind: 'screen', index: 7 },
+    { kind: 'screen', index: 9 },
+  ]);
+  assert.deepEqual(parseStepTargets('c14-16'), [
+    { kind: 'candidate', index: 14 },
+    { kind: 'candidate', index: 15 },
+    { kind: 'candidate', index: 16 },
+  ]);
+  assert.deepEqual(parseStepTargets('13a-c'), [
+    { kind: 'pathStep', label: '13a' },
+    { kind: 'pathStep', label: '13b' },
+    { kind: 'pathStep', label: '13c' },
+  ]);
+  assert.deepEqual(parseStepTargets('13-13b'), [
+    { kind: 'step', number: 13 },
+    { kind: 'pathStep', label: '13a' },
+    { kind: 'pathStep', label: '13b' },
+  ]);
+  assert.deepEqual(parseStepTargets('s3, 12, 13a, c19'), [
+    { kind: 'screen', index: 3 },
+    { kind: 'step', number: 12 },
+    { kind: 'pathStep', label: '13a' },
+    { kind: 'candidate', index: 19 },
+  ]);
+  assert.equal(parseStepTargets('13a-14b'), null);
+  assert.equal(parseStepTargets('s'), null);
+  assert.equal(parseStepTargets('c'), null);
 });
 
-test('a choice matches exact, unique prefix, or unique substring', () => {
+test('matchChoice, fuzzyMatch and argProblem agree on single and ambiguous matches', () => {
   assert.equal(matchChoice('gal', ['grid', 'list', 'gallery']), 'gallery');
   assert.equal(matchChoice('G', ['grid', 'gallery']), null);
   assert.equal(matchChoice('Grid', ['grid', 'gallery']), 'grid');
   assert.equal(matchChoice('checkout', ['2026-11_checkout_flow.mp4', '2026-11_signup.mp4']), '2026-11_checkout_flow.mp4');
   assert.equal(matchChoice('2026', ['2026-11_checkout_flow.mp4', '2026-11_signup.mp4']), null);
-});
+  // Unique fuzzy match (e.g. initials) is accepted, matching what the list shows
+  assert.equal(matchChoice('mc', ['opening', 'modal', 'modal closed', 'feed swap']), 'modal closed');
+  assert.equal(matchChoice('fs', ['opening', 'modal', 'modal closed', 'feed swap']), 'feed swap');
+  assert.equal(matchChoice('modal', ['modal', 'modal closed']), 'modal');
+  assert.equal(matchChoice('mo', ['modal', 'modal closed']), null);
+  // Queries without a letter never fall back to fuzzy matching (/delete run 12 must not match "run 1 (v2)")
+  assert.equal(matchChoice('12', ['1', 'run 1 (2026-02)']), null);
+  assert.equal(matchChoice('12', ['1st run, try 2', '3rd run']), null);
+  assert.equal(argProblem(commandById('deleterun'), '12', ['1', 'run 1 (2026-02)']), '12 is not one of: 1, run 1 (2026-02)');
 
-test('what an argument needs is said before Enter, including semantic step keywords', () => {
-  const min = findCommand('min')!;
+  const hide = commandById('hidelabel');
+  assert.equal(argProblem(hide, 'mc', []), null);
+  assert.equal(settledValue(hide, 'mc', choicesOf(hide, undefined).map((c) => c.value)), 'modal closed');
+  assert.equal(argProblem(hide, 'mo', []), 'several fit: pick one with ↑ and ↓');
+  assert.equal(argProblem(hide, 'zzz', []), 'zzz is not one of: opening, scroll, dwell, navigation, modal, modal closed, feed swap, update');
+
+  const min = commandById('min');
   assert.equal(argProblem(min, '450', []), null);
   assert.equal(argProblem(min, '450 ms', []), null);
   assert.equal(argProblem(min, '50', []), 'at least 100 ms');
+  assert.equal(argProblem(min, '20000', []), 'at most 10,000 ms');
   assert.equal(argProblem(min, 'soon', []), 'soon is not a number');
-  assert.equal(argProblem(min, '', []), '/min needs milliseconds');
-  const view = findCommand('view')!;
+  assert.equal(argProblem(min, '', []), '/set minimum time needs milliseconds');
+
+  const view = commandById('view');
   assert.equal(argProblem(view, 'cards', ['grid', 'list', 'gallery']), 'cards is not one of: grid, list, gallery');
-  assert.equal(argProblem(view, 'g', ['grid', 'list', 'gallery']), 'choose a match with the arrow keys or type its full name');
-  assert.equal(argProblem(findCommand('accept')!, '', []), null);
-  assert.equal(argProblem(findCommand('accept')!, 'all', []), null);
-  assert.equal(argProblem(findCommand('accept')!, 'shown', []), null);
-  assert.equal(argProblem(findCommand('accept')!, 'pending', []), null);
-  assert.equal(argProblem(findCommand('accept')!, 'rejected', []), null);
-  assert.equal(argProblem(findCommand('accept')!, 'selected', []), null);
-  assert.equal(argProblem(findCommand('accept')!, 'visible', ['all', 'shown', 'visible', 'pending']), null);
-  assert.equal(argProblem(findCommand('accept')!, 'three', []), 'step numbers, as 12, 3-7 or 3,5,9');
-  assert.equal(argProblem(findCommand('reset')!, 'a', []), 'choose a match with the arrow keys or type its full name');
-  assert.equal(argProblem(findCommand('select')!, 'pending', []), null);
-  assert.equal(argProblem(findCommand('select')!, 'accepted', []), null);
-  assert.equal(argProblem(findCommand('select')!, 'rejected', []), null);
-  assert.equal(argProblem(findCommand('step')!, 'next', []), null);
-  assert.equal(argProblem(findCommand('step')!, 'pending', []), null);
-  assert.equal(argProblem(findCommand('step')!, 'p', []), 'choose a match with the arrow keys or type its full name');
-  assert.equal(argProblem(findCommand('same')!, 'auto', []), null);
-  assert.equal(argProblem(findCommand('preset')!, 'copy', []), null);
-  assert.equal(argProblem(findCommand('preset')!, 'project', []), null);
-  assert.equal(argProblem(findCommand('preset')!, 'universal', []), null);
-  assert.equal(argProblem(findCommand('theme')!, '', []), null);
-  assert.equal(argProblem(findCommand('theme')!, 'dark', []), null);
-  assert.equal(argProblem(findCommand('theme')!, 'light', []), null);
-  assert.equal(argProblem(findCommand('theme')!, 'system', []), null);
-  assert.equal(argProblem(findCommand('theme')!, 'auto', ['dark', 'light', 'system', 'auto']), null);
-  assert.equal(argProblem(findCommand('backdrop')!, '', []), null);
-  assert.equal(argProblem(findCommand('backdrop')!, 'off', []), null);
-  assert.equal(argProblem(findCommand('backdrop')!, 'random', []), null);
-  assert.equal(argProblem(findCommand('backdrop')!, 'fields', []), null);
-  assert.equal(argProblem(findCommand('backdrop')!, 'cards', []), null);
-  assert.equal(argProblem(findCommand('backdrop')!, 'trails', []), null);
-  assert.equal(argProblem(findCommand('backdrop')!, 'strips', []), null);
-  assert.equal(argProblem(findCommand('backdrop')!, 'scan', []), null);
-  assert.equal(argProblem(findCommand('backdrop')!, 'topo', []), null);
-  assert.notEqual(argProblem(findCommand('backdrop')!, 'matrix', []), null);
-  assert.equal(argProblem(findCommand('note')!, '', []), '/note needs text');
-  assert.equal(argProblem(findCommand('size')!, 'fit', []), null);
-  assert.equal(argProblem(findCommand('top')!, 'now', []), '/top takes nothing after it');
+  assert.equal(argProblem(view, 'g', ['grid', 'list', 'gallery']), 'several fit: pick one with ↑ and ↓');
+
+  const accept = commandById('accept');
+  assert.equal(argProblem(accept, '', []), null);
+  assert.equal(argProblem(accept, 'all', []), null);
+  assert.equal(argProblem(accept, 's5', []), null);
+  assert.equal(argProblem(accept, 'c14', []), null);
+  assert.equal(argProblem(accept, '13a-c', []), null);
+  assert.equal(argProblem(accept, 'three', []), 'step, screen or candidate numbers, as 12, 3-7, s5 or c14');
+  assert.equal(argProblem(commandById('reset'), 'a', []), 'several fit: pick one with ↑ and ↓');
+  assert.equal(argProblem(commandById('step'), 'p', []), 'several fit: pick one with ↑ and ↓');
+  assert.equal(argProblem(commandById('same'), 'auto', []), null);
+  assert.equal(argProblem(commandById('newscreen'), '', []), null);
+  assert.equal(argProblem(commandById('newscreen'), 'all', []), null);
+  assert.equal(argProblem(commandById('newscreen'), 'visits', []), null);
+  assert.equal(argProblem(commandById('loadpreset'), '', []), null);
+  assert.equal(argProblem(commandById('returnto'), 'none', []), null);
+  assert.equal(argProblem(commandById('returnto'), 's4', []), null);
+  assert.equal(argProblem(commandById('row'), 'beside', []), null);
+  assert.equal(argProblem(commandById('size'), 'fit', []), null);
+  assert.equal(argProblem(commandById('top'), 'now', []), '/open top takes nothing after it');
+  assert.equal(argProblem(commandById('play'), '4', []), 'try /play step 4');
+  assert.equal(argProblem(commandById('play'), 'foo', []), '/play takes nothing after it');
 });
 
-test('while the name is typed: usable here first, context-first when empty, and match highlighting', () => {
-  const lookup = here({ accept: { run }, filter: { run }, find: { run }, top: { run }, newscreen: { run }, readtext: { run } });
-  const typed = barState('/ac', lookup);
-  assert.equal(typed.mode, 'commands');
-  assert.equal(typed.items[0].label, '/accept');
-  assert.equal(typed.items[0].argLabel, '[‹steps, all, shown, pending…›]');
-  assert.equal(argTemplate(findCommand('accept')!), '/accept [‹steps, all, shown, pending…›]');
-  assert.equal(typed.items[0].line, '/accept ');
-  assert.deepEqual(typed.items[0].matchRange, [1, 3]);
-  assert.equal(typed.ghost, 'cept');
-  // substring matching in command names highlights the matched span without ghost text
-  const sub = barState('/screen', lookup);
-  assert.equal(sub.items[0].label, '/newscreen');
-  assert.deepEqual(sub.items[0].matchRange, [4, 10]);
-  assert.equal(sub.ghost, '');
-  // keyword matching surfaces related commands
-  const ocr = barState('/ocr', lookup);
-  assert.ok(ocr.items.some((item) => item.label === '/readtext'));
-  assert.ok(ocr.items.some((item) => item.label === '/find'));
-  // a command of the pathway, typed in the steps: listed dimmed, with where it works
-  const away = barState('/zo', lookup);
-  assert.equal(away.items[0].elsewhere, 'in the pathway');
-  assert.equal(away.ghost, '');
-  assert.equal(barState('/zoom', lookup).problem, '/zoom works in the pathway');
-  assert.equal(barState('/qq', lookup).problem, 'there is no /qq');
-  // an empty line lists all that is usable here, ordered context-first (steps before everywhere)
-  const empty = barState('/', lookup);
-  assert.equal(empty.items.length, 6);
-  const groups = empty.items.map((item) => item.group!);
-  for (let i = 1; i < groups.length; i += 1) {
-    assert.ok(CONTEXT_GROUP_ORDER.indexOf(groups[i - 1]) <= CONTEXT_GROUP_ORDER.indexOf(groups[i]));
-  }
-  assert.equal(empty.items[0].group, 'steps');
-  assert.equal(empty.items[empty.items.length - 1].group, 'everywhere');
-});
-
-test('aliases accompany command suggestions and lead to the same contextual action', () => {
-  const lookup = here({ top: { run }, export: { run }, exportproject: { run }, download: { run }, fold: { run }, unfold: { run }, theme: { run } });
-  assert.deepEqual(barState('/gg', lookup).items[0].aliases, ['gg']);
-  assert.equal(barState('/gg', lookup).items[0].line, '/top');
-  assert.equal(barState('/review', lookup).items[0].line, '/fold');
-  assert.equal(barState('/workspace', lookup).items[0].line, '/unfold');
-  assert.equal(barState('/dark', lookup).items[0].line, '/theme ');
-  assert.equal(barState('/light', lookup).items[0].line, '/theme ');
-  const exports = barState('/export', lookup).items;
-  assert.deepEqual(exports.map((item) => item.line), ['/export ', '/exportproject ', '/download ', '/exportruns ']);
-  assert.deepEqual(exports[2].aliases, ['exportfigure']);
-  assert.equal(barState('/exp', lookup).items[0].line, '/export ');
-  assert.deepEqual(barState('/exportfigure ', lookup).items.map((item) => item.label), ['png', 'svg']);
-  assert.deepEqual(barState('/w ', lookup).items.map((item) => item.line), ['/w accepted', '/w all']);
-});
-
-test('once the name is typed: choices, substring matching, current flag, and step details', () => {
+test('barState: verbs, objects, things by name, /set values, choices, elsewhere, ghost, problems and ready', () => {
   const lookup = here({
+    accept: {
+      run,
+      describe: (arg) => (arg ? `steps ${arg}` : 'step 4'),
+      check: (arg) => (arg === '99' ? 'there is no step 99' : null),
+      preview: (arg) => ({
+        total: 1,
+        items: [{ imageUrl: '/thumb.png', label: arg || 'step 4', status: 'pending' }],
+      }),
+    },
+    step: { run, describe: (arg) => `step ${arg}` },
+    project: { run, choices: () => [{ value: 'pebble', note: '3 videos' }, { value: 'other', note: '1 video' }] },
+    deleterun: { run, choices: () => [{ value: 'run #2', note: '12 steps' }] },
+    deleteproject: { run },
     view: { run, current: () => 'grid' },
+    size: { run, current: () => '240' },
     min: { run, current: () => '450', defaultValue: () => '600' },
-    accept: { run, describe: (arg) => (arg ? `steps ${arg}` : 'step 4'), check: (arg) => (arg === '99' ? 'there is no step 99' : null) },
-    run: { run, choices: () => [{ value: 'run #3', note: '12 of 40 reviewed' }, { value: '3', suggest: false }] },
-    video: { run, choices: () => [{ value: '2026-11_checkout_flow.mp4' }, { value: '2026-11_signup.mp4' }] },
-    step: { run },
+    compare: { run },
+    showpathway: { run },
+    showlabel: { run },
+    hidelabel: { run },
+    top: { run },
   });
-  const view = barState('/view g', lookup);
-  assert.equal(view.mode, 'argument');
-  assert.deepEqual(view.items.map((item) => item.line), ['/view grid', '/view gallery']);
-  assert.equal(view.items[0].current, true);
-  assert.equal(view.items[1].current, false);
-  assert.deepEqual(view.items[0].matchRange, [0, 1]);
-  assert.equal(view.ghost, 'rid');
-  assert.equal(barState('/view g ', lookup).items[0].line, '/view grid');
-  // substring matching on video filenames highlights the matched span without ghost text
-  const videoSub = barState('/video checkout', lookup);
-  assert.equal(videoSub.items[0].label, '2026-11_checkout_flow.mp4');
-  assert.deepEqual(videoSub.items[0].matchRange, [8, 16]);
-  assert.equal(videoSub.ghost, '');
-  assert.equal(videoSub.problem, null);
-  assert.equal(barState('/min ', lookup).hint, '100 to 10,000 ms; now 450; default 600');
-  assert.equal(barState('/min 20', lookup).problem, 'at least 100 ms');
-  assert.equal(barState('/accept ', lookup).detail, 'step 4');
-  assert.equal(barState('/a 3-7', lookup).detail, 'steps 3-7');
-  assert.equal(barState('/accept all', lookup).detail, 'steps all');
+
+  // Verbs at / grouped by VERB_GROUPS
+  const root = barState('/', lookup);
+  assert.equal(root.mode, 'verb');
+  assert.ok(root.items.length > 0);
+  assert.ok(root.items.every((item) => item.section));
+  assert.ok(root.items.some((item) => item.label === 'accept' && item.section === 'review'));
+  assert.ok(root.items.some((item) => item.label === 'open' && item.section === 'go to'));
+  assert.ok(root.items.some((item) => item.label === 'set' && item.section === 'settings and help'));
+  assert.equal(root.ready, false);
+
+  // Objects after /delete
+  const del = barState('/delete ', lookup);
+  assert.equal(del.mode, 'object');
+  assert.deepEqual(
+    del.items.map((item) => item.label),
+    ['run', 'project'],
+  );
+
+  // Things by name after /open peb
+  const peb = barState('/open peb', lookup);
+  assert.equal(peb.mode, 'object');
+  assert.equal(peb.items[0].label, 'pebble');
+  assert.equal(peb.items[0].line, '/open project pebble');
+  assert.equal(peb.items[0].note, 'project, 3 videos');
+  assert.equal(peb.items[0].runs, true);
+  assert.equal(peb.ghost, 'ble');
+
+  // Settings with values after /set
+  const settings = barState('/set ', lookup);
+  assert.equal(settings.mode, 'object');
+  assert.equal(settings.hint, '← → change the value');
+  const viewRow = settings.items.find((item) => item.label === 'view');
+  const sizeRow = settings.items.find((item) => item.label === 'step size');
+  const minRow = settings.items.find((item) => item.label === 'minimum time');
+  assert.equal(viewRow?.value, 'grid');
+  assert.equal(viewRow?.adjust?.id, 'view');
+  assert.equal(sizeRow?.value, '240 px');
+  assert.equal(minRow?.value, '450 ms');
+
+  // Choices with current, ghost and problem
+  const viewState = barState('/set view g', lookup);
+  assert.equal(viewState.mode, 'argument');
+  assert.deepEqual(
+    viewState.items.map((item) => [item.label, item.current]),
+    [
+      ['grid', true],
+      ['gallery', false],
+    ],
+  );
+  assert.equal(viewState.ghost, 'rid');
+  assert.equal(viewState.problem, 'several fit: pick one with ↑ and ↓');
+  assert.equal(viewState.ready, false);
+
+  const viewReady = barState('/set view gal', lookup);
+  assert.equal(viewReady.ready, true);
+  assert.equal(viewReady.problem, null);
+  assert.equal(viewReady.ghost, 'lery');
+
+  // /hide  lists labels straight away; /show  lists usable objects
+  const hideList = barState('/hide ', lookup);
+  assert.equal(hideList.mode, 'argument');
+  assert.equal(hideList.items.length, 8);
+  assert.equal(hideList.items[0].label, 'opening');
+  assert.equal(hideList.items[1].label, 'scroll');
+
+  const hideMc = barState('/hide mc', lookup);
+  assert.equal(hideMc.items.length, 1);
+  assert.equal(hideMc.items[0].label, 'modal closed');
+  assert.equal(hideMc.ready, true);
+  assert.equal(hideMc.problem, null);
+
+  const showList = barState('/show ', lookup);
+  assert.equal(showList.mode, 'object');
+  assert.deepEqual(
+    showList.items.map((item) => item.label),
+    ['in pathway', 'label'],
+  );
+
+  // /compare alone is ready to run
+  const compareAlone = barState('/compare', lookup);
+  assert.equal(compareAlone.spec?.id, 'compare');
+  assert.equal(compareAlone.ready, true);
+  assert.equal(compareAlone.problem, null);
+
+  // Commands that work elsewhere shown with where, and problem when named
+  const away = barState('/zoo', lookup);
+  assert.equal(away.items[0].label, 'set zoom');
+  assert.equal(away.items[0].elsewhere, 'in a pathway with accepted steps');
+  assert.equal(away.ghost, '');
+  assert.equal(barState('/zoom', lookup).problem, '/set zoom works in a pathway with accepted steps');
+  assert.equal(barState('/set zoom 80', lookup).problem, '/set zoom works in a pathway with accepted steps');
+  assert.equal(barState('/undo', lookup).problem, '/undo works in the pathway');
+  assert.equal(barState('/qq', lookup).problem, 'nothing here is called qq');
+
+  // Hints, details, previews and handler checks
+  assert.equal(barState('/set minimum time ', lookup).hint, '100 to 10,000 ms; default 600');
+  assert.equal(barState('/accept', lookup).ready, true);
+  assert.equal(barState('/accept', lookup).detail, 'step 4');
+  assert.equal(barState('/accept', lookup).preview?.items[0].label, 'step 4');
+  assert.equal(barState('/accept 3-7', lookup).detail, 'steps 3-7');
   assert.equal(barState('/accept 99', lookup).problem, 'there is no step 99');
-  assert.deepEqual(barState('/run ', lookup).items.map((item) => [item.label, item.note]), [
-    ['run #3', '12 of 40 reviewed'],
-    ['next', ''],
-    ['previous', ''],
-  ]);
-  assert.equal(barState('/30', lookup).mode, 'argument');
-  assert.equal(barState('/30', lookup).problem, null);
-  assert.equal(barState('/30 ', lookup).problem, null);
-  assert.equal(barState('/30 8', lookup).problem, '/30 takes nothing after it');
-  assert.equal(barState('/run 3', lookup).problem, null);
+  assert.equal(barState('/accept 99', lookup).ready, false);
+
+  // Step tokens behave identically to /open step <token>
+  for (const token of ['12', 's5', 'c14', '13a']) {
+    assert.deepEqual(barState(`/${token}`, lookup), barState(`/open step ${token}`, lookup), `/${token}`);
+    assert.equal(barState(`/${token}`, lookup).ready, true);
+    assert.equal(barState(`/${token}`, lookup).detail, `step ${token}`);
+  }
+  assert.equal(barState('/s', lookup).mode, 'verb');
+
+  // argSignature and argTemplate
+  assert.equal(argSignature(commandById('accept')), '[‹steps, all, shown, pending…›]');
+  assert.equal(argTemplate(commandById('accept')), '/accept [‹steps, all, shown, pending…›]');
+  assert.equal(argTemplate(commandById('top')), '/open top');
+});
+
+test('verb rows name the bare use first when usable, and next/previous cover steps and pathway', () => {
+  const full = here({
+    reset: { run },
+    defaults: { run },
+    select: { run },
+    selectruns: { run },
+    nextstep: { run },
+    pending: { run },
+    run: { run },
+    nextvideo: { run },
+    play: { run },
+    playfrom: { run },
+  });
+  const root = barState('/', full);
+  assert.equal(root.items.find((item) => item.label === 'reset')?.note, 'steps, parameters');
+  assert.equal(root.items.find((item) => item.label === 'select')?.note, 'steps, runs');
+  assert.equal(root.items.find((item) => item.label === 'next')?.note, 'step, pending, run, video');
+  assert.equal(root.items.find((item) => item.label === 'play')?.note, 'video, step');
+
+  // Without the bare step handler, next only lists the usable objects
+  const analysisOnly = here({ run: { run }, nextvideo: { run } });
+  assert.equal(barState('/', analysisOnly).items.find((item) => item.label === 'next')?.note, 'run, video');
+
+  // nextstep and prevstep describe and place themselves for both steps and pathway
+  assert.equal(barState('/next', here({})).problem, '/next works in the steps or pathway of a finished run');
+  assert.equal(barState('/previous', here({})).problem, '/previous works in the steps or pathway of a finished run');
+  assert.ok(commandById('nextstep').summary.includes('step') && commandById('nextstep').summary.includes('screen'));
+  assert.ok(commandById('prevstep').summary.includes('step') && commandById('prevstep').summary.includes('screen'));
+});
+
+test('/return to and /stack onto list choices, and suggest: false aliases only list as a fallback', () => {
+  const lookup = here({
+    returnto: { run, choices: () => [{ value: 's1', note: 'Home' }, { value: 's2', note: 'Settings' }] },
+    same: { run, choices: () => [{ value: 's1', note: 'Home' }] },
+    deleterun: {
+      run,
+      choices: () => [
+        { value: 'run #1', note: '15 of 15 reviewed' },
+        { value: '1', suggest: false },
+        { value: '#1', suggest: false },
+        { value: 'run #2', note: '10 of 10 reviewed' },
+        { value: '2', suggest: false },
+        { value: '#2', suggest: false },
+      ],
+    },
+  });
+
+  // /return to  lists the screens and none; /return to s1 is ready
+  const retList = barState('/return to ', lookup);
+  assert.equal(retList.mode, 'argument');
+  assert.deepEqual(
+    retList.items.map((item) => item.label),
+    ['s1', 's2', 'none'],
+  );
+  assert.equal(barState('/return to s1', lookup).ready, true);
+  assert.equal(barState('/stack onto s1', lookup).ready, true);
+  assert.equal(barState('/stack on s1', lookup).ready, true);
+  assert.deepEqual(
+    barState('/stack onto ', lookup).items.map((item) => item.label),
+    ['s1', 'auto'],
+  );
+
+  // /delete run 1 lists only the suggested "run #1", not hidden "1" / "#1" aliases, while still accepting "1"
+  const del1 = barState('/delete run 1', lookup);
+  assert.deepEqual(
+    del1.items.map((item) => item.label),
+    ['run #1'],
+  );
+  assert.equal(del1.ready, true);
+
+  // When no suggested choice matches, hidden aliases are listed as a fallback
+  const namedOnly = here({
+    deleterun: {
+      run,
+      choices: () => [
+        { value: 'baseline', note: 'run #1' },
+        { value: '1', suggest: false },
+      ],
+    },
+  });
+  assert.deepEqual(
+    barState('/delete run 1', namedOnly).items.map((item) => item.label),
+    ['1'],
+  );
+});
+
+test('unavailable exact verb, alias, former or short name puts dimmed commands first with no ghost and its problem', () => {
+  // Opening screen, open review and set read text are usable here, so loose matches would otherwise win.
+  const lookup = here({
+    opening: { run, current: () => 'on' },
+    fold: { run },
+    text: { run, current: () => 'off' },
+  });
+
+  // Multi-command verb (/stop, alias /abort, and with trailing space /stop )
+  for (const typed of ['/stop', '/abort']) {
+    const state = barState(typed, lookup);
+    assert.equal(state.items[0].label, 'stop run');
+    assert.equal(state.items[0].elsewhere, 'while a run is going');
+    assert.equal(state.items[1].label, 'stop reading');
+    assert.equal(state.items[1].elsewhere, 'while the text of a run is being read');
+    assert.equal(state.ghost, '');
+    assert.equal(state.ready, false);
+    assert.equal(state.problem, '/stop works while a run is going');
+  }
+  const stopSpace = barState('/stop ', lookup);
+  assert.deepEqual(
+    stopSpace.items.map((item) => [item.label, item.elsewhere]),
+    [
+      ['run', 'while a run is going'],
+      ['reading', 'while the text of a run is being read'],
+    ],
+  );
+  assert.equal(stopSpace.ghost, '');
+  assert.equal(stopSpace.ready, false);
+  assert.equal(stopSpace.problem, '/stop works while a run is going');
+
+  // Single-command verbs (/hide, /read) and with trailing space
+  const hide = barState('/hide', lookup);
+  assert.equal(hide.items[0].label, 'hide label');
+  assert.equal(hide.items[0].elsewhere, 'in the steps, when the run has labels');
+  assert.ok(hide.items.some((item) => item.label === 'open review' && !item.elsewhere));
+  assert.equal(hide.ghost, '');
+  assert.equal(hide.ready, false);
+  assert.equal(hide.problem, '/hide label works in the steps, when the run has labels');
+  assert.equal(barState('/hide ', lookup).problem, '/hide label works in the steps, when the run has labels');
+  assert.equal(barState('/hide ', lookup).items[0].elsewhere, 'in the steps, when the run has labels');
+
+  const read = barState('/read', lookup);
+  assert.equal(read.items[0].label, 'read text');
+  assert.equal(read.items[0].elsewhere, 'in the steps of a finished run');
+  assert.ok(read.items.some((item) => item.label === 'set read text' && !item.elsewhere));
+  assert.equal(read.ghost, '');
+  assert.equal(read.ready, false);
+  assert.equal(read.problem, '/read text works in the steps of a finished run');
+  assert.equal(barState('/read ', lookup).problem, '/read text works in the steps of a finished run');
+
+  // Former name and short form
+  const zoom = barState('/zoom', lookup);
+  assert.equal(zoom.items[0].label, 'set zoom');
+  assert.equal(zoom.items[0].elsewhere, 'in a pathway with accepted steps');
+  assert.equal(zoom.ghost, '');
+  assert.equal(zoom.problem, '/set zoom works in a pathway with accepted steps');
+
+  const shortNext = barState('/n', lookup);
+  assert.equal(shortNext.items[0].label, 'next');
+  assert.equal(shortNext.items[0].elsewhere, 'in the steps or pathway of a finished run');
+  assert.equal(shortNext.ghost, '');
+  assert.equal(shortNext.problem, '/next works in the steps or pathway of a finished run');
+
+  // A verb with something usable keeps working normally
+  const withStop = here({ stoprun: { run }, opening: { run, current: () => 'on' } });
+  const stopUsable = barState('/stop', withStop);
+  assert.equal(stopUsable.items[0].label, 'stop run');
+  assert.equal(stopUsable.items[0].elsewhere, undefined);
+  assert.equal(stopUsable.problem, null);
+});
+
+test('every conditional command states its real place', () => {
+  const conditionalPlaces: ReadonlyArray<[string, string]> = [
+    ['project', 'once there is a project'],
+    ['renameproject', 'once there is a project'],
+    ['exportproject', 'once there is a project'],
+    ['deleteproject', 'once there is a project'],
+    ['analysis', 'in an open project with videos'],
+    ['account', 'when signed in'],
+    ['logout', 'when signed in'],
+    ['users', 'for admins'],
+    ['goto', 'on the analysis page'],
+    ['tasks', 'on the analysis page'],
+    ['run', 'with a run of the video'],
+    ['nextrun', 'with a run of the video'],
+    ['prevrun', 'with a run of the video'],
+    ['details', 'with a run of the video'],
+    ['renamerun', 'with a run of the video'],
+    ['deleterun', 'with a run of the video'],
+    ['selectruns', 'on the analysis page, once there is a run'],
+    ['duplicaterun', 'with a finished run of the video'],
+    ['exportruns', 'with a finished run of the video'],
+    ['export', 'with a finished run open'],
+    ['fold', 'with a finished run open'],
+    ['unfold', 'with a finished run open'],
+    ['stoprun', 'while a run is going'],
+    ['stopreading', 'while the text of a run is being read'],
+    ['compare', 'with two finished runs of a video'],
+    ['closecomparison', 'while comparing runs'],
+    ['carryover', 'while comparing two runs with review to carry over'],
+    ['statusbar', 'for phone recordings, on the analysis page'],
+    ['showpathway', 'with an accepted step active, in the steps'],
+    ['showlabel', 'in the steps, when the run has labels'],
+    ['hidelabel', 'in the steps, when the run has labels'],
+    ['find', 'in the steps, once text is read'],
+    ['detours', 'in a pathway with optional detours'],
+    ['download', 'in the pathway, once a figure is drawn'],
+    ['zoom', 'in a pathway with accepted steps'],
+    ['boxes', 'in a pathway with accepted steps'],
+    ['notes', 'in a pathway with accepted steps'],
+    ['times', 'in a pathway with accepted steps'],
+    ['legend', 'in a pathway with accepted steps'],
+    ['row', 'in a pathway with accepted steps'],
+    ['phases', 'in a pathway with accepted steps'],
+    ['showsteps', 'in a pathway with accepted steps'],
+    ['editsteps', 'in a pathway with accepted steps'],
+    ['editphase', 'in a pathway with accepted steps'],
+    ['returnto', 'in a pathway with accepted steps'],
+    ['newphase', 'in a pathway with accepted steps'],
+    ['renamephase', 'in a pathway with accepted steps'],
+    ['deletephase', 'in a pathway with accepted steps'],
+    ['step', 'in the steps or pathway of a finished run'],
+    ['nextstep', 'in the steps or pathway of a finished run'],
+    ['prevstep', 'in the steps or pathway of a finished run'],
+    ['accept', 'in the steps or pathway of a finished run'],
+    ['reject', 'in the steps or pathway of a finished run'],
+    ['reset', 'in the steps or pathway of a finished run'],
+    ['same', 'in the steps or pathway of a finished run'],
+    ['newscreen', 'in the steps or pathway of a finished run'],
+    ['title', 'in the steps or pathway of a finished run'],
+    ['note', 'in the steps or pathway of a finished run'],
+    ['popup', 'in the steps or pathway of a finished run'],
+    ['playfrom', 'in the steps or pathway of a finished run'],
+  ];
+
+  for (const [id, expected] of conditionalPlaces) {
+    const spec = commandById(id);
+    assert.ok(spec.place, `${id} should define its own place`);
+    assert.equal(placeOf(spec), expected, id);
+  }
+});
+
+test('fuzzyMatch scores prefixes, word starts, substrings and initials, and rejects scattered letters', () => {
+  const prefix = fuzzyMatch('del', 'delete run');
+  const word = fuzzyMatch('run', 'delete run');
+  const middle = fuzzyMatch('ete', 'delete run');
+  const initials = fuzzyMatch('dr', 'delete run');
+  assert.ok(prefix && word && middle && initials);
+  assert.ok(prefix.score > word.score);
+  assert.ok(word.score > middle.score);
+  assert.ok(middle.score > initials.score);
+  assert.deepEqual(prefix.at, [0, 1, 2]);
+  assert.deepEqual(word.at, [7, 8, 9]);
+  assert.deepEqual(initials.at, [0, 7]);
+  assert.deepEqual(fuzzyMatch('mc', 'modal closed')?.at, [0, 6]);
+  assert.deepEqual(fuzzyMatch('', 'anything'), { score: 0, at: [] });
+  assert.equal(fuzzyMatch('axz', 'abxcdefz'), null);
+  assert.equal(fuzzyMatch('xyz', 'delete run'), null);
+});
+
+test('adjacentValue moves numbers within bounds without float noise, starts sensibly from fit, and wraps choices', () => {
+  const size = commandById('size'); // 120..420, step 20, fit
+  assert.equal(adjacentValue(size, { run, current: () => 'fit' }, 1), '280');
+  assert.equal(adjacentValue(size, { run, current: () => 'fit' }, -1), '280');
+  assert.equal(adjacentValue(size, { run, current: () => '120' }, -1), null);
+  assert.equal(adjacentValue(size, { run, current: () => '120' }, 1), '140');
+  assert.equal(adjacentValue(size, { run, current: () => '420' }, 1), null);
+  assert.equal(adjacentValue(size, { run, current: () => '410' }, 1), '420');
+
+  const zoom = commandById('zoom'); // 25..150, step 10, fit
+  assert.equal(adjacentValue(zoom, { run, current: () => 'fit' }, 1), '90');
+  assert.equal(adjacentValue(zoom, { run, current: () => 'fit' }, -1), '90');
+  assert.equal(adjacentValue(zoom, { run, current: () => '25' }, -1), null);
+  assert.equal(adjacentValue(zoom, { run, current: () => '150' }, 1), null);
+
+  // Floating-point noise rounded cleanly (0.1 + 0.05 === 0.15)
+  const change = commandById('change'); // 0.01..25, step 0.05
+  assert.equal(adjacentValue(change, { run, current: () => '0.1' }, 1), '0.15');
+  assert.equal(adjacentValue(change, { run, current: () => '0.01' }, 1), '0.06');
+  assert.equal(adjacentValue(change, { run, current: () => '0.01' }, -1), null);
+
+  // Choices wrap in both directions
+  const view = commandById('view'); // grid, list, gallery
+  assert.equal(adjacentValue(view, { run, current: () => 'grid' }, 1), 'list');
+  assert.equal(adjacentValue(view, { run, current: () => 'gallery' }, 1), 'grid');
+  assert.equal(adjacentValue(view, { run, current: () => 'grid' }, -1), 'gallery');
+  assert.equal(adjacentValue(view, { run, current: () => null }, 1), 'grid');
+  assert.equal(adjacentValue(view, { run, current: () => null }, -1), 'gallery');
+});
+
+test('parseRename splits on "to" only when the left side names an existing item', () => {
+  const known = new Set(['2', 'Draft', 'Sign in to home']);
+  const has = (which: string) => known.has(which);
+  assert.deepEqual(parseRename('Baseline', has), { which: null, name: 'Baseline' });
+  assert.deepEqual(parseRename('2 to Baseline', has), { which: '2', name: 'Baseline' });
+  assert.deepEqual(parseRename('2 TO Baseline', has), { which: '2', name: 'Baseline' });
+  assert.deepEqual(parseRename('Go to checkout', has), { which: null, name: 'Go to checkout' });
+  assert.deepEqual(parseRename('Draft to Go to checkout', has), { which: 'Draft', name: 'Go to checkout' });
+  assert.deepEqual(parseRename('Sign in to home to Onboarding', has), { which: 'Sign in to home', name: 'Onboarding' });
+});
+
+test('helpRows returns usable commands ordered by VERB_GROUPS then VERBS with sections', () => {
+  const lookup = here({
+    help: { run },
+    view: { run, current: () => 'grid' },
+    top: { run },
+    accept: { run },
+    play: { run },
+    deleterun: { run },
+    zoom: { run, current: () => '80' },
+  });
+  const rows = helpRows(lookup);
+  assert.deepEqual(
+    rows.map((row) => [row.section, row.label]),
+    [
+      ['review', 'accept'],
+      ['go to', 'open top'],
+      ['the video', 'play'],
+      ['make, change and take out', 'delete run'],
+      ['settings and help', 'set view'],
+      ['settings and help', 'set zoom'],
+      ['settings and help', 'help'],
+    ],
+  );
+  const groupTitles = VERB_GROUPS.map(([, title]) => title);
+  for (let i = 1; i < rows.length; i += 1) {
+    assert.ok(groupTitles.indexOf(rows[i - 1].section!) <= groupTitles.indexOf(rows[i].section!));
+  }
+  assert.equal(rows.find((row) => row.label === 'set view')?.value, 'grid');
+  assert.equal(rows.find((row) => row.label === 'set zoom')?.value, '80 %');
+  assert.equal(rows.every((row) => !row.elsewhere), true);
+});
+
+test('KEYS documents the bar shortcuts and keys that open it', () => {
+  const joined = KEYS.map(([key, note]) => `${key} ${note}`).join('\n').toLowerCase();
+  assert.ok(joined.includes('⌘k'));
+  assert.ok(joined.includes(':'));
+  assert.ok(joined.includes('enter'));
+  assert.ok(joined.includes('⌘enter'));
+  assert.ok(joined.includes('tab'));
+  assert.ok(joined.includes('/set'));
+  assert.ok(joined.includes('preview'));
+  for (const [key, note] of KEYS) {
+    assert.ok(!key.includes('·') && !note.includes('·'));
+    assert.ok(!key.includes('—') && !note.includes('—'));
+  }
 });

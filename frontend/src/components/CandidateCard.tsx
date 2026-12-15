@@ -7,7 +7,7 @@ import type { StepHoverState } from '../features/analysis/useHoverClips';
 import type { CandidateChanges, CandidateFrame, CandidateStatus } from '../types';
 import { PhaseChoice } from './PhaseChoice';
 import { ScreenChoice, screenChoiceSummary } from './ScreenChoice';
-import { useStepNumbers } from './StepNumbers';
+import { useStepNumbers, useStepPathway } from './StepNumbers';
 import { StepTextDetails } from './StepText';
 
 /** Hover intent on a step's screenshot: wait, then the clip plays and "play from here" appears. */
@@ -370,7 +370,13 @@ export function CandidateCard({
   const showAnnotation = isAnnotationExpanded;
   const annotationToggleLabel = showAnnotation ? 'hide notes' : hasAnnotation ? 'edit notes' : 'annotate';
   const numberOf = useStepNumbers();
+  const { screenOf, showInPathway } = useStepPathway();
   const called = numberOf(candidate);
+  const pathwayScreen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
+  const candidateLabel =
+    candidate.status === 'accepted' && (isActive || isSelected) && called.candidateIndex !== undefined
+      ? `candidate ${called.candidateIndex}`
+      : null;
   const screenSummary = screenChoiceSummary(candidate, steps, numberOf);
 
   const imageAspectRatio =
@@ -444,10 +450,33 @@ export function CandidateCard({
         ) : null}
         <div className="candidate-headline">
           <div className="candidate-heading-copy">
-            <strong className="candidate-title">
-              {candidate.candidate_origin === 'manual' ? 'manual ' : ''}
-              {called.name}
-            </strong>
+            <div className="candidate-title-row">
+              <strong className="candidate-title">
+                {candidate.candidate_origin === 'manual' ? 'manual ' : ''}
+                {called.name}
+              </strong>
+              {pathwayScreen ? (
+                <button
+                  className="candidate-screen-badge"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    showInPathway?.(candidate.id);
+                  }}
+                  title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+                  type="button"
+                >
+                  screen {pathwayScreen.index}
+                </button>
+              ) : null}
+              {candidateLabel ? (
+                <span
+                  className="candidate-code-badge"
+                  title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
+                >
+                  {candidateLabel}
+                </span>
+              ) : null}
+            </div>
             <div className="candidate-heading-meta">
               <span className={`candidate-status-copy ${candidate.status}`}>{candidate.status}</span>
               {candidate.candidate_origin === 'manual' ? <span className="candidate-origin-copy">manual</span> : null}
@@ -684,6 +713,12 @@ export function CandidateRow({
   const paintedDownRef = useRef(false);
   const editing = useStepEditing(candidate);
   const called = useStepNumbers()(candidate);
+  const { screenOf, showInPathway } = useStepPathway();
+  const pathwayScreen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
+  const candidateLabel =
+    candidate.status === 'accepted' && (isActive || isSelected) && called.candidateIndex !== undefined
+      ? `candidate ${called.candidateIndex}`
+      : null;
   const locked = editing.lockedElsewhere;
   const { title, setTitle, notes, setNotes, commit } = useAnnotationDrafts(candidate, onUpdate, locked);
   const onScreenMs = candidate.score_breakdown?.dwell_after_ms;
@@ -742,10 +777,33 @@ export function CandidateRow({
         {hover?.state === 'armed' ? <PlayFromHereButton iconOnly onClick={hover.onPlayFromHere} /> : null}
       </div>
       <div className="candidate-row-step" role="cell">
-        <strong className={candidate.status === 'accepted' ? '' : 'is-candidate'} title={called.name}>
-          {candidate.candidate_origin === 'manual' ? 'manual ' : ''}
-          {candidate.status === 'accepted' ? called.number : called.name}
-        </strong>
+        <div className="candidate-row-step-head">
+          <strong className={candidate.status === 'accepted' ? '' : 'is-candidate'} title={called.name}>
+            {candidate.candidate_origin === 'manual' ? 'manual ' : ''}
+            {candidate.status === 'accepted' ? called.number : called.name}
+          </strong>
+          {pathwayScreen ? (
+            <button
+              className="candidate-screen-badge"
+              onClick={(event) => {
+                stop(event);
+                showInPathway?.(candidate.id);
+              }}
+              title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+              type="button"
+            >
+              screen {pathwayScreen.index}
+            </button>
+          ) : null}
+          {candidateLabel ? (
+            <span
+              className="candidate-code-badge"
+              title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
+            >
+              {candidateLabel}
+            </span>
+          ) : null}
+        </div>
         <span>{candidate.timestamp_tc}</span>
       </div>
       <div className="candidate-row-label" role="cell">

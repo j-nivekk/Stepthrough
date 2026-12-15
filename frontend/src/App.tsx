@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -43,6 +43,7 @@ import {
   updateRun,
 } from './api';
 import { AppSettings } from './components/AppSettings';
+import { AppMenuProvider, type AppGuide, type AppMenuActions } from './components/AppMenuBar';
 import { AppWatermark, type CornerPanel } from './components/AppWatermark';
 import { VisitorNotice } from './components/VisitorNotice';
 import { useConfirm } from './components/ConfirmDialog';
@@ -63,6 +64,8 @@ import {
 import { downloadExportBundle, jumpToAnchor, sleep, triggerDownload } from './lib/utils';
 import { stepToReturnTo } from './lib/lastStep';
 import { useCommands } from './lib/commandRegistry';
+import { scrollMotion } from './lib/commandRun';
+import { parseRename } from './lib/commands';
 import { applyThemeToDocument, parseThemeArg, resolveTheme, systemPrefersDark } from './lib/theme';
 import {
   applyBackdropCommand,
@@ -71,7 +74,8 @@ import {
   getEntryBackdropState,
 } from './lib/entryBackdrop';
 import { CommandBar } from './components/CommandBar';
-import { formatCalendarDate } from './lib/formatters';
+import { formatCalendarDate, formatRunTitle } from './lib/formatters';
+import { summarizeRunReview } from './lib/taskGroups';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
 import { reviewNumbers, returnsTo } from './lib/stepNumbers';
 import { formatSize, isVisitor, uploadProblem } from './lib/visitors';
@@ -193,6 +197,10 @@ function App({ session, onSessionChange }: AppProps) {
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
   // The account, settings and about panels share the bottom-right corner: one at a time.
   const [cornerPanel, setCornerPanel] = useState<CornerPanel | null>(null);
+  const [openGuide, setOpenGuide] = useState<AppGuide | null>(null);
+  const [newProjectDialogOpen, setNewProjectDialogOpen] = useState(false);
+  const menuProjectFileInputRef = useRef<HTMLInputElement | null>(null);
+  const importVideosFileInputRef = useRef<HTMLInputElement | null>(null);
   const closeCornerPanel = (panel: CornerPanel) =>
     setCornerPanel((current) => (current === panel ? null : current));
   const [showUsers, setShowUsers] = useState(false);
@@ -864,6 +872,7 @@ function App({ session, onSessionChange }: AppProps) {
           queryClient.removeQueries({ queryKey: ['run', selectedRunId] });
         }
         setSelectedProjectId(null);
+        setProjectStage('projects');
         setPendingAnalysisProjectId(null);
         setSelectedRecordingId(null);
         setVideoListFocus(null);
@@ -1200,7 +1209,7 @@ function App({ session, onSessionChange }: AppProps) {
     mutationFn: async ({ downloadName, mode, runId }: { downloadName?: string; mode: ExportMode; runId: string }) => {
       const bundle = await exportRun(runId, mode);
       await downloadExportBundle(bundle, downloadName);
-      return { runId };
+      return { runId, itemCount: bundle.item_count };
     },
     onSuccess: ({ runId }) => {
       const task = analysisTaskItemByRunId.get(runId);
@@ -1369,7 +1378,7 @@ function App({ session, onSessionChange }: AppProps) {
     applyAnalysisSettings(universalDefaultSettings, 'reset the current settings to the universal defaults.');
   }
 
-  async function handleRestoreFactorySettings() {
+  async function handleRestoreFactorySettings(): Promise<boolean> {
     const others = (savedRunSettings ?? []).filter((item) => item.project_id !== null && item.project_id !== selectedProjectId).length;
     const confirmed = await confirm({
       message: "restore stepthrough's factory settings?",
@@ -1380,9 +1389,14 @@ function App({ session, onSessionChange }: AppProps) {
       confirmLabel: 'restore',
     });
     if (!confirmed) {
-      return;
+      return false;
     }
-    restoreFactorySettingsMutation.mutate({ projectId: selectedProjectId });
+    try {
+      await restoreFactorySettingsMutation.mutateAsync({ projectId: selectedProjectId });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function handleApplyImportedPreset(settings: RunSettings) {
@@ -1410,15 +1424,20 @@ function App({ session, onSessionChange }: AppProps) {
     });
   }
 
-  async function confirmDeleteRecording(recordingId: string, filename: string) {
+  async function confirmDeleteRecording(recordingId: string, filename: string): Promise<boolean> {
     if (!(await confirmRecordingDeletion(filename))) {
-      return;
+      return false;
     }
     clearAnalysisMessages();
-    deleteRecordingMutation.mutate({ recordingId });
+    try {
+      await deleteRecordingMutation.mutateAsync({ recordingId });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
-  async function confirmDeleteProject(projectId: string, projectName: string) {
+  async function confirmDeleteProject(projectId: string, projectName: string): Promise<boolean> {
     const confirmed = await confirm({
       // In a shared account everyone sees everyone's projects, so there the question says whose project to delete.
       ...(isShared
@@ -1436,15 +1455,20 @@ function App({ session, onSessionChange }: AppProps) {
       danger: true,
     });
     if (!confirmed) {
-      return;
+      return false;
     }
     clearAnalysisMessages();
-    deleteProjectMutation.mutate({ projectId });
+    try {
+      await deleteProjectMutation.mutateAsync({ projectId });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** The whole project as one file, videos included (backend/app/project_file.py): the browser's own download.
    *  A file larger than this server takes back is said so first, as it could only be kept, not brought back here. */
-  async function downloadProjectFile(projectId: string) {
+  async function downloadProjectFile(projectId: string): Promise<boolean> {
     try {
       const size = await getProjectFileSize(projectId);
       if (
@@ -1455,12 +1479,13 @@ function App({ session, onSessionChange }: AppProps) {
           confirmLabel: 'download anyway',
         }))
       ) {
-        return;
+        return false;
       }
     } catch {
       // without an answer about its size, the download itself still works
     }
     triggerDownload(projectFileUrl(projectId));
+    return true;
   }
 
   async function handleRenameProject(projectId: string, name: string, previousName: string) {
@@ -1691,10 +1716,11 @@ function App({ session, onSessionChange }: AppProps) {
     setWorkflowStage('analysis');
   }
 
-  async function handleExportRun(runId: string, mode: ExportMode, downloadName?: string): Promise<void> {
+  async function handleExportRun(runId: string, mode: ExportMode, downloadName?: string): Promise<number> {
     clearAnalysisMessages();
-    await exportRunMutation.mutateAsync({ downloadName, mode, runId });
+    const { itemCount } = await exportRunMutation.mutateAsync({ downloadName, mode, runId });
     setAnalysisActionMessage(mode === 'accepted' ? 'exported accepted steps.' : 'exported all steps.');
+    return itemCount;
   }
 
   async function handleBulkUpdateCandidates(
@@ -1763,7 +1789,7 @@ function App({ session, onSessionChange }: AppProps) {
     }
   }
 
-  async function handleExportTaskRuns(runIds: string[]): Promise<void> {
+  async function handleExportTaskRuns(runIds: string[]): Promise<{ exported: number; failed: number }> {
     const uniqueRunIds = Array.from(new Set(runIds));
     const tasks = uniqueRunIds
       .map((runId) => analysisTaskItemByRunId.get(runId))
@@ -1774,7 +1800,7 @@ function App({ session, onSessionChange }: AppProps) {
     clearAnalysisMessages();
     if (!completedTasks.length) {
       setAppError('Only completed tasks can be exported.');
-      return;
+      return { exported: 0, failed: 0 };
     }
 
     setBulkExportPending(true);
@@ -1813,6 +1839,7 @@ function App({ session, onSessionChange }: AppProps) {
           `Could not export ${failures.length === 1 ? 'a task' : `${failures.length} tasks`}: ${failures.join(' · ')}`,
         );
       }
+      return { exported: successCount, failed: failures.length };
     } finally {
       setBulkExportPending(false);
     }
@@ -1829,11 +1856,16 @@ function App({ session, onSessionChange }: AppProps) {
     }
 
     const activeTasks = tasks.filter((item) => activeRunStatuses.includes(item.run.status));
-    const confirmCopy = activeTasks.length
-      ? `delete ${tasks.length} selected ${tasks.length === 1 ? 'task' : 'tasks'}? ${activeTasks.length} active ${
-          activeTasks.length === 1 ? 'task will' : 'tasks will'
-        } be ended first, then deleted.`
-      : `delete ${tasks.length} selected ${tasks.length === 1 ? 'task' : 'tasks'}?`;
+    const singleRunLabel = tasks.length === 1 ? formatRunTitle(tasks[0].run) : null;
+    const confirmCopy = singleRunLabel
+      ? activeTasks.length
+        ? `delete ${singleRunLabel}? this active task will be ended first, then deleted.`
+        : `delete ${singleRunLabel}?`
+      : activeTasks.length
+        ? `delete ${tasks.length} tasks? ${activeTasks.length} active ${
+            activeTasks.length === 1 ? 'task will' : 'tasks will'
+          } be ended first, then deleted.`
+        : `delete ${tasks.length} tasks?`;
     if (!(await confirm({ message: confirmCopy, confirmLabel: 'delete', danger: true }))) {
       return null;
     }
@@ -1949,9 +1981,41 @@ function App({ session, onSessionChange }: AppProps) {
     onSessionChange({ mode: 'password', user: null });
   }
 
+  function handleOpenGuide(guide: AppGuide) {
+    setCornerPanel(null);
+    setOpenGuide(guide);
+    if (guide === 'pathways') track({ kind: 'tutorial_opened', from: 'about' });
+  }
+
+  function handleOpenUsers() {
+    setCornerPanel(null);
+    setShowUsers(true);
+  }
+
+  function openNewProjectDialog() {
+    setCornerPanel(null);
+    setNewProjectDialogOpen(true);
+  }
+
+  async function handleCreateNamedProject(name: string): Promise<Project> {
+    clearAnalysisMessages();
+    const project = await createProjectMutation.mutateAsync(name);
+    setShowUsers(false);
+    setNewProjectDialogOpen(false);
+    return project;
+  }
+
+  function openImportProjectChooser() {
+    setCornerPanel(null);
+    menuProjectFileInputRef.current?.click();
+  }
+
+  function openImportVideosChooser() {
+    setCornerPanel(null);
+    importVideosFileInputRef.current?.click();
+  }
+
   // The command bar's commands of every page (lib/commands.ts); the screens add their own while they are shown.
-  const scrollBehavior = (): ScrollBehavior =>
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
   const commandProjects = projectsQuery.data ?? [];
   const projectChoices = () => commandProjects.map((project) => ({
     value: project.name,
@@ -1962,10 +2026,25 @@ function App({ session, onSessionChange }: AppProps) {
     if (duplicate) return { problem: `more than one project is named ${name}. choose it from the projects list` };
     return project ?? { problem: `there is no project called ${name}` };
   }
+  function resolveRenameProject(arg: string): { project: Project; name: string } | { problem: string } {
+    if (updateProjectMutation.isPending) return { problem: 'a project is being renamed' };
+    const { which, name } = parseRename(arg, (candidate) => commandProjects.some((entry) => entry.name === candidate));
+    const project = which ? namedProject(which) : selectedProjectSummary;
+    if (!project) return { problem: 'open a project first, or type ‹project› to ‹name›' };
+    if ('problem' in project) return project;
+    const trimmed = name.trim();
+    if (!trimmed) return { problem: 'give a new name' };
+    return { project, name: trimmed };
+  }
+  const guideByChoice: Record<string, AppGuide> = {
+    'how it works': 'demo',
+    pathways: 'pathways',
+    "what's new": 'whats-new',
+  };
 
   useCommands({
-    top: { run: () => window.scrollTo({ top: 0, behavior: scrollBehavior() }) },
-    end: { run: () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: scrollBehavior() }) },
+    top: { run: () => window.scrollTo({ top: 0, behavior: scrollMotion() }) },
+    end: { run: () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: scrollMotion() }) },
     projects: {
       run: () => {
         setShowUsers(false);
@@ -1982,6 +2061,60 @@ function App({ session, onSessionChange }: AppProps) {
         return `opened ${project.name}`;
       },
     } : undefined,
+    newproject: {
+      check: () => (createProjectMutation.isPending ? 'a project is being created' : null),
+      describe: (name) => (name.trim() ? `create project ${name.trim()}` : 'open the new project dialog'),
+      run: async (name) => {
+        const trimmed = name.trim();
+        if (!trimmed) {
+          openNewProjectDialog();
+          return undefined;
+        }
+        try {
+          const project = await handleCreateNamedProject(trimmed);
+          return `created ${project.name}`;
+        } catch (error) {
+          return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not create the project' };
+        }
+      },
+    },
+    importproject: {
+      check: () => (projectFileUpload?.status === 'uploading' ? 'a project file is being imported' : null),
+      run: openImportProjectChooser,
+    },
+    importvideos: hasSelectedProject && workflowStage !== 'projects' && !showUsers
+      ? {
+          check: () => (healthWarning ? healthQuery.data?.message ?? 'video tools are not ready' : null),
+          run: openImportVideosChooser,
+        }
+      : undefined,
+    renameproject: commandProjects.length || selectedProjectSummary
+      ? {
+          current: () => selectedProjectSummary?.name ?? null,
+          check: (arg) => {
+            const found = resolveRenameProject(arg);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (arg) => {
+            const found = resolveRenameProject(arg);
+            if ('problem' in found) return null;
+            return found.name === found.project.name
+              ? `already named ${found.project.name}`
+              : `rename ${found.project.name} to ${found.name}`;
+          },
+          run: async (arg) => {
+            const found = resolveRenameProject(arg);
+            if ('problem' in found) return found;
+            if (found.name === found.project.name) return `already named ${found.project.name}`;
+            try {
+              await handleRenameProject(found.project.id, found.name, found.project.name);
+              return `renamed ${found.project.name} to ${found.name}`;
+            } catch (error) {
+              return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not rename the project' };
+            }
+          },
+        }
+      : undefined,
     import: hasSelectedProject
       ? {
           run: () => {
@@ -2003,14 +2136,54 @@ function App({ session, onSessionChange }: AppProps) {
       choices: projectChoices,
       current: () => selectedProjectSummary?.name ?? null,
       check: (name) => !name && !selectedProjectSummary ? 'give a project name' : null,
-      run: (name) => {
+      describe: (name) => {
+        const project = name ? namedProject(name) : selectedProjectSummary;
+        return project && !('problem' in project) ? `export ${project.name}` : null;
+      },
+      run: async (name) => {
         const project = name ? namedProject(name) : selectedProjectSummary;
         if (!project) return { problem: 'give a project name' };
         if ('problem' in project) return project;
-        return downloadProjectFile(project.id);
+        const started = await downloadProjectFile(project.id);
+        return started ? `downloading ${project.name}` : undefined;
+      },
+    } : undefined,
+    deleteproject: commandProjects.length || selectedProjectSummary ? {
+      choices: projectChoices,
+      current: () => selectedProjectSummary?.name ?? null,
+      check: (name) => {
+        if (deleteProjectMutation.isPending) return 'a project is being deleted';
+        return !name && !selectedProjectSummary ? 'give a project name' : null;
+      },
+      describe: (name) => {
+        const project = name ? namedProject(name) : selectedProjectSummary;
+        return project && !('problem' in project) ? `delete ${project.name}` : null;
+      },
+      run: async (name) => {
+        if (deleteProjectMutation.isPending) return { problem: 'a project is being deleted' };
+        const project = name ? namedProject(name) : selectedProjectSummary;
+        if (!project) return { problem: 'give a project name' };
+        if ('problem' in project) return project;
+        const deleted = await confirmDeleteProject(project.id, project.name);
+        return deleted ? `deleted ${project.name}` : undefined;
       },
     } : undefined,
     settings: { run: () => setCornerPanel('settings') },
+    account: accountUser ? { run: () => setCornerPanel('account') } : undefined,
+    users: accountUser?.is_admin ? { run: handleOpenUsers } : undefined,
+    logout: accountUser
+      ? {
+          check: () => (isLoggingOut ? 'logging out already' : null),
+          run: handleLogOut,
+        }
+      : undefined,
+    guide: {
+      run: (value) => {
+        const guide = guideByChoice[value.trim().toLowerCase()];
+        if (!guide) return { problem: `there is no guide called ${value}` };
+        handleOpenGuide(guide);
+      },
+    },
     theme: {
       choices: () => {
         const sysDark = systemPrefersDark();
@@ -2030,6 +2203,15 @@ function App({ session, onSessionChange }: AppProps) {
           return `switch to ${currentResolved === 'dark' ? 'light' : 'dark'}`;
         }
         return null;
+      },
+      peek: (value) => {
+        const parsed = parseThemeArg(value);
+        if (!parsed || parsed === 'toggle') return null;
+        const before = appPrefs.theme;
+        applyThemeToDocument(parsed);
+        return () => {
+          applyThemeToDocument(before);
+        };
       },
       run: (value) => {
         const parsed = parseThemeArg(value);
@@ -2068,19 +2250,131 @@ function App({ session, onSessionChange }: AppProps) {
       run: (value) => {
         const result = applyBackdropCommand(value);
         if (!result) return { problem: `${value} is not a valid backdrop option` };
-        const onStartScreen = !showUsers && (workflowStage === 'projects' || !hasSelectedProject);
-        return onStartScreen ? result.message : `${result.message} (shown on start screen)`;
+        const onBackdropScreen = !showUsers && (workflowStage === 'projects' || workflowStage === 'import' || !hasSelectedProject);
+        return onBackdropScreen ? result.message : `${result.message} (shown on start & import screens)`;
       },
     },
     about: { run: () => setCornerPanel('about') },
   });
 
+  const menuRunCountByRecording = new Map<string, number>();
+  for (const item of analysisTaskItems) {
+    menuRunCountByRecording.set(item.recording.id, (menuRunCountByRecording.get(item.recording.id) ?? 0) + 1);
+  }
+  const menuSelectedRecordingId = selectedRecordingId ?? projectRecordings[0]?.id ?? null;
+  const menuRecordingRuns = menuSelectedRecordingId
+    ? analysisTaskItems.filter((item) => item.recording.id === menuSelectedRecordingId)
+    : [];
+
+  const menuActions: AppMenuActions = {
+    openAbout: () => setCornerPanel('about'),
+    openSettings: () => setCornerPanel('settings'),
+    openGuide: handleOpenGuide,
+    theme: appPrefs.theme,
+    onSetTheme: (next) => updateAppPref('theme', next),
+    projectsMenu: {
+      projects: commandProjects.map((project) => ({
+        id: project.id,
+        name: project.name,
+        recordingCount: project.recording_count,
+      })),
+      activeProjectId: selectedProjectId,
+      isCreating: createProjectMutation.isPending,
+      isImporting: projectFileUpload?.status === 'uploading',
+      isDeleting: deleteProjectMutation.isPending,
+      onOpenProject: (projectId) => {
+        const target = commandProjects.find((project) => project.id === projectId);
+        if (!target) return;
+        setShowUsers(false);
+        openProject(target.id, target.recording_count > 0 ? 'analysis' : 'import');
+      },
+      onCreateProject: openNewProjectDialog,
+      onImportProjectFile: openImportProjectChooser,
+      onExportProject: (projectId) => {
+        void downloadProjectFile(projectId);
+      },
+      onDeleteProject: (projectId, projectName) => {
+        void confirmDeleteProject(projectId, projectName);
+      },
+    },
+    analysisMenu:
+      hasSelectedProject && projectRecordings.length > 0
+        ? {
+            recordings: projectRecordings.map((recording, index) => ({
+              id: recording.id,
+              filename: recording.filename,
+              durationTc: recording.duration_tc,
+              runCount: analysisRecordingQueries[index]?.data ? (menuRunCountByRecording.get(recording.id) ?? 0) : undefined,
+            })),
+            runs: menuRecordingRuns.map((item, index) => {
+              const fallbackNumber = menuRecordingRuns.length - index;
+              const review = summarizeRunReview(item.run);
+              const note =
+                item.run.status === 'completed' && review
+                  ? `${review.reviewed}/${review.total}`
+                  : item.run.status.replace('_', ' ');
+              return {
+                id: item.run.id,
+                label: formatRunTitle(item.run, fallbackNumber),
+                note,
+              };
+            }),
+            selectedRecordingId: menuSelectedRecordingId,
+            selectedRunId,
+            onSelectRecording: (recordingId) => {
+              setShowUsers(false);
+              handleSelectRecording(recordingId);
+              if (workflowStage !== 'analysis') setProjectStage('analysis');
+            },
+            onSelectRun: (runId) => {
+              const target = analysisTaskItemByRunId.get(runId);
+              if (!target) return;
+              setShowUsers(false);
+              handleSelectTaskRun(target.recording.id, target.run.id, null);
+              if (workflowStage !== 'analysis') setProjectStage('analysis');
+            },
+          }
+        : undefined,
+  };
+
   // The watermark, the settings and account panels, and the overlays: the same on every page.
   const chrome = (
     <>
+      <input
+        accept=".zip,application/zip"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (!file) return;
+          setShowUsers(false);
+          setProjectStage('projects');
+          handleImportProjectFile(file);
+        }}
+        ref={menuProjectFileInputRef}
+        type="file"
+      />
+      <input
+        accept="video/*,.zip"
+        disabled={Boolean(healthWarning)}
+        hidden
+        multiple
+        onChange={(event) => {
+          const files = event.target.files;
+          if (files?.length) {
+            if (workflowStage === 'analysis') handleQuickImportDrop(files);
+            else handleImportFileSelection(files);
+          }
+          event.target.value = '';
+        }}
+        ref={importVideosFileInputRef}
+        type="file"
+      />
       <AppWatermark
         accountLabel={accountUser ? accountUser.display_name ?? accountUser.name : null}
+        onOpenGuide={setOpenGuide}
         onOpenPanel={setCornerPanel}
+        openGuide={openGuide}
         openPanel={cornerPanel}
         withSettings
       />
@@ -2102,10 +2396,7 @@ function App({ session, onSessionChange }: AppProps) {
           isLoggingOut={isLoggingOut}
           onClose={() => closeCornerPanel('account')}
           onLogOut={() => void handleLogOut()}
-          onOpenUsers={() => {
-            setCornerPanel(null);
-            setShowUsers(true);
-          }}
+          onOpenUsers={handleOpenUsers}
           open={cornerPanel === 'account'}
           user={accountUser}
         />
@@ -2116,26 +2407,39 @@ function App({ session, onSessionChange }: AppProps) {
       ) : null}
       {viewportWarning}
       {confirmDialog}
+      {newProjectDialogOpen ? (
+        <NewProjectDialog
+          isCreating={createProjectMutation.isPending}
+          onClose={() => setNewProjectDialogOpen(false)}
+          onCreate={async (name) => {
+            try {
+              await handleCreateNamedProject(name);
+            } catch {
+              // createProjectMutation.onError already records setAppError(error.message)
+            }
+          }}
+        />
+      ) : null}
       <CommandBar />
     </>
   );
 
   if (showUsers && accountUser?.is_admin) {
     return (
-      <>
+      <AppMenuProvider actions={menuActions}>
         <UsersScreen
           currentUserId={accountUser.id}
           external={session?.external_accounts ?? null}
           onBack={() => setShowUsers(false)}
         />
         {chrome}
-      </>
+      </AppMenuProvider>
     );
   }
 
   if (workflowStage === 'projects' || !hasSelectedProject) {
     return (
-      <>
+      <AppMenuProvider actions={menuActions}>
         <EntryScreen
           accountNotice={deletionNotice(accountUser?.delete_after)}
           appError={appError}
@@ -2166,13 +2470,13 @@ function App({ session, onSessionChange }: AppProps) {
           selectedProjectId={selectedProjectId}
         />
         {chrome}
-      </>
+      </AppMenuProvider>
     );
   }
 
   if (workflowStage === 'import') {
     return (
-      <>
+      <AppMenuProvider actions={menuActions}>
         <ImportScreen
           appError={appError}
           canComplete={canCompleteImport}
@@ -2192,12 +2496,12 @@ function App({ session, onSessionChange }: AppProps) {
           selectionFeedback={importSelectionFeedback}
         />
         {chrome}
-      </>
+      </AppMenuProvider>
     );
   }
 
   return (
-    <>
+    <AppMenuProvider actions={menuActions}>
       <AnalysisScreen
         acceptedStepSimilarityLinks={acceptedStepSimilarityLinks}
         analysisMetadata={analysisMetadata}
@@ -2276,8 +2580,90 @@ function App({ session, onSessionChange }: AppProps) {
         showPresetText={presetText}
       />
       {chrome}
-    </>
+    </AppMenuProvider>
   );
 }
 
 export default App;
+
+function NewProjectDialog({
+  isCreating,
+  onClose,
+  onCreate,
+}: {
+  isCreating: boolean;
+  onClose: () => void;
+  onCreate: (name: string) => Promise<void>;
+}) {
+  const titleId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [name, setName] = useState('');
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    inputRef.current?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!isCreating) onClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      previous?.focus?.();
+    };
+  }, [isCreating, onClose]);
+
+  const trimmed = name.trim();
+
+  return (
+    <div
+      className="confirm-overlay"
+      onKeyDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget && !isCreating) onClose();
+      }}
+    >
+      <form
+        aria-labelledby={titleId}
+        aria-modal="true"
+        className="confirm-dialog"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!trimmed || isCreating) return;
+          void onCreate(trimmed);
+        }}
+        role="dialog"
+      >
+        <p className="confirm-dialog-message" id={titleId}>
+          new project
+        </p>
+        <input
+          aria-label="project name"
+          className="confirm-dialog-input"
+          disabled={isCreating}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="project name"
+          ref={inputRef}
+          type="text"
+          value={name}
+        />
+        <div className="confirm-dialog-actions">
+          <button
+            className="analysis-task-link subtle"
+            disabled={isCreating}
+            onClick={onClose}
+            type="button"
+          >
+            cancel
+          </button>
+          <button className="analysis-pill success" disabled={!trimmed || isCreating} type="submit">
+            {isCreating ? 'creating…' : 'create'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

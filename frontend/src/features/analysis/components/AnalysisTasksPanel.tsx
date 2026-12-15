@@ -1,12 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { getRun } from '../../../api';
+import { FloatingActionMenu, type ActionItem } from '../../../components/ActionMenu';
 import {
-  ContextMenu,
   keyboardMenuAnchor,
   shouldIgnoreContextMenu,
   triggerMenuAnchor,
-  type ContextMenuItem,
   type ContextMenuState,
 } from '../../../components/ContextMenu';
 import { analysisTaskFilters, activeRunStatuses, type AnalysisTaskFilter, type AnalysisTaskGroup, type AnalysisTaskItem } from '../../../lib/analysis';
@@ -32,7 +31,7 @@ import {
   summarizeRunReview,
   type TaskGroupFoldState,
 } from '../../../lib/taskGroups';
-import type { AnalysisMetadata, RunSettings, RunSummary } from '../../../types';
+import type { AnalysisMetadata, ExportMode, RunSettings, RunSummary } from '../../../types';
 
 const COLLAPSED_GROUPS_KEY = 'stepthrough.taskGroups.collapsed';
 
@@ -73,11 +72,13 @@ export interface AnalysisTasksPanelProps {
   bulkExportPending: boolean;
   busyRunIds: string[];
   duplicateRunPending: boolean;
+  exportRunPending: boolean;
   expandedTaskRunId: string | null;
   groupedTaskItems: AnalysisTaskGroup[];
   onAbortRun: (runId: string) => void;
   onDeleteRun: (runId: string) => void;
   onDuplicateRun: (runId: string) => Promise<void>;
+  onExportRun: (runId: string, mode: ExportMode) => Promise<void>;
   /** Name a run ('' takes the name away); `previousName` is the name shown when the rename began ('' for none). */
   onRenameRun: (runId: string, name: string, previousName: string) => Promise<void>;
   onDeleteSelectedTasks: () => void;
@@ -116,11 +117,13 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
   bulkExportPending,
   busyRunIds,
   duplicateRunPending,
+  exportRunPending,
   expandedTaskRunId,
   groupedTaskItems,
   onAbortRun,
   onDeleteRun,
   onDuplicateRun,
+  onExportRun,
   onRenameRun,
   onDeleteSelectedTasks,
   onEnterTaskSelectMode,
@@ -222,6 +225,14 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRunId]);
 
+  // Expanding a run's details (such as from the command bar) opens its video group so the row can be scrolled to.
+  useEffect(() => {
+    if (!expandedTaskRunId) return;
+    const item = analysisTaskItems.find((candidate) => candidate.run.id === expandedTaskRunId);
+    if (item) updateGroupFoldState((current) => revealTaskGroup(current, item.recording.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expandedTaskRunId]);
+
   const menuItem = menu ? analysisTaskItems.find((candidate) => candidate.run.id === menu.id) ?? null : null;
   const menuRun = menuItem
     ? selectedRunId === menuItem.run.id && selectedRunSummary?.id === menuItem.run.id
@@ -269,15 +280,17 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     setMenu(triggerMenuAnchor(event.currentTarget, runId));
   }
 
-  function buildTaskMenuItems(run: RunSummary): ContextMenuItem[] {
+  function buildTaskMenuItems(run: RunSummary): ActionItem[] {
     const busy = busyRunIds.includes(run.id);
     const isDone = run.status === 'completed';
     const isExpanded = expandedTaskRunId === run.id;
+    const review = summarizeRunReview(run);
+    const hasAccepted = Boolean(review && review.accepted > 0);
+    const exportBusy = exportRunPending || bulkExportPending;
     return [
       {
         // the settings the run used and who changed it last, under its row
         label: isExpanded ? 'hide details' : 'details',
-        refocus: true,
         run: () => onExpandTaskRun(run.id),
       },
       {
@@ -288,15 +301,40 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
       {
         label: 'duplicate',
         disabled: !isDone || busy || duplicateRunPending,
-        title: !isDone ? 'only completed runs can be duplicated' : undefined,
-        refocus: true,
         run: () => {
           void onDuplicateRun(run.id);
         },
       },
+      isDone
+        ? {
+            label: 'export',
+            disabled: busy || exportBusy,
+            items: [
+              {
+                label: 'accepted steps (zip)',
+                disabled: !hasAccepted || exportBusy,
+                hint: !hasAccepted ? 'none' : undefined,
+                run: () => {
+                  void onExportRun(run.id, 'accepted');
+                },
+              },
+              {
+                label: 'all steps (zip)',
+                disabled: exportBusy,
+                run: () => {
+                  void onExportRun(run.id, 'all');
+                },
+              },
+            ],
+          }
+        : {
+            label: 'export',
+            disabled: true,
+          },
       {
         label: 'delete',
         danger: true,
+        divider: true,
         disabled: busy,
         run: () => onDeleteRun(run.id),
       },
@@ -387,12 +425,14 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     return (
       <div
         className={rowClassName}
+        id={`analysis-task-${run.id}`}
         key={run.id}
         onPointerEnter={opensReview ? () => preloadRun(run.id) : undefined}
         onPointerLeave={opensReview ? cancelPreload : undefined}
         onContextMenu={(event) => handleRowContextMenu(event, run.id)}
         onKeyDown={(event) => handleRowKeyDown(event, run.id)}
         style={showLiveLine ? ({ '--run-progress': formatPercent(run.progress) } as CSSProperties) : undefined}
+        tabIndex={-1}
       >
         <div className="analysis-task-head">
           <div className="analysis-task-head-primary">
@@ -557,7 +597,6 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
             <span className="analysis-task-group-count">
               {isCollapsed && liveCount ? (
                 <span className="analysis-task-group-live">
-                  <span aria-hidden="true" className="analysis-task-group-live-dot" />
                   {liveCount} running
                 </span>
               ) : null}
@@ -656,13 +695,13 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
         )}
       </div>
       {menu && menuRun ? (
-        <ContextMenu
+        <FloatingActionMenu
           alignRight={menu.alignRight}
           anchorTop={menu.anchorTop}
-          className="analysis-task-menu"
+          compact
           items={buildTaskMenuItems(menuRun)}
           key={menu.id}
-          onClose={closeMenu}
+          onClose={() => closeMenu(false)}
           triggerSelector={`[data-task-menu-trigger="${CSS.escape(menu.id)}"]`}
           x={menu.x}
           y={menu.y}

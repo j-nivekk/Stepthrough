@@ -1,5 +1,4 @@
-import type { Dispatch, HTMLAttributes, SetStateAction } from 'react';
-import { useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type Dispatch, type HTMLAttributes, type RefObject, type SetStateAction } from 'react';
 import { absoluteApiUrl } from '../../../api';
 import { AnalysisResetDiamondButton, AnalysisStepperInput } from '../../../components/AnalysisControls';
 import { useConfirm } from '../../../components/ConfirmDialog';
@@ -20,6 +19,9 @@ import type { AnalysisMetadata, RecordingSummary, RunSettings, StableSettings } 
 import { IgnoreAreaEditor } from './IgnoreAreaEditor';
 
 type HintBindingProps = Pick<HTMLAttributes<HTMLElement>, 'onBlur' | 'onFocus' | 'onMouseEnter' | 'onMouseLeave'>;
+
+/** Lets the analysis page open the ignore areas editor from the command bar without threading a prop through the panel. */
+export const IgnoreAreasOpenRefContext = createContext<RefObject<(() => void) | null> | null>(null);
 
 export interface StableParametersSectionProps {
   analysisMetadata: AnalysisMetadata | null;
@@ -81,6 +83,14 @@ export function StableParametersSection({
   setRunSettings,
 }: StableParametersSectionProps) {
   const [editingAreas, setEditingAreas] = useState(false);
+  const openAreasRef = useContext(IgnoreAreasOpenRefContext);
+  useLayoutEffect(() => {
+    if (!openAreasRef) return;
+    openAreasRef.current = () => setEditingAreas(true);
+    return () => {
+      openAreasRef.current = null;
+    };
+  }, [openAreasRef]);
   const stable = runSettings.stable ?? defaultStableSettings;
   const defaults = projectDefaultSettings.stable ?? defaultStableSettings;
   const effective = getEffectiveStableValues(stable, analysisMetadata);
@@ -193,7 +203,7 @@ export function StableParametersSection({
         </span>
       </div>
 
-      <div className="analysis-parameter-group">
+      <div className="analysis-parameter-group" id="analysis-ignore-areas" tabIndex={-1}>
         <div className="analysis-mode-row" {...bindHint('stable_ignore_areas')}>
           <span>ignore areas</span>
           <div className="analysis-parameter-control">

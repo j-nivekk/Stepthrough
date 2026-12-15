@@ -1,4 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { FloatingActionMenu, type ActionItem } from '../../components/ActionMenu';
+import { AppMenuBar } from '../../components/AppMenuBar';
+import {
+  keyboardMenuAnchor,
+  shouldIgnoreContextMenu,
+  triggerMenuAnchor,
+  type ContextMenuState,
+} from '../../components/ContextMenu';
 import { EditableName } from '../../components/EditableName';
 import { EntryBackdrop } from '../../components/EntryBackdrop';
 import { PlaceholderRows } from '../../components/Placeholders';
@@ -92,6 +100,71 @@ export function EntryScreen({
   // "or import a project": a dropzone for a project file, open while it is wanted or a file is on its way
   const [importOpen, setImportOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [renameRequest, setRenameRequest] = useState<{ id: string; nonce: number } | null>(null);
+
+  const menuProject = menu ? projects.find((project) => project.id === menu.id) ?? null : null;
+
+  function handleRowContextMenu(event: MouseEvent<HTMLDivElement>, projectId: string) {
+    if (shouldIgnoreContextMenu(event.target)) return;
+    event.preventDefault();
+    setMenu({ id: projectId, x: event.clientX, y: event.clientY });
+  }
+
+  function handleRowKeyDown(event: KeyboardEvent<HTMLDivElement>, projectId: string) {
+    if (shouldIgnoreContextMenu(event.target)) return;
+    if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
+    event.preventDefault();
+    setMenu(keyboardMenuAnchor(event.currentTarget, '[data-project-menu-trigger]', projectId));
+  }
+
+  function handleMoreClick(event: MouseEvent<HTMLButtonElement>, projectId: string) {
+    event.stopPropagation();
+    if (menu?.id === projectId) {
+      setMenu(null);
+      return;
+    }
+    setMenu(triggerMenuAnchor(event.currentTarget, projectId));
+  }
+
+  function buildProjectMenuItems(project: Project): ActionItem[] {
+    const isDeleting = deletingProjectId === project.id;
+    const hasVideos = project.recording_count > 0;
+    const items: ActionItem[] = [];
+    if (hasVideos) {
+      items.push({
+        label: 'open analysis',
+        run: () => onOpenProject(project.id, 'analysis'),
+      });
+    }
+    items.push(
+      {
+        label: 'import videos',
+        run: () => onOpenProject(project.id, 'import'),
+      },
+      {
+        label: 'rename',
+        divider: true,
+        disabled: isDeleting,
+        run: () => setRenameRequest((current) => ({ id: project.id, nonce: (current?.nonce ?? 0) + 1 })),
+      },
+    );
+    if (hasVideos) {
+      items.push({
+        label: 'download project',
+        disabled: isDeleting,
+        run: () => onDownloadProject(project.id),
+      });
+    }
+    items.push({
+      label: isDeleting ? 'deleting…' : 'delete',
+      danger: true,
+      divider: true,
+      disabled: isDeleting,
+      run: () => onDeleteProject(project.id, project.name),
+    });
+    return items;
+  }
   const showImport = importOpen || Boolean(projectFileUpload);
   const uploading = projectFileUpload?.status === 'uploading';
   const percent = Math.round((projectFileUpload?.progress ?? 0) * 100);
@@ -113,10 +186,10 @@ export function EntryScreen({
   }, [projectSearch, projectSort, projects]);
 
   return (
-    <div className="entry-screen">
+    <div className="entry-screen has-menubar">
       <EntryBackdrop />
-      <div className="entry-shell">
-        <div className="entry-stage-nav">
+      <AppMenuBar
+        left={
           <StageNavigator
             activeStage="projects"
             disabledReasons={{
@@ -133,7 +206,9 @@ export function EntryScreen({
             }}
             onNavigate={onNavigateStage}
           />
-        </div>
+        }
+      />
+      <div className="entry-shell">
 
         <div className="entry-stage">
           {(accountNotice ||
@@ -275,10 +350,16 @@ export function EntryScreen({
             </div>
 
             <div className="entry-project-list">
-              {visibleProjects.map((project) => (
+              {visibleProjects.map((project) => {
+                const isMenuOpen = menu?.id === project.id;
+                return (
                 <div
-                  className={`entry-project-row-shell ${project.id === selectedProjectId ? 'selected' : ''}`}
+                  className={`entry-project-row-shell ${project.id === selectedProjectId ? 'selected' : ''} ${
+                    isMenuOpen ? 'menu-open' : ''
+                  }`}
                   key={project.id}
+                  onContextMenu={(event) => handleRowContextMenu(event, project.id)}
+                  onKeyDown={(event) => handleRowKeyDown(event, project.id)}
                 >
                   <div className="entry-project-row">
                     <div className="entry-project-row-copy">
@@ -286,6 +367,7 @@ export function EntryScreen({
                         buttonClassName="entry-rename-button"
                         containerClassName="entry-project-name"
                         displayButtonClassName="entry-project-select-button"
+                        editRequestToken={renameRequest?.id === project.id ? renameRequest.nonce : null}
                         onDisplayClick={() => onOpenProject(project.id, entryTarget(project))}
                         onSave={(nextValue, previousValue) => onRenameProject(project.id, nextValue, previousValue)}
                         renameLabel={`rename project ${project.name}`}
@@ -325,28 +407,24 @@ export function EntryScreen({
                           analysis
                         </button>
                       ) : null}
-                      {project.recording_count > 0 ? (
-                        <button
-                          className="analysis-task-link subtle entry-project-action-pill"
-                          onClick={() => onDownloadProject(project.id)}
-                          title="the whole project as one file, videos included"
-                          type="button"
-                        >
-                          download
-                        </button>
-                      ) : null}
                       <button
-                        className="analysis-task-link danger entry-project-action-pill"
+                        aria-expanded={isMenuOpen}
+                        aria-haspopup="menu"
+                        aria-label={`more actions for ${project.name}`}
+                        className={`analysis-task-link subtle analysis-task-more ${isMenuOpen ? 'is-open' : ''}`}
+                        data-project-menu-trigger={project.id}
                         disabled={deletingProjectId === project.id}
-                        onClick={() => onDeleteProject(project.id, project.name)}
+                        onClick={(event) => handleMoreClick(event, project.id)}
+                        title="more actions"
                         type="button"
                       >
-                        {deletingProjectId === project.id ? 'deleting…' : 'delete'}
+                        ⋯
                       </button>
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
               {projectsLoading && !projects.length ? (
                 <PlaceholderRows count={4} label="loading projects" />
               ) : null}
@@ -361,6 +439,19 @@ export function EntryScreen({
           </div>
         </div>
       </div>
+      {menu && menuProject ? (
+        <FloatingActionMenu
+          alignRight={menu.alignRight}
+          anchorTop={menu.anchorTop}
+          compact
+          items={buildProjectMenuItems(menuProject)}
+          key={menu.id}
+          onClose={() => setMenu(null)}
+          triggerSelector={`[data-project-menu-trigger="${CSS.escape(menu.id)}"]`}
+          x={menu.x}
+          y={menu.y}
+        />
+      ) : null}
     </div>
   );
 }

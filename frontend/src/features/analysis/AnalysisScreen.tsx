@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { busyElsewhere, busyRunIds } from '../../lib/live';
 import { useLive } from '../live/LiveProvider';
-import { absoluteApiUrl, getRunText, setRunPhase } from '../../api';
+import { absoluteApiUrl, getRunPathway, getRunText, setRunPhase } from '../../api';
 import { EARLIER_TEXT, stepsWithText } from '../../lib/stepText';
 import { screenshotUrl } from '../../lib/screenshots';
 import { DecisionIcon } from '../../components/CandidateCard';
@@ -11,6 +11,7 @@ import { CandidateGallery } from '../../components/CandidateGallery';
 import { EditableName } from '../../components/EditableName';
 import {
   activeRunStatuses,
+  analysisTaskFilters,
   candidateFilters,
   candidateMatchesFilter,
   candidateMatchesLabels,
@@ -38,11 +39,24 @@ import {
 } from '../../lib/formatters';
 import { summarizeRunReview } from '../../lib/taskGroups';
 import { useCommands, type CommandHandlers } from '../../lib/commandRegistry';
-import { argNumber, parseFrames, parseStepReference, parseTime, type CommandHandler } from '../../lib/commands';
+import { argNumber, parseFrames, parseRename, parseStepList, parseTime, type CommandHandler } from '../../lib/commands';
+import { pathwayQueryOptions } from '../../lib/pathwayQuery';
+import { loadPathwayView, savePathwayView, type PathwayView } from '../../lib/pathwayView';
+import {
+  buildStepCommandPreview,
+  bulkDecisionConfirm,
+  decisionMeta,
+  describeResolvedTargets,
+  normalizeStepScope,
+  pluralSteps,
+  resolveStepTargets,
+  type StepScope,
+} from '../../lib/stepTargets';
 import { useConfirm } from '../../components/ConfirmDialog';
 import { useReadTextQuestion } from '../../components/ReadTextQuestion';
 import { runTextNotice } from '../../lib/stepText';
 import { flushSync } from 'react-dom';
+import { AppMenuBar, MENUBAR_HEIGHT } from '../../components/AppMenuBar';
 import { StageNavigator } from '../../components/StageNavigator';
 import { formatRunSummaryLabel, parseRunPresetText } from '../../lib/runSettings';
 import {
@@ -51,8 +65,10 @@ import {
   formatPlaybackTimestamp,
   isCommandBarInput,
   isEditableElement,
+  joinFilename,
   jumpToAnchor,
   normalizeZipFilename,
+  splitFilename,
   clampInteger,
 } from '../../lib/utils';
 import { clickSelection, invertSelection, keepShown, selectionState } from '../../lib/stepSelection';
@@ -62,6 +78,7 @@ import type {
   CandidateFrame,
   CandidateStatus,
   ExportMode,
+  PathwayScreen,
   Project,
   RecordingDetail,
   RecordingSummary,
@@ -77,6 +94,7 @@ import { AnalysisVideosPanel } from './components/AnalysisVideosPanel';
 import { LayoutSwitch } from './components/LayoutSwitch';
 import { RunComparison, type CarryOverPair } from './components/RunComparison';
 import { RunTextControl } from './components/RunTextControl';
+import { IgnoreAreasOpenRefContext } from './components/StableParametersSection';
 import { WhatsNewTour, whatsNewDue } from '../../components/WhatsNewTour';
 import { StepMenu } from './components/StepMenu';
 import { defaultComparisonPair } from '../../lib/runComparison';
@@ -101,6 +119,7 @@ import { rangeFillStyle } from '../../lib/rangeFill';
 import { playbackWindows, stepClip } from '../../lib/stepClips';
 import type { StepHoverProps } from '../../components/CandidateCard';
 import { PathwayPanel } from '../pathway/PathwayPanel';
+import type { PathwayFocusRequest } from '../pathway/PathwayCanvas';
 import { useElementWidth } from './useElementWidth';
 import { useStuck } from './useStuck';
 import { PlaceholderCards } from '../../components/Placeholders';
@@ -149,15 +168,15 @@ export interface AnalysisScreenProps {
   ) => Promise<string[]>;
   onCreateManualCandidate: (runId: string, timestampMs: number) => Promise<CandidateFrame>;
   onCreateManualRun: (recordingId: string) => Promise<RunSummary>;
-  onDeleteRecording: (recordingId: string, filename: string) => void;
+  onDeleteRecording: (recordingId: string, filename: string) => Promise<boolean> | void;
   onDropFiles: (files: FileList | File[]) => void;
   /** Videos of the project still on their way in, and how to stop one. */
   uploads: ImportQueueItem[];
   onCancelUpload: (localId: string) => void;
   onDeleteSelectedRuns: (runIds: string[]) => Promise<string[] | null>;
   onDuplicateRun: (runId: string) => Promise<void>;
-  onExportRun: (runId: string, mode: ExportMode, downloadName?: string) => Promise<void>;
-  onExportTaskRuns: (runIds: string[]) => Promise<void>;
+  onExportRun: (runId: string, mode: ExportMode, downloadName?: string) => Promise<number>;
+  onExportTaskRuns: (runIds: string[]) => Promise<{ exported: number; failed: number }>;
   onNavigateStage: (stage: WorkflowStage) => void;
   onPreviewRecording: (recordingId: string) => void;
   /** Open the preview on a recording without toggling it closed when it is already open. */
@@ -168,7 +187,7 @@ export interface AnalysisScreenProps {
   onRenameRun: (runId: string, name: string, previousName: string) => Promise<void>;
   onResetToProjectDefaults: () => void;
   onResetToUniversalDefaults: () => void;
-  onRestoreFactorySettings: () => void;
+  onRestoreFactorySettings: () => Promise<boolean> | void;
   /** Brings the review of one run over to another run of the same recording; resolves once it is in. */
   onCarryOverReview: (sourceRunId: string, targetRunId: string, pairs: CarryOverPair[]) => Promise<boolean>;
   carryOverPending: boolean;
@@ -433,8 +452,8 @@ export function AnalysisScreen({
   // Where the page was when steps and pathway were switched, to keep the tabs where they were (see below).
   const reviewSwitchRef = useRef<number | null>(null);
   const [stepAreaRef, stepAreaWidth] = useElementWidth<HTMLDivElement>();
-  // The bar over the steps stays at the top of the window while they scroll (styles.css); stuck, it names the run.
-  const [toolbarStuckRef, toolbarStuck] = useStuck<HTMLDivElement>();
+  // The bar over the steps stays docked right below the pinned menu bar while steps scroll; stuck, it names the run.
+  const [toolbarStuckRef, toolbarStuck] = useStuck<HTMLDivElement>(MENUBAR_HEIGHT);
   const setStepToolbar = useCallback(
     (node: HTMLDivElement | null) => {
       stepAreaRef(node);
@@ -443,6 +462,7 @@ export function AnalysisScreen({
     [stepAreaRef, toolbarStuckRef],
   );
   const parameterColumnRef = useRef<HTMLElement | null>(null);
+  const openAreasRef = useRef<(() => void) | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const presetMenuRef = useRef<HTMLDivElement | null>(null);
   const resetMenuRef = useRef<HTMLDivElement | null>(null);
@@ -637,8 +657,10 @@ export function AnalysisScreen({
   const stepThumb = stepThumbBox(stepSize, stepAspect);
   const gallerySizing = galleryLayoutSizing(stepLayout.size, stepAspect);
   const stepSliderValue = clampStepSize(stepSize);
+  // Do not write a peeked view or size to storage; the undo clears this flag before the next save.
+  const peekingLayoutRef = useRef(false);
   useEffect(() => {
-    saveStepLayout(stepLayout);
+    if (!peekingLayoutRef.current) saveStepLayout(stepLayout);
   }, [stepLayout]);
   const scrubDurationMs = previewRecording?.duration_ms ?? selectedRecordingSummary?.duration_ms ?? 0;
   // Hover clips and "play from here" use the selected run's recording; the ring follows the preview.
@@ -653,6 +675,24 @@ export function AnalysisScreen({
     () => reviewNumbers(selectedRun?.candidates ?? [], selectedRun?.accepted_steps ?? []),
     [selectedRun?.candidates, selectedRun?.accepted_steps],
   );
+  const [pathwayView, setPathwayView] = useState<PathwayView>(() => loadPathwayView());
+  const pathwayDownloadRef = useRef<((format: 'png' | 'svg') => void) | null>(null);
+  const [pathwayFocus, setPathwayFocus] = useState<PathwayFocusRequest | null>(null);
+  useEffect(() => {
+    savePathwayView(pathwayView);
+  }, [pathwayView]);
+  const pathwayQuery = useQuery(pathwayQueryOptions(selectedRunStale ? null : selectedRun, pathwayView.detail, getRunPathway));
+  const pathway = selectedRun && !selectedRunStale && selectedRun.accepted_steps.length > 0 ? pathwayQuery.data : undefined;
+  const screenByCandidateId = useMemo(() => {
+    const map = new Map<string, PathwayScreen>();
+    if (!pathway) return map;
+    const screens = new Map(pathway.screens.map((screen) => [screen.id, screen]));
+    for (const step of pathway.steps) {
+      const screen = screens.get(step.screen_id);
+      if (screen) map.set(step.source_candidate_id, screen);
+    }
+    return map;
+  }, [pathway]);
   const backLinks = useMemo(() => returnLinks(selectedRun?.candidates ?? [], stepNumbers), [selectedRun?.candidates, stepNumbers]);
   // "back at step 30": the run opened where its review was left (App, lib/lastStep.ts), or a link "back to step 30"
   // when the page stayed where it was, until another step is taken up.
@@ -1358,17 +1398,24 @@ export function AnalysisScreen({
     }
   }
 
-  function handleApplyImportedPreset() {
-    const parseResult = parseRunPresetText(presetImportDraft);
+  function applyPresetText(text: string): string | null {
+    const parseResult = parseRunPresetText(text);
     if ('error' in parseResult) {
-      setPresetImportError(parseResult.error);
-      return;
+      return parseResult.error;
     }
 
     onApplyImportedPreset(parseResult.settings);
     setPresetImportDraft('');
     setPresetImportError('');
     closePopover();
+    return null;
+  }
+
+  function handleApplyImportedPreset() {
+    const error = applyPresetText(presetImportDraft);
+    if (error) {
+      setPresetImportError(error);
+    }
   }
 
   function toggleTaskSelection(runId: string) {
@@ -1399,12 +1446,13 @@ export function AnalysisScreen({
     );
   }
 
-  async function handleSelectedRunExport(mode: ExportMode) {
+  async function handleSelectedRunExport(mode: ExportMode): Promise<number | null> {
     if (!selectedRun) {
-      return;
+      return null;
     }
-    await onExportRun(selectedRun.summary.id, mode, exportNameDraft);
+    const count = await onExportRun(selectedRun.summary.id, mode, exportNameDraft);
     closePopover();
+    return count;
   }
 
   async function handleCopyPresetText() {
@@ -1654,6 +1702,9 @@ export function AnalysisScreen({
     if (options?.reveal && !candidateMatchesFilter(candidate, activeCandidateFilter)) {
       setActiveCandidateFilter('all');
     }
+    if (options?.reveal && textQuery.trim() && stepsFound && !stepsFound.has(candidate.id)) {
+      setTextQuery('');
+    }
     const labelType = candidateLabelType(candidate);
     if (options?.reveal && labelType && hiddenSegmentTypes.has(labelType)) {
       setHiddenSegmentTypes((current) => {
@@ -1743,6 +1794,9 @@ export function AnalysisScreen({
     onEnterTaskSelectMode: handleEnterTaskSelectMode,
     onExitTaskSelectMode: handleExitTaskSelectMode,
     onExpandTaskRun: (runId: string) => setExpandedTaskRunId((current) => (current === runId ? null : runId)),
+    onExportRun: async (runId: string, mode: ExportMode) => {
+      await onExportRun(runId, mode);
+    },
     onExportAllCompletedTasks: () => void handleExportAllCompletedTasks(),
     onExportSelectedTasks: () => void handleExportSelectedTasks(),
     onSelectRun: handleSelectTaskRun,
@@ -1828,6 +1882,7 @@ export function AnalysisScreen({
           selectionAnchorRef.current = null;
           setSelectedCandidateIds([]);
         },
+        showInPathway: (candidate) => handleShowInPathway(candidate.id, 'step'),
       },
     };
   }
@@ -1897,6 +1952,60 @@ export function AnalysisScreen({
     if (recordingId) handleReviewTaskOutputs(recordingId, runId);
   }
 
+  function handleCloseComparison() {
+    setComparison(null);
+  }
+
+  async function handleCarryOverComparison(sourceRunId: string, targetRunId: string, pairs: CarryOverPair[]): Promise<boolean> {
+    const done = await onCarryOverReview(sourceRunId, targetRunId, pairs);
+    if (done) leaveComparisonFor(targetRunId);
+    return done;
+  }
+
+  function handleFilterSteps(filter: CandidateFilter) {
+    if (filter === activeCandidateFilter) return;
+    // the steps that stay move to their new places, the others fade (where the browser can)
+    moveCardsWithTransition(
+      () => document.getElementById('analysis-candidate-review'),
+      '.candidate-card, .candidate-row',
+      () => setActiveCandidateFilter(filter),
+    );
+  }
+
+  function setSegmentTypeHidden(type: string, hidden: boolean) {
+    setHiddenSegmentTypes((previous) => {
+      const next = new Set(previous);
+      if (hidden) next.add(type);
+      else next.delete(type);
+      return next;
+    });
+  }
+
+  function toggleSegmentTypeHidden(type: string) {
+    setHiddenSegmentTypes((previous) => {
+      const next = new Set(previous);
+      if (next.has(type)) next.delete(type);
+      else next.add(type);
+      return next;
+    });
+  }
+
+  function showAllLabels() {
+    setHiddenSegmentTypes(new Set());
+  }
+
+  const legendLabels = useMemo(
+    () =>
+      canShowTimeline
+        ? transitionLabels.filter(
+            ({ type }) =>
+              candidateTimelineSegments.some((segment) => segment.type === type) ||
+              previewTimelineSegments.some((segment) => segment.type === type),
+          )
+        : [],
+    [canShowTimeline, candidateTimelineSegments, previewTimelineSegments],
+  );
+
   function handleEnterTaskSelectMode() {
     setTaskSelectMode(true);
     setSelectedTaskRunIds([]);
@@ -1923,24 +2032,14 @@ export function AnalysisScreen({
     setRunSettings((current) => ({ ...current, stable: sanitizeStableSettings({ ...current.stable, ...patch }) }));
   }
 
-  /** Semantic bulk targets for /accept, /reject and /reset ("visible" normalises to "shown"). */
-  type StepScope = 'all' | 'shown' | 'pending' | 'accepted' | 'rejected' | 'selected';
-
-  const pluralSteps = (count: number, adjective?: string) =>
-    `${count} ${adjective ? `${adjective} ` : ''}${count === 1 ? 'step' : 'steps'}`;
   const isStepsFiltered = activeCandidateFilter !== 'all' || Boolean(textQuery.trim());
 
-  function normalizeStepScope(arg: string): StepScope | null {
-    const lower = arg.trim().toLowerCase();
-    if (lower === 'visible') return 'shown';
-    if (lower === 'all' || lower === 'shown' || lower === 'pending' || lower === 'accepted' || lower === 'rejected' || lower === 'selected') {
-      return lower;
-    }
-    return null;
-  }
-
-  /** The steps a command means: those typed ("3-7", "3,5,9"), or else the selected ones shown, or else the active one. */
-  function commandSteps(arg: string, single = false): { steps: CandidateFrame[] } | { problem: string } {
+  /** The steps a command means: those typed ("3-7", "s5", "c14", "13a"), or else the selected ones shown, or else the active one. */
+  function commandSteps(
+    arg: string,
+    single = false,
+    allowScreenInSingle = false,
+  ): { steps: CandidateFrame[]; description?: string } | { problem: string } {
     if (!selectedRun) return { problem: 'no run is open' };
     if (!arg.trim()) {
       const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
@@ -1948,38 +2047,32 @@ export function AnalysisScreen({
       if (selected.length) return { steps: selected };
       return activeCandidate ? { steps: [activeCandidate] } : { problem: 'no step is active' };
     }
-    const reference = parseStepReference(arg);
-    if (!reference || (single && reference.numbers.length !== 1)) {
-      return { problem: single ? 'give one step number' : 'step numbers, as 12, 3-7 or 3,5,9' };
-    }
-    const byStep = new Map<number, CandidateFrame>();
-    const byCandidate = new Map<number, CandidateFrame>();
-    for (const step of selectedRun.candidates) {
-      const number = stepNumbers.get(step.id);
-      if (number?.number === 'start') byStep.set(0, step);
-      else if (number && !number.name.startsWith('candidate ')) byStep.set(Number(number.number), step);
-      else if (number) byCandidate.set(Number(number.number), step);
-    }
-    const steps: CandidateFrame[] = [];
-    const missing: number[] = [];
-    for (const number of reference.numbers) {
-      const step = reference.candidates ? byCandidate.get(number) : byStep.get(number) ?? byCandidate.get(number);
-      if (step) steps.push(step);
-      else missing.push(number);
-    }
-    if (missing.length) {
-      const label = reference.candidates ? 'candidate' : 'step';
-      return { problem: `there is no ${label} ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}` };
-    }
-    return { steps };
+    const resolved = resolveStepTargets(
+      arg,
+      {
+        candidates: selectedRun.candidates,
+        acceptedSteps: selectedRun.accepted_steps,
+        pathway,
+        preferPathStep: false,
+        numbers: stepNumbers,
+      },
+      { single, allowScreenInSingle },
+    );
+    if ('problem' in resolved) return resolved;
+    return {
+      steps: resolved.steps,
+      description: describeResolvedTargets(resolved, selectedRun.candidates, stepNumbers),
+    };
   }
 
-  function resolveDecisionSteps(arg: string): { steps: CandidateFrame[]; scope: StepScope | null } | { problem: string } {
+  function resolveDecisionSteps(
+    arg: string,
+  ): { steps: CandidateFrame[]; scope: StepScope | null; description?: string } | { problem: string } {
     if (!selectedRun) return { problem: 'no run is open' };
     const scope = normalizeStepScope(arg);
     if (!scope) {
       const found = commandSteps(arg);
-      return 'problem' in found ? found : { steps: found.steps, scope: null };
+      return 'problem' in found ? found : { steps: found.steps, scope: null, description: found.description };
     }
     if (scope === 'all') {
       return selectedRun.candidates.length ? { steps: selectedRun.candidates, scope } : { problem: 'this run has no steps' };
@@ -2000,13 +2093,14 @@ export function AnalysisScreen({
     return { steps: matching, scope };
   }
 
-  function stepsLabel(steps: CandidateFrame[], arg: string, scope: StepScope | null = null): string {
+  function stepsLabel(steps: CandidateFrame[], arg: string, scope: StepScope | null = null, description?: string): string {
     if (scope === 'all') return `all ${pluralSteps(steps.length)}`;
     if (scope === 'shown') return `${isStepsFiltered ? 'all ' : ''}${pluralSteps(steps.length, 'shown')}`;
     if (scope === 'pending') return pluralSteps(steps.length, 'undecided');
     if (scope === 'accepted') return pluralSteps(steps.length, 'accepted');
     if (scope === 'rejected') return pluralSteps(steps.length, 'rejected');
     if (scope === 'selected') return `the ${pluralSteps(steps.length, 'selected')}`;
+    if (description && arg.trim()) return description;
     if (steps.length === 1) return stepName(steps[0]);
     if (!arg.trim()) return `the ${pluralSteps(steps.length, 'selected')}`;
     const names = steps.map(stepName);
@@ -2015,13 +2109,6 @@ export function AnalysisScreen({
       ? `${names[0]} to ${names[names.length - 1]}`
       : names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')}, …`;
     return `${span} (${steps.length} steps)`;
-  }
-
-  function decisionMeta(status: CandidateStatus) {
-    const verb = status === 'accepted' ? 'accept' : status === 'rejected' ? 'reject' : 'reset';
-    const doneWord = status === 'pending' ? 'undecided' : status;
-    const past = status === 'accepted' ? 'accepted' : status === 'rejected' ? 'rejected' : 'reset';
-    return { verb, doneWord, past };
   }
 
   function decisionChoices(status: CandidateStatus) {
@@ -2075,6 +2162,34 @@ export function AnalysisScreen({
     return choices;
   }
 
+  function previewCommandSteps(steps: CandidateFrame[], heading?: string) {
+    if (!selectedRun) return null;
+    return buildStepCommandPreview(steps, {
+      candidates: selectedRun.candidates,
+      acceptedSteps: selectedRun.accepted_steps,
+      pathway,
+      numbers: stepNumbers,
+      heading,
+    });
+  }
+
+  function visibleStepAt(position: 'first' | 'previous' | 'next' | 'last'): CandidateFrame | null {
+    if (!filteredCandidates.length) return null;
+    const last = filteredCandidates.length - 1;
+    const at = filteredCandidates.findIndex((step) => step.id === activeCandidate?.id);
+    let index = 0;
+    if (position === 'last') index = last;
+    if (position === 'next') index = at + 1;
+    if (position === 'previous') index = at < 0 ? last : at - 1;
+    return filteredCandidates[index] ?? null;
+  }
+
+  function nextPendingCandidate(): CandidateFrame | null {
+    const shown = filteredCandidates;
+    const from = shown.findIndex((step) => step.id === activeCandidate?.id);
+    return [...shown.slice(from + 1), ...shown.slice(0, from + 1)].find((step) => step.status === 'pending') ?? null;
+  }
+
   function decisionHandler(status: CandidateStatus): CommandHandler {
     const { verb, doneWord } = decisionMeta(status);
     return {
@@ -2087,43 +2202,26 @@ export function AnalysisScreen({
       describe: (arg: string) => {
         const found = resolveDecisionSteps(arg);
         if ('problem' in found) return null;
-        const { steps, scope } = found;
-        const label = stepsLabel(steps, arg, scope);
+        const { steps, scope, description } = found;
+        const label = stepsLabel(steps, arg, scope, description);
         if (!scope && steps.length === 1) return label;
         const changing = steps.filter((step) => step.status !== status).length;
         const already = steps.length - changing;
         if (!changing) return `${label} (already ${doneWord})`;
         return already ? `${label} (${changing} to ${verb}, ${already} already ${doneWord})` : `${label} (${changing} to ${verb})`;
       },
+      preview: (arg: string) => {
+        const found = resolveDecisionSteps(arg);
+        if ('problem' in found) return null;
+        const changing = found.steps.filter((step) => step.status !== status);
+        const shown = changing.length ? changing : found.steps;
+        const label = stepsLabel(found.steps, arg, found.scope, found.description);
+        return previewCommandSteps(shown, found.steps.length > 1 ? label : undefined);
+      },
       confirm: (arg: string) => {
         const found = resolveDecisionSteps(arg);
         if ('problem' in found) return null;
-        const { steps, scope } = found;
-        if (!scope || scope === 'pending' || scope === 'selected') return null;
-        const changing = steps.filter((step) => step.status !== status);
-        if (!changing.length) return null;
-        const overwritingAccepted = status === 'accepted' ? 0 : changing.filter((step) => step.status === 'accepted').length;
-        const overwritingRejected = status === 'rejected' ? 0 : changing.filter((step) => step.status === 'rejected').length;
-        const undecidedCount = status === 'pending' ? 0 : changing.filter((step) => step.status === 'pending').length;
-
-        if (status === 'accepted' && overwritingRejected > 0) {
-          return undecidedCount > 0
-            ? `accept ${pluralSteps(changing.length)}? overwrites ${pluralSteps(overwritingRejected, 'rejected')} and accepts ${undecidedCount} undecided`
-            : `accept ${pluralSteps(overwritingRejected, 'rejected')}?`;
-        }
-        if (status === 'rejected' && overwritingAccepted > 0) {
-          return undecidedCount > 0
-            ? `reject ${pluralSteps(changing.length)}? overwrites ${pluralSteps(overwritingAccepted, 'accepted')} and rejects ${undecidedCount} undecided`
-            : `reject ${pluralSteps(overwritingAccepted, 'accepted')}?`;
-        }
-        if (status === 'pending') {
-          if (overwritingAccepted > 0 && overwritingRejected > 0) {
-            return `reset ${pluralSteps(changing.length, 'decided')} (${overwritingAccepted} accepted, ${overwritingRejected} rejected) to undecided?`;
-          }
-          if (overwritingAccepted > 0) return `reset ${pluralSteps(overwritingAccepted, 'accepted')} to undecided?`;
-          if (overwritingRejected > 0) return `reset ${pluralSteps(overwritingRejected, 'rejected')} to undecided?`;
-        }
-        return null;
+        return bulkDecisionConfirm(status, found.steps, found.scope);
       },
       run: (arg: string) => decide(status, arg),
     };
@@ -2133,9 +2231,9 @@ export function AnalysisScreen({
     if (bulkCandidatePending) return { problem: 'a step update is in progress' };
     const found = resolveDecisionSteps(arg);
     if ('problem' in found) return found;
-    const { steps, scope } = found;
+    const { steps, scope, description } = found;
     const { doneWord, past } = decisionMeta(status);
-    const label = stepsLabel(steps, arg, scope);
+    const label = stepsLabel(steps, arg, scope, description);
     const changing = steps.filter((step) => step.status !== status);
     if (!changing.length) {
       return `${label} already ${doneWord}`;
@@ -2200,6 +2298,18 @@ export function AnalysisScreen({
     });
   };
 
+  function handleShowInPathway(candidateId: string, mode: 'screen' | 'step' = 'step') {
+    setPathwayFocus({ candidateId, mode, key: Date.now() });
+    switchToMode('pathway');
+  }
+
+  function handleShowInSteps(candidateId?: string) {
+    if (reviewMode !== 'steps') switchToMode('steps');
+    if (candidateId) {
+      window.setTimeout(() => activateCandidate(candidateId, { reveal: true }), 40);
+    }
+  }
+
   const previewOpen = previewVideoUrl ? previewRecording : null;
   const reviewingSteps = Boolean(selectedRun && !selectedRunStale && !comparison && showsSteps);
   const textNotice = selectedRun ? runTextNotice(selectedRun.summary.text, selectedRun.candidates.length) : null;
@@ -2246,6 +2356,267 @@ export function AnalysisScreen({
     return stepName(step);
   }
 
+  const runChoicesFor = (items: AnalysisTaskItem[], suggestWhen?: (item: AnalysisTaskItem) => boolean) =>
+    items.flatMap((item) => {
+      const review = summarizeRunReview(item.run);
+      const title = runTitleOf(item.run);
+      const number = runNumberOf(item.run);
+      const numberLabel = formatRunNumber(item.run, number);
+      const duplicate = recordingRuns.some((other) => other !== item && runTitleOf(other.run) === title);
+      const progress =
+        item.run.status === 'completed' && review
+          ? `${review.reviewed} of ${review.total} reviewed`
+          : item.run.status.replace('_', ' ');
+      const suggest = suggestWhen ? suggestWhen(item) : true;
+      const numbered =
+        number === undefined
+          ? []
+          : [
+              { value: String(number), suggest: false },
+              { value: `#${number}`, suggest: false },
+            ];
+      return duplicate || title === numberLabel
+        ? [{ value: numberLabel, note: duplicate ? `${title}, ${progress}` : progress, ...(suggest ? {} : { suggest: false }) }, ...numbered]
+        : [
+            { value: title, note: `${numberLabel}, ${progress}`, ...(suggest ? {} : { suggest: false }) },
+            ...numbered,
+            { value: numberLabel, suggest: false },
+          ];
+    });
+
+  const runChoices = () => runChoicesFor(recordingRuns);
+
+  function resolveRecordingRun(value: string): AnalysisTaskItem | null {
+    const trimmed = value.trim();
+    const lower = trimmed.toLowerCase();
+    const number = /^#?(\d+)$/.exec(lower.replace(/^run\s+/, ''));
+    const named = recordingRuns.filter((entry) => runTitleOf(entry.run) === trimmed);
+    return (
+      (number
+        ? recordingRuns.find((entry) => runNumberOf(entry.run) === Number(number[1]))
+        : named.length === 1
+          ? named[0]
+          : undefined) ?? null
+    );
+  }
+
+  function adjacentVideo(direction: 1 | -1): RecordingSummary | { problem: string } {
+    if (!recordings.length) return { problem: 'this project has no videos' };
+    const at = recordings.findIndex((entry) => entry.id === selectedRecordingId);
+    const index = at < 0 ? (direction > 0 ? 0 : recordings.length - 1) : at + direction;
+    const target = recordings[index];
+    if (!target) return { problem: direction > 0 ? 'this is the last video' : 'this is the first video' };
+    return target;
+  }
+
+  function videoStepHandler(direction: 1 | -1): CommandHandler {
+    return {
+      check: () => {
+        const target = adjacentVideo(direction);
+        return 'problem' in target ? target.problem : null;
+      },
+      describe: () => {
+        const target = adjacentVideo(direction);
+        return 'problem' in target ? null : target.filename;
+      },
+      run: () => {
+        const target = adjacentVideo(direction);
+        if ('problem' in target) return target;
+        onSelectRecording(target.id);
+        if (setupFolded) window.setTimeout(() => jumpToAnchor('analysis-run-detail'), 0);
+        return `selected ${target.filename}`;
+      },
+    };
+  }
+
+  function peekValue<T>(was: T, next: T, set: (value: T) => void): (() => void) | null {
+    if (was === next) return null;
+    set(next);
+    return () => set(was);
+  }
+
+  function peekLayout<K extends 'view' | 'size'>(key: K, next: StepLayout[K]): (() => void) | null {
+    const was = stepLayout[key];
+    if (was === next) return null;
+    peekingLayoutRef.current = true;
+    setStepLayout((current) => ({ ...current, [key]: next }));
+    return () => {
+      peekingLayoutRef.current = false;
+      setStepLayout((current) => ({ ...current, [key]: was }));
+    };
+  }
+
+  const selectedRunTask = selectedRun
+    ? analysisTaskItems.find((entry) => entry.run.id === selectedRun.summary.id) ?? null
+    : null;
+
+  function resolveDeleteVideo(name: string): RecordingSummary | { problem: string } {
+    const trimmed = name.trim();
+    return (trimmed ? namedVideo(trimmed) : selectedRecordingSummary) ?? { problem: 'select a video or name one to delete' };
+  }
+
+  function resolveRenameVideo(arg: string): { recording: RecordingSummary; nextFilename: string } | { problem: string } {
+    const { which, name } = parseRename(arg, (candidate) => recordings.some((entry) => entry.filename === candidate));
+    const recording = which ? namedVideo(which) : selectedRecordingSummary;
+    if (!recording) return { problem: 'select a video or name one to rename' };
+    if ('problem' in recording) return recording;
+    const { extension } = splitFilename(recording.filename);
+    const trimmed = name.trim();
+    const nextBase =
+      extension && trimmed.toLowerCase().endsWith(extension.toLowerCase())
+        ? trimmed.slice(0, -extension.length).trim()
+        : trimmed;
+    if (!nextBase) return { problem: 'give a new name' };
+    return { recording, nextFilename: joinFilename(nextBase, extension) };
+  }
+
+  function resolveRenameRun(
+    arg: string,
+  ): { item: AnalysisTaskItem; nextName: string; previousName: string; numberLabel: string } | { problem: string } {
+    const { which, name } = parseRename(arg, (candidate) => resolveRecordingRun(candidate) !== null);
+    const item = which ? resolveRecordingRun(which) : selectedRunTask;
+    if (!item) return { problem: which ? `there is no run ${which} of this video` : 'open a run or name one to rename' };
+    if (runsBusyElsewhere.includes(item.run.id)) return { problem: `${runTitleOf(item.run)} is busy in another browser` };
+    const trimmed = name.trim();
+    if (!trimmed) return { problem: 'give a new name' };
+    const numberLabel = formatRunNumber(item.run, runNumberOf(item.run));
+    const nextName = trimmed === numberLabel ? '' : trimmed;
+    const previousName = item.run.name?.trim() ?? '';
+    return { item, nextName, previousName, numberLabel };
+  }
+
+  function resolveDuplicateRun(value: string): AnalysisTaskItem | { problem: string } {
+    if (duplicateRunPending) return { problem: 'a run is being duplicated' };
+    const trimmed = value.trim();
+    const item = trimmed ? resolveRecordingRun(trimmed) : selectedRunTask;
+    if (!item) return { problem: trimmed ? `there is no run ${trimmed} of this video` : 'open a run or name one to duplicate' };
+    if (item.run.status !== 'completed') return { problem: 'only completed runs can be duplicated' };
+    if (runsBusyElsewhere.includes(item.run.id)) return { problem: `${runTitleOf(item.run)} is busy in another browser` };
+    return item;
+  }
+
+  const abortableRecordingRuns = recordingRuns.filter((item) => item.run.is_abortable);
+  const allAbortableRuns = analysisTaskItems.filter((item) => item.run.is_abortable);
+
+  function resolveStopRun(value: string): AnalysisTaskItem | { problem: string } {
+    if (abortRunPending) return { problem: 'a run is already being stopped' };
+    const trimmed = value.trim();
+    let item: AnalysisTaskItem | null = null;
+    if (trimmed) {
+      item = resolveRecordingRun(trimmed);
+      if (!item) return { problem: `there is no run ${trimmed} of this video` };
+      if (!item.run.is_abortable) return { problem: `${runTitleOf(item.run)} is not going` };
+    } else if (selectedRun?.summary.is_abortable) {
+      item = selectedRunTask;
+    } else if (abortableRecordingRuns.length === 1) {
+      item = abortableRecordingRuns[0];
+    } else if (allAbortableRuns.length === 1) {
+      item = allAbortableRuns[0];
+    } else if (abortableRecordingRuns.length > 1 || allAbortableRuns.length > 1) {
+      return { problem: 'more than one run is going: name which one to stop' };
+    } else {
+      return { problem: 'no run is going' };
+    }
+    if (!item) return { problem: 'no run is going' };
+    if (runsBusyElsewhere.includes(item.run.id)) return { problem: `${runTitleOf(item.run)} is busy in another browser` };
+    return item;
+  }
+
+  function resolveDetailsRun(value: string): AnalysisTaskItem | { problem: string } {
+    const trimmed = value.trim();
+    const item = trimmed ? resolveRecordingRun(trimmed) : selectedRunTask;
+    if (!item) return { problem: trimmed ? `there is no run ${trimmed} of this video` : 'open a run or name one' };
+    return item;
+  }
+
+  const selectableRuns = (selectedRecordingId ? recordingRuns : analysisTaskItems).filter(
+    (item) => !runsBusyElsewhere.includes(item.run.id),
+  );
+
+  function resolveSelectRuns(arg: string): { kind: 'none' } | { kind: 'select'; runIds: string[] } | { problem: string } {
+    const usage = 'give run numbers (as 2, 1-3, 1 4), all, completed or none';
+    const trimmed = arg.trim();
+    const lower = trimmed.toLowerCase();
+    if (!trimmed) return { problem: usage };
+    if (lower === 'none') return { kind: 'none' };
+    if (lower === 'all') {
+      if (!selectableRuns.length) return { problem: 'there are no runs to select' };
+      return { kind: 'select', runIds: selectableRuns.map((item) => item.run.id) };
+    }
+    if (lower === 'completed') {
+      const done = selectableRuns.filter((item) => item.run.status === 'completed');
+      if (!done.length) return { problem: 'there are no completed runs to select' };
+      return { kind: 'select', runIds: done.map((item) => item.run.id) };
+    }
+    if (!recordingRuns.length) return { problem: 'the selected video has no runs' };
+    const numbers = parseStepList(trimmed.replace(/#(\d+)/g, '$1'));
+    if (!numbers) return { problem: usage };
+    const matched: AnalysisTaskItem[] = [];
+    const missing: number[] = [];
+    for (const number of numbers) {
+      const found = recordingRuns.find((item) => runNumberOf(item.run) === number);
+      if (found) matched.push(found);
+      else missing.push(number);
+    }
+    if (missing.length) {
+      return {
+        problem:
+          missing.length === 1
+            ? `there is no run #${missing[0]} of this video`
+            : `there are no runs ${missing.map((n) => `#${n}`).join(', ')} of this video`,
+      };
+    }
+    const busy = matched.find((item) => runsBusyElsewhere.includes(item.run.id));
+    if (busy) return { problem: `${runTitleOf(busy.run)} is busy in another browser` };
+    return { kind: 'select', runIds: matched.map((item) => item.run.id) };
+  }
+
+  const legendLabel = (value: string) =>
+    legendLabels.find((item) => item.label.toLowerCase() === value.trim().toLowerCase());
+  const absentLabelChoices = () => {
+    const legendSet = new Set(legendLabels.map((entry) => entry.type));
+    return transitionLabels.filter((entry) => !legendSet.has(entry.type)).map(({ label }) => ({ value: label, suggest: false }));
+  };
+
+  function resolvePlayFromStep(value: string): CandidateFrame | { problem: string } {
+    if (!value.trim()) return activeCandidate ?? { problem: 'no step is active' };
+    const found = commandSteps(value, true);
+    return 'problem' in found ? found : found.steps[0];
+  }
+
+  const canStopReading = Boolean(
+    selectedRun && !selectedRunStale && !comparison && canReviewCandidates && isCompletedReview && textNotice?.action?.does === 'stop',
+  );
+  const canDuplicateAnyRun =
+    recordingRuns.some((item) => item.run.status === 'completed') || selectedRun?.summary.status === 'completed';
+
+  function resolveDeleteRuns(value: string): { runIds: string[]; label: string } | { problem: string } {
+    const trimmed = value.trim();
+    const lower = trimmed.toLowerCase();
+    if (!trimmed) {
+      if (!selectedRun) return { problem: 'open a run or name one to delete' };
+      return { runIds: [selectedRun.summary.id], label: runTitleOf(selectedRun.summary) };
+    }
+    if (lower === 'selected') {
+      if (!selectedTaskRunIds.length) return { problem: 'select runs in the tasks list first' };
+      return {
+        runIds: selectedTaskRunIds,
+        label: `${selectedTaskRunIds.length} selected ${selectedTaskRunIds.length === 1 ? 'run' : 'runs'}`,
+      };
+    }
+    if (lower === 'all') {
+      if (!recordingRuns.length) return { problem: 'the selected video has no runs' };
+      const filename = selectedRecordingSummary?.filename ?? 'this video';
+      return {
+        runIds: recordingRuns.map((item) => item.run.id),
+        label: `all ${recordingRuns.length} ${recordingRuns.length === 1 ? 'run' : 'runs'} of ${filename}`,
+      };
+    }
+    const item = resolveRecordingRun(trimmed);
+    if (!item) return { problem: `there is no run ${trimmed} of this video` };
+    return { runIds: [item.run.id], label: runTitleOf(item.run) };
+  }
+
   const commandHandlers: CommandHandlers = {
     // the analysis page
     video: recordings.length ? {
@@ -2259,6 +2630,55 @@ export function AnalysisScreen({
         return `selected ${recording.filename}`;
       },
     } : undefined,
+    nextvideo: recordings.length ? videoStepHandler(1) : undefined,
+    prevvideo: recordings.length ? videoStepHandler(-1) : undefined,
+    renamevideo: recordings.length
+      ? {
+          current: () => selectedRecordingSummary?.filename ?? null,
+          check: (arg) => {
+            const found = resolveRenameVideo(arg);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (arg) => {
+            const found = resolveRenameVideo(arg);
+            if ('problem' in found) return null;
+            return found.nextFilename === found.recording.filename
+              ? `already named ${found.recording.filename}`
+              : `rename ${found.recording.filename} to ${found.nextFilename}`;
+          },
+          run: async (arg) => {
+            const found = resolveRenameVideo(arg);
+            if ('problem' in found) return found;
+            if (found.nextFilename === found.recording.filename) return `already named ${found.recording.filename}`;
+            try {
+              await onRenameRecording(found.recording.id, found.nextFilename, found.recording.filename);
+              return `renamed ${found.recording.filename} to ${found.nextFilename}`;
+            } catch (error) {
+              return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not rename the video' };
+            }
+          },
+        }
+      : undefined,
+    deletevideo: recordings.length
+      ? {
+          choices: videoChoices,
+          current: () => selectedRecordingSummary?.filename ?? null,
+          check: (name) => {
+            const found = resolveDeleteVideo(name);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (name) => {
+            const found = resolveDeleteVideo(name);
+            return 'problem' in found ? null : `delete ${found.filename}`;
+          },
+          run: async (name) => {
+            const found = resolveDeleteVideo(name);
+            if ('problem' in found) return found;
+            const deleted = await onDeleteRecording(found.id, found.filename);
+            return deleted ? `deleted ${found.filename}` : undefined;
+          },
+        }
+      : undefined,
     preview: recordings.length ? {
       choices: videoChoices,
       current: () => selectedRecordingSummary?.filename ?? previewRecording?.filename ?? null,
@@ -2283,22 +2703,7 @@ export function AnalysisScreen({
     },
     run: recordingRuns.length
       ? {
-          choices: () =>
-            recordingRuns.flatMap((item) => {
-              const review = summarizeRunReview(item.run);
-              const title = runTitleOf(item.run);
-              const number = runNumberOf(item.run);
-              const numberLabel = formatRunNumber(item.run, number);
-              const duplicate = recordingRuns.some((other) => other !== item && runTitleOf(other.run) === title);
-              const progress = item.run.status === 'completed' && review ? `${review.reviewed} of ${review.total} reviewed` : item.run.status.replace('_', ' ');
-              const numbered = number === undefined ? [] : [
-                { value: String(number), suggest: false },
-                { value: `#${number}`, suggest: false },
-              ];
-              return duplicate || title === numberLabel
-                ? [{ value: numberLabel, note: duplicate ? `${title}, ${progress}` : progress }, ...numbered]
-                : [{ value: title, note: `${numberLabel}, ${progress}` }, ...numbered, { value: numberLabel, suggest: false }];
-            }),
+          choices: runChoices,
           current: () => (selectedRun ? runTitleOf(selectedRun.summary) : null),
           run: (value) => {
             const lower = value.trim().toLowerCase();
@@ -2310,17 +2715,220 @@ export function AnalysisScreen({
               item = recordingRuns[index];
               if (!item) return { problem: lower === 'next' ? 'this is the last run of the video' : 'this is the first run of the video' };
             } else {
-              const number = /^#?(\d+)$/.exec(lower.replace(/^run\s+/, ''));
-              const named = recordingRuns.filter((entry) => runTitleOf(entry.run) === value);
-              item = number ? recordingRuns.find((entry) => runNumberOf(entry.run) === Number(number[1])) : named.length === 1 ? named[0] : undefined;
+              item = resolveRecordingRun(value) ?? undefined;
               if (!item) return { problem: `there is no run ${value} of this video` };
             }
             return openRun(item);
           },
         }
       : undefined,
+    details: recordingRuns.length || selectedRun
+      ? {
+          choices: runChoices,
+          current: () => (selectedRun ? runTitleOf(selectedRun.summary) : null),
+          check: (value) => {
+            const found = resolveDetailsRun(value);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (value) => {
+            const found = resolveDetailsRun(value);
+            if ('problem' in found) return null;
+            return expandedTaskRunId === found.run.id
+              ? `hide details of ${runTitleOf(found.run)}`
+              : `show details of ${runTitleOf(found.run)}`;
+          },
+          run: (value) => {
+            const found = resolveDetailsRun(value);
+            if ('problem' in found) return found;
+            if (expandedTaskRunId === found.run.id) {
+              setExpandedTaskRunId(null);
+              return `hid details of ${runTitleOf(found.run)}`;
+            }
+            if (setupFolded) foldSetup(false);
+            if (!filteredAnalysisTaskItems.some((item) => item.run.id === found.run.id)) {
+              setTaskFilter('all');
+            }
+            setExpandedTaskRunId(found.run.id);
+            window.setTimeout(() => {
+              if (!jumpToAnchor(`analysis-task-${found.run.id}`)) {
+                jumpToAnchor('analysis-tasks');
+              }
+            }, 0);
+            return `showing details of ${runTitleOf(found.run)}`;
+          },
+        }
+      : undefined,
+    renamerun: recordingRuns.length || selectedRun
+      ? {
+          current: () => (selectedRun ? runTitleOf(selectedRun.summary) : null),
+          check: (arg) => {
+            const found = resolveRenameRun(arg);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (arg) => {
+            const found = resolveRenameRun(arg);
+            if ('problem' in found) return null;
+            if (found.nextName === found.previousName) return `already named ${runTitleOf(found.item.run)}`;
+            return found.nextName
+              ? `rename ${runTitleOf(found.item.run)} to ${found.nextName}`
+              : `rename ${runTitleOf(found.item.run)} back to ${found.numberLabel}`;
+          },
+          run: async (arg) => {
+            const found = resolveRenameRun(arg);
+            if ('problem' in found) return found;
+            if (found.nextName === found.previousName) return `already named ${runTitleOf(found.item.run)}`;
+            try {
+              await onRenameRun(found.item.run.id, found.nextName, found.previousName);
+              return found.nextName ? `renamed to ${found.nextName}` : `renamed to ${found.numberLabel}`;
+            } catch (error) {
+              return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not rename the run' };
+            }
+          },
+        }
+      : undefined,
+    duplicaterun: canDuplicateAnyRun
+      ? {
+          choices: () => runChoicesFor(recordingRuns, (item) => item.run.status === 'completed'),
+          current: () => (selectedRun?.summary.status === 'completed' ? runTitleOf(selectedRun.summary) : null),
+          check: (value) => {
+            const found = resolveDuplicateRun(value);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (value) => {
+            const found = resolveDuplicateRun(value);
+            return 'problem' in found ? null : `duplicate ${runTitleOf(found.run)}`;
+          },
+          run: async (value) => {
+            const found = resolveDuplicateRun(value);
+            if ('problem' in found) return found;
+            await onDuplicateRun(found.run.id);
+            return `duplicated ${runTitleOf(found.run)}`;
+          },
+        }
+      : undefined,
+    stoprun: allAbortableRuns.length > 0 || Boolean(selectedRun?.summary.is_abortable)
+      ? {
+          choices: () => runChoicesFor(recordingRuns, (item) => Boolean(item.run.is_abortable)),
+          current: () =>
+            selectedRun?.summary.is_abortable
+              ? runTitleOf(selectedRun.summary)
+              : abortableRecordingRuns.length === 1
+                ? runTitleOf(abortableRecordingRuns[0].run)
+                : null,
+          check: (value) => {
+            const found = resolveStopRun(value);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (value) => {
+            const found = resolveStopRun(value);
+            return 'problem' in found ? null : `stop ${runTitleOf(found.run)}`;
+          },
+          run: (value) => {
+            const found = resolveStopRun(value);
+            if ('problem' in found) return found;
+            onAbortRun(found.run.id);
+            return `stopping ${runTitleOf(found.run)}`;
+          },
+        }
+      : undefined,
+    stopreading: canStopReading && selectedRun
+      ? {
+          check: () => (textPending ? 'the text request is in progress' : null),
+          run: () => {
+            onStopReadingText(selectedRun.summary.id);
+            return 'stopped reading text';
+          },
+        }
+      : undefined,
+    selectruns: analysisTaskItems.length
+      ? {
+          choices: () => {
+            const doneCount = selectableRuns.filter((item) => item.run.status === 'completed').length;
+            return [
+              { value: 'all', note: selectableRuns.length ? `${selectableRuns.length} ${selectableRuns.length === 1 ? 'run' : 'runs'}` : 'no runs' },
+              { value: 'completed', note: doneCount ? `${doneCount} completed` : 'none completed' },
+              { value: 'none', note: selectedTaskRunIds.length ? `clear ${selectedTaskRunIds.length} selected` : 'nothing selected' },
+            ];
+          },
+          check: (arg) => {
+            const found = resolveSelectRuns(arg);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (arg) => {
+            const found = resolveSelectRuns(arg);
+            if ('problem' in found) return null;
+            if (found.kind === 'none') {
+              return selectedTaskRunIds.length ? `clear ${selectedTaskRunIds.length} selected` : 'nothing selected';
+            }
+            return `select ${found.runIds.length} ${found.runIds.length === 1 ? 'run' : 'runs'}`;
+          },
+          run: (arg) => {
+            const found = resolveSelectRuns(arg);
+            if ('problem' in found) return found;
+            if (found.kind === 'none') {
+              handleExitTaskSelectMode();
+              return 'cleared run selection';
+            }
+            setTaskSelectMode(true);
+            setSelectedTaskRunIds(found.runIds);
+            return `selected ${found.runIds.length} ${found.runIds.length === 1 ? 'run' : 'runs'}`;
+          },
+        }
+      : undefined,
+    deleterun: recordingRuns.length || selectedTaskRunIds.length || selectedRun
+      ? {
+          choices: () => [
+            ...runChoices(),
+            selectedTaskRunIds.length
+              ? {
+                  value: 'selected',
+                  note: `${selectedTaskRunIds.length} selected ${selectedTaskRunIds.length === 1 ? 'run' : 'runs'}`,
+                }
+              : { value: 'selected', note: 'select runs in the tasks list first', suggest: false },
+            recordingRuns.length
+              ? {
+                  value: 'all',
+                  note: `all ${recordingRuns.length} ${recordingRuns.length === 1 ? 'run' : 'runs'} of ${
+                    selectedRecordingSummary?.filename ?? 'this video'
+                  }`,
+                }
+              : { value: 'all', note: 'the selected video has no runs', suggest: false },
+          ],
+          current: () => (selectedRun ? runTitleOf(selectedRun.summary) : null),
+          check: (value) => {
+            if (bulkDeletePending) return 'a task deletion is in progress';
+            const found = resolveDeleteRuns(value);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (value) => {
+            const found = resolveDeleteRuns(value);
+            return 'problem' in found ? null : `delete ${found.label}`;
+          },
+          run: async (value) => {
+            if (bulkDeletePending) return { problem: 'a task deletion is in progress' };
+            const found = resolveDeleteRuns(value);
+            if ('problem' in found) return found;
+            const failedRunIds = await onDeleteSelectedRuns(found.runIds);
+            if (failedRunIds === null) return undefined;
+            const failedSet = new Set(failedRunIds);
+            const deletedIds = found.runIds.filter((id) => !failedSet.has(id));
+            if (deletedIds.length) {
+              const deletedSet = new Set(deletedIds);
+              setSelectedTaskRunIds((current) => current.filter((id) => !deletedSet.has(id)));
+            }
+            if (!deletedIds.length) return { problem: 'could not delete the run' };
+            return deletedIds.length === 1 && found.runIds.length === 1
+              ? `deleted ${found.label}`
+              : `deleted ${deletedIds.length} ${deletedIds.length === 1 ? 'run' : 'runs'}`;
+          },
+        }
+      : undefined,
     tasks: {
       current: () => taskFilter,
+      peek: (value) =>
+        analysisTaskFilters.includes(value as AnalysisTaskFilter)
+          ? peekValue(taskFilter, value as AnalysisTaskFilter, setTaskFilter)
+          : null,
       run: (value) => {
         setTaskFilter(value as AnalysisTaskFilter);
         return `tasks: ${value}`;
@@ -2329,20 +2937,48 @@ export function AnalysisScreen({
     compare: recordingRuns.filter((item) => item.run.status === 'completed').length > 1
       ? { run: () => handleCompareRuns(recordingRuns[0].recording.id) }
       : undefined,
+    closecomparison: comparison
+      ? {
+          run: () => {
+            handleCloseComparison();
+            return 'closed comparison';
+          },
+        }
+      : undefined,
     exportruns: completedRuns.length ? {
       check: (scope) => {
         if (bulkExportPending || exportRunPending) return 'an export is in progress';
         if (exportableRunIds(scope).length) return null;
         return scope === 'selected' ? 'select completed runs in the tasks list first' : 'the selected video has no completed runs';
       },
-      run: (scope) => onExportTaskRuns(exportableRunIds(scope)),
+      run: async (scope) => {
+        const { exported, failed } = await onExportTaskRuns(exportableRunIds(scope));
+        const runs = (count: number) => `${count} ${count === 1 ? 'run' : 'runs'}`;
+        if (failed > 0) {
+          return {
+            problem: exported > 0 ? `exported ${runs(exported)}, ${failed} failed` : `could not export ${runs(failed)}`,
+          };
+        }
+        if (!exported) return { problem: 'no completed runs to export' };
+        return `exported ${runs(exported)}`;
+      },
     } : undefined,
     export: canExportAll && !selectedRunStale && !comparison ? {
       check: (value) => {
         if (exportRunPending || bulkExportPending) return 'an export is in progress';
         return value === 'accepted' && !canExportAccepted ? 'no step is accepted yet' : null;
       },
-      run: (value) => handleSelectedRunExport(value === 'accepted' ? 'accepted' : 'all'),
+      run: async (value) => {
+        const mode: ExportMode = value === 'accepted' ? 'accepted' : 'all';
+        try {
+          const count = await handleSelectedRunExport(mode);
+          if (count === null) return { problem: 'no run is open' };
+          const steps = `${count} ${count === 1 ? 'step' : 'steps'}`;
+          return mode === 'accepted' ? `exported ${count} accepted ${count === 1 ? 'step' : 'steps'}` : `exported all ${steps}`;
+        } catch (error) {
+          return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not export the steps' };
+        }
+      },
     } : undefined,
     fold: setupFoldable || setupFolded
       ? {
@@ -2459,11 +3095,22 @@ export function AnalysisScreen({
         return fps !== null ? `analysis rate ${fps} fps` : undefined;
       },
     },
+    areas: {
+      run: () => {
+        if (setupFolded) foldSetup(false);
+        openAreasRef.current?.();
+        window.setTimeout(() => {
+          if (!jumpToAnchor('analysis-ignore-areas')) {
+            jumpToAnchor('analysis-parameter-section');
+          }
+        }, 0);
+      },
+    },
     preset: {
       choices: () => [
         { value: 'project', note: 'save current parameters for this project' },
         { value: 'universal', note: 'save current parameters as universal defaults' },
-        { value: 'copy', note: 'copy preset text to clipboard' },
+        { value: 'copy', note: 'copy preset text to clipboard', suggest: false },
       ],
       run: async (value) => {
         if (value === 'copy') {
@@ -2483,15 +3130,39 @@ export function AnalysisScreen({
         return 'saved project preset';
       },
     },
+    loadpreset: {
+      describe: (value) => (value.trim() ? 'apply preset text' : 'open load preset popover'),
+      run: (value) => {
+        const trimmed = value.trim();
+        if (!trimmed) {
+          if (setupFolded) foldSetup(false);
+          setOpenPopover('load');
+          window.setTimeout(() => jumpToAnchor('analysis-parameter-section'), 0);
+          return undefined;
+        }
+        const error = applyPresetText(trimmed);
+        if (error) return { problem: error };
+        return 'applied preset text';
+      },
+    },
     defaults: {
       choices: () => [
         { value: 'project', note: "restore this project's defaults" },
         { value: 'universal', note: 'restore universal defaults' },
+        { value: 'factory', note: "restore stepthrough's factory settings" },
       ],
-      run: (value) => {
-        if (value === 'universal') onResetToUniversalDefaults();
-        else onResetToProjectDefaults();
-        return `parameters back to the ${value === 'universal' ? 'universal' : "project's"} defaults`;
+      describe: (value) => (!value ? "reset parameters to this project's defaults" : null),
+      run: async (value) => {
+        if (value === 'factory') {
+          const restored = await onRestoreFactorySettings();
+          return restored ? 'restored factory settings' : undefined;
+        }
+        if (value === 'universal') {
+          onResetToUniversalDefaults();
+          return 'parameters back to the universal defaults';
+        }
+        onResetToProjectDefaults();
+        return "parameters back to the project's defaults";
       },
     },
     hints: {
@@ -2543,6 +3214,10 @@ export function AnalysisScreen({
           mark: { run: () => handleCreateManualCandidate() },
           player: {
             current: () => ({ sm: 'small', md: 'medium', lg: 'large' })[previewSizeKey],
+            peek: (value) =>
+              value === 'small' || value === 'medium' || value === 'large'
+                ? peekValue(previewSizeKey, value === 'small' ? 'sm' : value === 'large' ? 'lg' : 'md', setPreviewSizeKey)
+                : null,
             run: (value) => {
               setPreviewSizeKey(value === 'small' ? 'sm' : value === 'large' ? 'lg' : 'md');
               return `video size: ${value}`;
@@ -2596,8 +3271,22 @@ export function AnalysisScreen({
                 const next = [...shown.slice(at + 1), ...shown.slice(0, at + 1)].find((step) => step.status === 'pending');
                 return next ? `${stepName(next)}, ${next.timestamp_tc}` : null;
               }
-              const found = commandSteps(value, true);
-              return 'steps' in found ? `${stepName(found.steps[0])}, ${found.steps[0].timestamp_tc}` : null;
+              const found = commandSteps(value, true, true);
+              return 'steps' in found ? `${found.description ?? stepName(found.steps[0])}, ${found.steps[0].timestamp_tc}` : null;
+            },
+            preview: (value: string) => {
+              const lower = value.trim().toLowerCase();
+              if (!lower) return null;
+              if (lower === 'next' || lower === 'previous' || lower === 'prev' || lower === 'first' || lower === 'last') {
+                const target = visibleStepAt(lower === 'prev' ? 'previous' : lower);
+                return target ? previewCommandSteps([target]) : null;
+              }
+              if (lower === 'pending') {
+                const target = nextPendingCandidate();
+                return target ? previewCommandSteps([target]) : null;
+              }
+              const found = commandSteps(value, true, true);
+              return 'steps' in found ? previewCommandSteps(found.steps, found.steps.length > 1 ? found.description : undefined) : null;
             },
             check: (value: string) => {
               const lower = value.trim().toLowerCase();
@@ -2611,7 +3300,7 @@ export function AnalysisScreen({
               if (lower === 'pending') {
                 return filteredCandidates.some((step) => step.status === 'pending') ? null : 'every step shown is decided';
               }
-              const found = commandSteps(value, true);
+              const found = commandSteps(value, true, true);
               return 'problem' in found ? found.problem : null;
             },
             run: (value: string) => {
@@ -2621,17 +3310,33 @@ export function AnalysisScreen({
               if (lower === 'first') return moveToVisibleStep('first');
               if (lower === 'last') return moveToVisibleStep('last');
               if (lower === 'pending') return jumpToNextPending();
-              const found = commandSteps(value, true);
+              const found = commandSteps(value, true, true);
               if ('problem' in found) return found;
               activateCandidate(found.steps[0].id, { reveal: true });
-              return stepName(found.steps[0]);
+              return found.description ?? stepName(found.steps[0]);
             },
           },
-          nextstep: { run: () => moveToVisibleStep('next') },
-          prevstep: { run: () => moveToVisibleStep('previous') },
-          firststep: { run: () => moveToVisibleStep('first') },
-          laststep: { run: () => moveToVisibleStep('last') },
-          pending: { run: () => jumpToNextPending() },
+          nextstep: {
+            preview: () => {
+              const target = visibleStepAt('next');
+              return target ? previewCommandSteps([target]) : null;
+            },
+            run: () => moveToVisibleStep('next'),
+          },
+          prevstep: {
+            preview: () => {
+              const target = visibleStepAt('previous');
+              return target ? previewCommandSteps([target]) : null;
+            },
+            run: () => moveToVisibleStep('previous'),
+          },
+          pending: {
+            preview: () => {
+              const target = nextPendingCandidate();
+              return target ? previewCommandSteps([target]) : null;
+            },
+            run: () => jumpToNextPending(),
+          },
           accept: decisionHandler('accepted'),
           reject: decisionHandler('rejected'),
           reset: decisionHandler('pending'),
@@ -2671,7 +3376,26 @@ export function AnalysisScreen({
                 return `${pluralSteps(count, label)} shown`;
               }
               const found = commandSteps(arg);
-              return 'problem' in found ? null : stepsLabel(found.steps, arg);
+              return 'problem' in found ? null : stepsLabel(found.steps, arg, null, found.description);
+            },
+            preview: (arg: string) => {
+              const lower = arg.trim().toLowerCase();
+              if (!lower) return activeCandidate ? previewCommandSteps([activeCandidate]) : null;
+              if (lower === 'all' || lower === 'shown' || lower === 'visible') {
+                return previewCommandSteps(filteredCandidates, `all ${pluralSteps(filteredCandidates.length, 'shown')}`);
+              }
+              if (lower === 'none') return null;
+              if (lower === 'invert') {
+                const inverted = new Set(invertSelection(selectedCandidateIds, shownCandidateIds));
+                const list = filteredCandidates.filter((step) => inverted.has(step.id));
+                return previewCommandSteps(list, pluralSteps(list.length));
+              }
+              if (lower === 'pending' || lower === 'accepted' || lower === 'rejected') {
+                const list = filteredCandidates.filter((step) => step.status === lower);
+                return previewCommandSteps(list, pluralSteps(list.length, lower === 'pending' ? 'undecided' : lower));
+              }
+              const found = commandSteps(arg);
+              return 'problem' in found ? null : previewCommandSteps(found.steps, found.steps.length > 1 ? found.description : undefined);
             },
             run: (arg: string) => {
               const lower = arg.trim().toLowerCase();
@@ -2711,17 +3435,19 @@ export function AnalysisScreen({
           },
           filter: {
             current: () => activeCandidateFilter,
+            peek: (value: string) =>
+              candidateFilters.includes(value as CandidateFilter)
+                ? peekValue(activeCandidateFilter, value as CandidateFilter, setActiveCandidateFilter)
+                : null,
             run: (value: string) => {
-              moveCardsWithTransition(
-                () => document.getElementById('analysis-candidate-review'),
-                '.candidate-card, .candidate-row',
-                () => setActiveCandidateFilter(value as CandidateFilter),
-              );
+              handleFilterSteps(value as CandidateFilter);
               return `showing ${value === 'pending' ? 'undecided' : value} steps`;
             },
           },
           view: {
             current: () => stepLayout.view,
+            peek: (value: string) =>
+              value === 'grid' || value === 'list' || value === 'gallery' ? peekLayout('view', value) : null,
             run: (value: string) => {
               setStepLayout((current) => ({ ...current, view: value as StepLayout['view'] }));
               return `step layout: ${value}`;
@@ -2730,6 +3456,12 @@ export function AnalysisScreen({
           size: {
             current: () => (stepLayout.size === null ? 'fit' : String(stepLayout.size)),
             defaultValue: () => 'fit',
+            peek: (value: string) => {
+              if (!value.trim()) return null;
+              const next = argNumber(value);
+              if (next !== null && (!Number.isFinite(next) || next < STEP_SIZE_MIN || next > STEP_SIZE_MAX)) return null;
+              return peekLayout('size', next);
+            },
             run: (value: string) => {
               const size = argNumber(value);
               setStepLayout((current) => ({ ...current, size }));
@@ -2737,7 +3469,7 @@ export function AnalysisScreen({
             },
           },
           find: {
-            check: () => (selectedRun.summary.text.read + selectedRun.summary.text.earlier === 0 ? 'the text of this run has not been read: /readtext' : null),
+            check: () => (selectedRun.summary.text.read + selectedRun.summary.text.earlier === 0 ? 'the text of this run has not been read: /read text' : null),
             current: () => textQuery || null,
             run: (value: string) => {
               setTextQuery(value);
@@ -2746,6 +3478,7 @@ export function AnalysisScreen({
           },
           title: {
             current: () => activeCandidate?.title || null,
+            preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
             run: (value: string) =>
               withActive((step) => {
                 onUpdateCandidate(step.id, { title: value.trim(), previous_title: step.title ?? '' });
@@ -2754,6 +3487,7 @@ export function AnalysisScreen({
           },
           note: {
             current: () => activeCandidate?.notes || null,
+            preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
             run: (value: string) =>
               withActive((step) => {
                 onUpdateCandidate(step.id, { notes: value.trim(), previous_notes: step.notes ?? '' });
@@ -2762,6 +3496,12 @@ export function AnalysisScreen({
           },
           popup: {
             current: () => (activeCandidate && isPopupStep(activeCandidate) ? 'on' : 'off'),
+            preview: () => {
+              const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
+              const selected = selectedShownCandidateIds.map((id) => byId.get(id)).filter((step): step is CandidateFrame => Boolean(step));
+              if (selected.length > 1) return previewCommandSteps(selected, `${selected.length} selected steps`);
+              return activeCandidate ? previewCommandSteps([activeCandidate]) : null;
+            },
             run: (value: string) => {
               const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
               const selected = selectedShownCandidateIds.map((id) => byId.get(id)).filter((step): step is CandidateFrame => Boolean(step));
@@ -2805,6 +3545,15 @@ export function AnalysisScreen({
               const found = commandSteps(value, true);
               return 'steps' in found ? `${stepName(activeCandidate)} shows the screen of ${stepName(found.steps[0])}` : null;
             },
+            preview: (value: string) => {
+              if (!activeCandidate) return null;
+              const lower = value.trim().toLowerCase();
+              if (!lower || lower === 'auto' || lower === 'automatic') return previewCommandSteps([activeCandidate]);
+              const found = commandSteps(value, true);
+              return 'steps' in found
+                ? previewCommandSteps([activeCandidate, found.steps[0]], `stack ${stepName(activeCandidate)} with ${stepName(found.steps[0])}`)
+                : null;
+            },
             run: (value: string) =>
               withActive((step) => {
                 const lower = value.trim().toLowerCase();
@@ -2820,18 +3569,47 @@ export function AnalysisScreen({
               }),
           },
           newscreen: {
+            choices: () => [
+              { value: 'all', suggest: false },
+              { value: 'visits', suggest: false },
+            ],
+            check: (value: string) => {
+              if (value.trim()) return 'that works in the pathway';
+              return activeCandidate ? null : 'no step is active';
+            },
+            describe: (value: string) => (!value.trim() && activeCandidate ? `${stepName(activeCandidate)} as a screen of its own` : null),
+            preview: (value: string) => (!value.trim() && activeCandidate ? previewCommandSteps([activeCandidate]) : null),
             run: () =>
               withActive((step) => {
                 onUpdateCandidate(step.id, { screen_link: 'new' });
                 return `${stepName(step)} is a new screen`;
               }),
           },
-          playfrom: { run: () => withActive((step) => handlePlayFromHere(step)) },
+          playfrom: {
+            check: (value: string) => {
+              const found = resolvePlayFromStep(value);
+              return 'problem' in found ? found.problem : null;
+            },
+            describe: (value: string) => {
+              const found = resolvePlayFromStep(value);
+              return 'problem' in found ? null : `play from ${stepName(found)}, ${found.timestamp_tc}`;
+            },
+            preview: (value: string) => {
+              const found = resolvePlayFromStep(value);
+              return 'problem' in found ? null : previewCommandSteps([found]);
+            },
+            run: (value: string) => {
+              const found = resolvePlayFromStep(value);
+              if ('problem' in found) return found;
+              handlePlayFromHere(found);
+              return `playing from ${stepName(found)}`;
+            },
+          },
           readtext: {
             check: () => {
               if (!ocrAvailable) return ocrStatusMessage ?? 'text cannot be read here';
               if (textPending) return 'the text request is in progress';
-              return textNotice?.action?.does === 'read' ? null : textNotice?.label || 'the text is being read';
+              return textNotice?.action?.does === 'read' ? null : textNotice?.label || 'the text of this run is already read';
             },
             run: async () => {
               if (!(await confirmCommand(readTextQuestion))) return { problem: 'the text is not read' };
@@ -2840,6 +3618,73 @@ export function AnalysisScreen({
             },
           },
           pathway: { run: () => switchToMode('pathway') },
+          showpathway: activeCandidate?.status === 'accepted'
+            ? {
+                describe: () => `show ${stepName(activeCandidate)} in the pathway`,
+                preview: () => previewCommandSteps([activeCandidate]),
+                run: () => {
+                  handleShowInPathway(activeCandidate.id, 'step');
+                  return `showing ${stepName(activeCandidate)} in the pathway`;
+                },
+              }
+            : undefined,
+          showlabel: legendLabels.length
+            ? {
+                choices: () => {
+                  const hiddenLegendCount = legendLabels.filter((entry) => hiddenSegmentTypes.has(entry.type)).length;
+                  return [
+                    ...legendLabels.map(({ type, label }) =>
+                      hiddenSegmentTypes.has(type)
+                        ? { value: label, note: 'hidden' }
+                        : { value: label, note: 'already shown', suggest: false },
+                    ),
+                    hiddenLegendCount > 0 || hiddenSegmentTypes.size > 0
+                      ? { value: 'all', note: `show all ${hiddenLegendCount || hiddenSegmentTypes.size} hidden` }
+                      : { value: 'all', note: 'no labels are hidden', suggest: false },
+                    ...absentLabelChoices(),
+                  ];
+                },
+                check: (value: string) => {
+                  if (value.trim().toLowerCase() === 'all') return hiddenSegmentTypes.size > 0 ? null : 'no labels are hidden';
+                  const entry = legendLabel(value);
+                  if (!entry) return `this run has no ${value} label`;
+                  return hiddenSegmentTypes.has(entry.type) ? null : `${entry.label} is already shown`;
+                },
+                run: (value: string) => {
+                  if (value.trim().toLowerCase() === 'all') {
+                    showAllLabels();
+                    return 'showing all labels';
+                  }
+                  const entry = legendLabel(value);
+                  if (!entry) return;
+                  setSegmentTypeHidden(entry.type, false);
+                  return `showing ${entry.label}`;
+                },
+              }
+            : undefined,
+          hidelabel: legendLabels.length
+            ? {
+                choices: () => [
+                  ...legendLabels.map(({ type, label }) =>
+                    hiddenSegmentTypes.has(type)
+                      ? { value: label, note: 'already hidden', suggest: false }
+                      : { value: label },
+                  ),
+                  ...absentLabelChoices(),
+                ],
+                check: (value: string) => {
+                  const entry = legendLabel(value);
+                  if (!entry) return `this run has no ${value} label`;
+                  return hiddenSegmentTypes.has(entry.type) ? `${entry.label} is already hidden` : null;
+                },
+                run: (value: string) => {
+                  const entry = legendLabel(value);
+                  if (!entry) return;
+                  setSegmentTypeHidden(entry.type, true);
+                  return `hiding ${entry.label}`;
+                },
+              }
+            : undefined,
         }
       : {}),
     ...(showPathway && !comparison && !selectedRunStale ? { steps: { run: () => switchToMode('steps') } } : {}),
@@ -2847,38 +3692,63 @@ export function AnalysisScreen({
   useCommands(commandHandlers);
 
   return (
-    <div className="entry-screen analysis-screen">
-      <div className="analysis-stage-shell">
-        <div className="analysis-stage-nav">
-          <div className="analysis-stage-nav-left">
-            <StageNavigator
-              activeStage="analysis"
-              onNavigate={onNavigateStage}
+    <div className="entry-screen analysis-screen has-menubar">
+      <AppMenuBar
+        center={
+          activeProject ? (
+            <EditableName
+              buttonClassName="entry-rename-button"
+              containerClassName="app-menubar-project"
+              onSave={(nextValue, previousValue) => onRenameProject(activeProject.id, nextValue, previousValue)}
+              renameLabel={`rename project ${activeProject.name}`}
+              textClassName="app-menubar-project-text"
+              value={activeProject.name}
             />
-            {activeProject && (
-              <EditableName
-                buttonClassName="entry-rename-button"
-                containerClassName="analysis-pill-project"
-                onSave={(nextValue, previousValue) => onRenameProject(activeProject.id, nextValue, previousValue)}
-                renameLabel={`rename project ${activeProject.name}`}
-                textClassName="analysis-pill-project-text"
-                value={activeProject.name}
+          ) : null
+        }
+        left={
+          <StageNavigator
+            activeStage="analysis"
+            analysisMenuExtras={{
+              reviewMode,
+              canSwitchReviewMode: Boolean(canReviewCandidates && isCompletedReview && !selectedRunStale && !comparison),
+              onSetReviewMode: switchToMode,
+              canCompareRuns: recordingRuns.filter((item) => item.run.status === 'completed').length >= 2,
+              onCompareRuns: () => {
+                if (recordingRuns[0]) handleCompareRuns(recordingRuns[0].recording.id);
+              },
+              canExportAll: Boolean(canExportAll && !selectedRunStale && !comparison),
+              canExportAccepted: Boolean(canExportAccepted),
+              exportPending: exportRunPending || bulkExportPending,
+              onExportRun: (mode) => {
+                void handleSelectedRunExport(mode);
+              },
+              canDownloadPathway: Boolean(showPathway && !selectedRunStale && !comparison && pathway && pathway.screens.length > 0),
+              onDownloadPathway: (format) => {
+                pathwayDownloadRef.current?.(format);
+              },
+            }}
+            onNavigate={onNavigateStage}
+          />
+        }
+        right={
+          <>
+            {liveMessage ? (
+              <span aria-live="polite" className="analysis-live-status" role="status" title={liveMessage}>
+                {liveMessage}
+              </span>
+            ) : null}
+            {setupFoldable || setupFolded ? (
+              <LayoutSwitch
+                controlsId="analysis-setup"
+                mode={setupFolded ? 'review' : 'workspace'}
+                onChange={(next) => foldSetup(next === 'review')}
               />
-            )}
-          </div>
-          {setupFoldable || setupFolded ? (
-            <LayoutSwitch
-              controlsId="analysis-setup"
-              mode={setupFolded ? 'review' : 'workspace'}
-              onChange={(next) => foldSetup(next === 'review')}
-            />
-          ) : (
-            <span aria-hidden="true" />
-          )}
-          <span aria-live="polite" className="analysis-live-status" role="status" title={liveMessage || undefined}>
-            {liveMessage}
-          </span>
-        </div>
+            ) : null}
+          </>
+        }
+      />
+      <div className="analysis-stage-shell">
 
         {(healthMessage || ocrProblem || appError || settingsFeedback || analysisActionMessage) && (
           <div aria-atomic="true" aria-live="polite" className="analysis-notices" role="status">
@@ -2910,45 +3780,47 @@ export function AnalysisScreen({
             videoRenameRequest={videoRenameRequest}
           />
 
-          <AnalysisParametersPanel
-            analysisMetadata={analysisMetadata}
-            bindHint={bindHint}
-            closePopover={closePopover}
-            createRunPending={createRunPending}
-            healthWarning={healthWarning}
-            hintCardPosition={hintCardPosition}
-            hintText={hintText}
-            onApplyImportedPreset={handleApplyImportedPreset}
-            onCopyPresetText={() => {
-              void handleCopyPresetText();
-            }}
-            onResetToProjectDefaults={onResetToProjectDefaults}
-            onResetToUniversalDefaults={onResetToUniversalDefaults}
-            onRestoreFactorySettings={onRestoreFactorySettings}
-            onSaveProjectPreset={onSaveProjectPreset}
-            onSaveUniversalPreset={onSaveUniversalPreset}
-            onStartRun={onStartRun}
-            onToggleHints={handleToggleHints}
-            openPopover={openPopover}
-            ocrAvailable={ocrAvailable}
-            ocrStatusMessage={ocrStatusMessage}
-            parameterColumnRef={parameterColumnRef}
-            presetCopyFeedback={presetCopyFeedback}
-            presetImportDraft={presetImportDraft}
-            presetImportError={presetImportError}
-            presetMenuRef={presetMenuRef}
-            projectDefaultSettings={projectDefaultSettings}
-            resetMenuRef={resetMenuRef}
-            runSettings={runSettings}
-            selectedRecordingId={selectedRecordingId}
-            selectedRecordingSummary={selectedRecordingSummary}
-            setPresetImportDraftChange={handlePresetImportDraftChange}
-            setRunSettings={setRunSettings}
-            showHints={showHints}
-            showLowCandidateHint={showLowCandidateHint}
-            showPresetText={showPresetText}
-            togglePopover={togglePopover}
-          />
+          <IgnoreAreasOpenRefContext.Provider value={openAreasRef}>
+            <AnalysisParametersPanel
+              analysisMetadata={analysisMetadata}
+              bindHint={bindHint}
+              closePopover={closePopover}
+              createRunPending={createRunPending}
+              healthWarning={healthWarning}
+              hintCardPosition={hintCardPosition}
+              hintText={hintText}
+              onApplyImportedPreset={handleApplyImportedPreset}
+              onCopyPresetText={() => {
+                void handleCopyPresetText();
+              }}
+              onResetToProjectDefaults={onResetToProjectDefaults}
+              onResetToUniversalDefaults={onResetToUniversalDefaults}
+              onRestoreFactorySettings={onRestoreFactorySettings}
+              onSaveProjectPreset={onSaveProjectPreset}
+              onSaveUniversalPreset={onSaveUniversalPreset}
+              onStartRun={onStartRun}
+              onToggleHints={handleToggleHints}
+              openPopover={openPopover}
+              ocrAvailable={ocrAvailable}
+              ocrStatusMessage={ocrStatusMessage}
+              parameterColumnRef={parameterColumnRef}
+              presetCopyFeedback={presetCopyFeedback}
+              presetImportDraft={presetImportDraft}
+              presetImportError={presetImportError}
+              presetMenuRef={presetMenuRef}
+              projectDefaultSettings={projectDefaultSettings}
+              resetMenuRef={resetMenuRef}
+              runSettings={runSettings}
+              selectedRecordingId={selectedRecordingId}
+              selectedRecordingSummary={selectedRecordingSummary}
+              setPresetImportDraftChange={handlePresetImportDraftChange}
+              setRunSettings={setRunSettings}
+              showHints={showHints}
+              showLowCandidateHint={showLowCandidateHint}
+              showPresetText={showPresetText}
+              togglePopover={togglePopover}
+            />
+          </IgnoreAreasOpenRefContext.Provider>
 
           <AnalysisTasksPanel
             {...taskActions}
@@ -2959,6 +3831,7 @@ export function AnalysisScreen({
             bulkDeletePending={bulkDeletePending}
             bulkExportPending={bulkExportPending}
             duplicateRunPending={duplicateRunPending}
+            exportRunPending={exportRunPending}
             expandedTaskRunId={expandedTaskRunId}
             videoListFocus={videoListFocus}
             groupedTaskItems={groupedTaskItems}
@@ -3215,11 +4088,9 @@ export function AnalysisScreen({
                 carryOverPending={carryOverPending}
                 key={comparison.recordingId}
                 leftRunId={comparison.left}
-                onCarryOver={(source, target, pairs) =>
-                  void onCarryOverReview(source, target, pairs).then((done) => done && leaveComparisonFor(target))
-                }
+                onCarryOver={handleCarryOverComparison}
                 onChangeRuns={(left, right) => setComparison({ ...comparison, left, right })}
-                onClose={() => setComparison(null)}
+                onClose={handleCloseComparison}
                 onReview={leaveComparisonFor}
                 recording={recording}
                 rightRunId={comparison.right}
@@ -3326,15 +4197,7 @@ export function AnalysisScreen({
                       aria-selected={reviewMode === mode}
                       className={`candidate-filter-tab ${reviewMode === mode ? 'active' : ''}`}
                       key={mode}
-                      onClick={() => {
-                        if (mode === reviewMode) return;
-                        track({ kind: 'page', name: mode === 'pathway' ? 'pathway' : 'review' });
-                        // the one fades into the other (where the browser can), the tabs staying where they are
-                        changeWithTransition(() => {
-                          reviewSwitchRef.current = window.scrollY;
-                          setReviewMode(mode);
-                        });
-                      }}
+                      onClick={() => switchToMode(mode)}
                       role="tab"
                       title={
                         mode === 'steps'
@@ -3428,17 +4291,35 @@ export function AnalysisScreen({
 
             {showPathway ? (
               <PathwayPanel
+                busyExternal={bulkCandidatePending}
                 commandsEnabled={!selectedRunStale}
+                downloadHandlerRef={pathwayDownloadRef}
+                focusRequest={pathwayFocus}
+                onGoToSteps={handleShowInSteps}
                 onOpenAbout={onOpenAbout}
+                onPlayFromStep={handlePlayFromHere}
+                onSetStatuses={(candidateIds, status) =>
+                  onBulkUpdateCandidates(selectedRun.summary.id, selectedRun.summary.recording_id, candidateIds, status)
+                }
                 onUpdateCandidate={onUpdateCandidate}
+                onViewChange={setPathwayView}
+                pathway={pathway}
+                pathwayError={pathwayQuery.isError}
+                pathwayFetching={pathwayQuery.isFetching}
+                pathwayPlaceholder={pathwayQuery.isPlaceholderData}
                 projectName={activeProject?.name ?? ''}
                 recording={selectedRecordingSummary}
                 run={selectedRun}
+                view={pathwayView}
               />
             ) : null}
 
             {canReviewCandidates && !showPathway ? (
-              <StepNumbersProvider numbers={stepNumbers}>
+              <StepNumbersProvider
+                numbers={stepNumbers}
+                onShowInPathway={(candidateId) => handleShowInPathway(candidateId, 'step')}
+                screens={screenByCandidateId}
+              >
                 {selectedRun.accepted_steps.length > 0 && (
                   <div
                     className={`accepted-strip-shell ${stepLayout.hideAccepted ? 'collapsed' : ''}`}
@@ -3558,12 +4439,7 @@ export function AnalysisScreen({
                 {canShowTimeline ? (
                   <div className="candidate-timeline-wrapper" id="analysis-timeline" tabIndex={-1}>
                     <div className="timeline-legend" aria-hidden="false">
-                      {transitionLabels
-                        .filter(({ type }) =>
-                          candidateTimelineSegments.some((s) => s.type === type) ||
-                          previewTimelineSegments.some((s) => s.type === type)
-                        )
-                        .map(({ type, label }) => (
+                      {legendLabels.map(({ type, label }) => (
                           <button
                             key={type}
                             aria-pressed={!hiddenSegmentTypes.has(type)}
@@ -3575,14 +4451,7 @@ export function AnalysisScreen({
                             }
                             onMouseEnter={() => setHoveredLegendType(type)}
                             onMouseLeave={() => setHoveredLegendType(null)}
-                            onClick={() => {
-                              setHiddenSegmentTypes((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(type)) next.delete(type);
-                                else next.add(type);
-                                return next;
-                              });
-                            }}
+                            onClick={() => toggleSegmentTypeHidden(type)}
                             type="button"
                           >
                             <span className={`timeline-legend-color ${type}`} />
@@ -3652,7 +4521,6 @@ export function AnalysisScreen({
                                 />
                                 <div className="candidate-timeline-preview-meta">
                                   <span className="candidate-timeline-preview-head">
-                                    <span className={`candidate-timeline-preview-dot ${timelineScrub.candidate.status}`} />
                                     <strong>
                                       {timelineScrub.candidate.candidate_origin === 'manual' ? 'manual ' : ''}
                                       {stepNumbers.get(timelineScrub.candidate.id)?.name ?? 'step'}
@@ -3737,15 +4605,7 @@ export function AnalysisScreen({
                           aria-selected={activeCandidateFilter === filter}
                           className={`candidate-filter-tab ${activeCandidateFilter === filter ? 'active' : ''}`}
                           key={filter}
-                          onClick={() => {
-                            if (filter === activeCandidateFilter) return;
-                            // the steps that stay move to their new places, the others fade (where the browser can)
-                            moveCardsWithTransition(
-                              () => document.getElementById('analysis-candidate-review'),
-                              '.candidate-card, .candidate-row',
-                              () => setActiveCandidateFilter(filter),
-                            );
-                          }}
+                          onClick={() => handleFilterSteps(filter)}
                           role="tab"
                           type="button"
                         >
@@ -3950,7 +4810,7 @@ export function AnalysisScreen({
                       {labelHiddenCount} {labelHiddenCount === 1 ? 'step' : 'steps'} hidden by label{' · '}
                       <button
                         className="analysis-task-link subtle"
-                        onClick={() => setHiddenSegmentTypes(new Set())}
+                        onClick={showAllLabels}
                         type="button"
                       >
                         show all
@@ -4094,7 +4954,16 @@ export function AnalysisScreen({
                 {(() => {
                   const step = stepMenu ? selectedRun.candidates.find((candidate) => candidate.id === stepMenu.id) : undefined;
                   if (!stepMenu || !step) return null;
-                  return <StepMenu context={stepMenuContext(step, stepMenu)} onClose={closeStepMenu} run={selectedRun} x={stepMenu.x} y={stepMenu.y} />;
+                  return (
+                    <StepMenu
+                      context={stepMenuContext(step, stepMenu)}
+                      onClose={closeStepMenu}
+                      pathway={pathway}
+                      run={selectedRun}
+                      x={stepMenu.x}
+                      y={stepMenu.y}
+                    />
+                  );
                 })()}
                 {phaseNaming ? (
                   <PhaseNamePopover

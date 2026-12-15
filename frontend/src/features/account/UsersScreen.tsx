@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { StepthroughMark } from '../../components/StepthroughMark';
+import { AppMenuBar } from '../../components/AppMenuBar';
 import { listUsers } from '../../api';
 import type { AdminUser, ExternalAccountsInfo, ReportFilter } from '../../types';
 import { AddPeoplePanel } from './AddPeoplePanel';
@@ -89,31 +89,30 @@ export function UsersScreen({ currentUserId, external = null, onBack }: UsersScr
   const peopleCount = users.filter((user) => !user.is_builtin).length;
 
   return (
-    <div className="analysis-screen admin-tint">
-      <div className="analysis-stage-shell">
-        <div className="entry-stage-nav">
-          <nav aria-label="pages" className="stage-pill">
-            <StepthroughMark className="stage-pill-mark" />
-            <button className="stage-pill-btn" onClick={onBack} type="button">
+    <div className="analysis-screen admin-tint has-menubar">
+      <AppMenuBar
+        center={<span className="app-menubar-project-text is-muted">administration</span>}
+        left={
+          <nav aria-label="admin pages" className="app-menubar-nav">
+            <button className="app-menubar-item" onClick={onBack} type="button">
               projects
             </button>
-            <span aria-hidden="true" className="stage-pill-sep">·</span>
-            {(['users', 'progress', 'usage', 'traffic', 'settings'] as const).map((page, index) => (
-              <span className="stage-pill-group" key={page}>
-                {index ? <span aria-hidden="true" className="stage-pill-sep">·</span> : null}
-                <button
-                  aria-current={view === page ? 'page' : undefined}
-                  className={`stage-pill-btn ${view === page ? 'stage-pill-btn--active' : ''}`}
-                  disabled={view === page}
-                  onClick={() => setView(page)}
-                  type="button"
-                >
-                  {page}
-                </button>
-              </span>
+            {(['users', 'progress', 'usage', 'traffic', 'settings'] as const).map((page) => (
+              <button
+                aria-current={view === page ? 'page' : undefined}
+                className={`app-menubar-item${view === page ? ' is-active' : ''}`}
+                disabled={view === page}
+                key={page}
+                onClick={() => setView(page)}
+                type="button"
+              >
+                {page}
+              </button>
             ))}
           </nav>
-        </div>
+        }
+      />
+      <div className="analysis-stage-shell">
 
         {view === 'progress' ? <ProgressReport {...reportProps} /> : null}
         {view === 'usage' ? <UsageReport {...reportProps} /> : null}

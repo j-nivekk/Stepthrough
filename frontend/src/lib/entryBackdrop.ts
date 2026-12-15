@@ -1,5 +1,5 @@
 // Start-screen ASCII backdrop state: random and automatic per browser session, with on-browser control via
-// the command bar (/backdrop). Kept strictly in sessionStorage (never in user/app preferences), so each new
+// the command bar (/set backdrop). Kept strictly in sessionStorage (never in user/app preferences), so each new
 // session picks a fresh scene automatically while choices made in the bar stay for the session.
 
 export const BACKDROP_SCENES = ['fields', 'cards', 'trails', 'strips', 'scan', 'topo'] as const;
@@ -106,7 +106,7 @@ export function resetEntryBackdropMemory(): void {
   fallbackState = null;
 }
 
-/** Parse what was typed after /backdrop: empty toggles on/off, or on, off, random, or a scene name. */
+/** Parse what was typed after /set backdrop: empty toggles on/off, or on, off, random, or a scene name. */
 export function parseBackdropArg(raw: string): BackdropCommandArg | null {
   const lower = raw.trim().toLowerCase();
   if (!lower) return 'toggle';
@@ -115,7 +115,7 @@ export function parseBackdropArg(raw: string): BackdropCommandArg | null {
   return null;
 }
 
-/** Apply a /backdrop command to the current browser session and return the updated state + confirmation line. */
+/** Apply a /set backdrop command to the current browser session and return the updated state + confirmation line. */
 export function applyBackdropCommand(
   raw: string,
   rng: () => number = Math.random,

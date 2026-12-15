@@ -4,6 +4,8 @@
 
 import { flushSync } from 'react-dom';
 
+import { movesAtOnce } from './commandRun';
+
 interface ViewTransitionLike {
   finished: Promise<void>;
 }
@@ -16,7 +18,7 @@ function transitionsWelcome(): DocumentWithTransitions | null {
   if (typeof document === 'undefined' || typeof window === 'undefined') return null;
   const doc = document as DocumentWithTransitions;
   if (typeof doc.startViewTransition !== 'function') return null;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
+  if (movesAtOnce()) return null;
   return doc;
 }
 

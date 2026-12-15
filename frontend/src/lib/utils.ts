@@ -1,5 +1,6 @@
 import { absoluteApiUrl } from '../api';
 import type { ExportBundle } from '../types';
+import { scrollMotion } from './commandRun';
 
 /** Where in the window a jump puts its target: in the middle, or at the top when it is too tall for that (a whole run
  *  centred in the window would show the middle of its steps). */
@@ -17,7 +18,7 @@ export function jumpToAnchor(anchorId: string): boolean {
     return false;
   }
   const block = jumpBlock(target.getBoundingClientRect().height, window.innerHeight);
-  target.scrollIntoView({ behavior: 'smooth', block, inline: 'nearest' });
+  target.scrollIntoView({ behavior: scrollMotion(), block, inline: 'nearest' });
   target.focus({ preventScroll: true });
   return true;
 }
