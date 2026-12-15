@@ -5,14 +5,15 @@ import { ActionMenu, type ActionItem } from '../../components/ActionMenu';
 import { MENUBAR_HEIGHT } from '../../components/AppMenuBar';
 import { isPopupStep, popupChange } from '../../components/ScreenChoice';
 import { formatPathwayTime, type PathwayFigure } from '../../lib/pathwayFigure';
+import { movesAtOnce, scrollMotion } from '../../lib/commandRun';
 import { record, type HistoryEntry } from '../../lib/pathwayHistory';
-import { returnTargets, screenName, shorten } from '../../lib/pathwayReturns';
+import { returnTargets, screenName, shorten, type ReturnTarget } from '../../lib/pathwayReturns';
 import { unstackAllChanges, unstackByVisitChanges, unstackStepsChanges } from '../../lib/pathwayUnstack';
 import { screenshotUrl } from '../../lib/screenshots';
 import { candidateCode, candidateIndices, candidatePhrase, pathwayNumber, stepName, stepsPhrase } from '../../lib/stepNumbers';
 import type { CandidateChanges, CandidateFrame, CandidateStatus, Pathway, PathwayPhase, PathwayRowChoice, PathwayScreen, PathwayStep } from '../../types';
 import { translateOf } from './holdPlace';
-import { PathwayPhases } from './PathwayPhases';
+import { PathwayPhases, type PhaseChange } from './PathwayPhases';
 
 /** What the phases panel opens with (a stretch of steps for a new phase, a phase to change, or the list), and where
  *  in the window. */
@@ -49,6 +50,20 @@ export interface PathwayCanvasHandle {
   togglePopupSelected: (on?: boolean) => string | { problem: string };
   renameSelected: (title: string) => string | { problem: string };
   annotateSelected: (notes: string) => string | { problem: string };
+  stackSelected: (target: PathwayScreen | 'auto' | 'together') => Promise<string | { problem: string }>;
+  unstackSelected: (mode: 'default' | 'all' | 'visits') => Promise<string | { problem: string }>;
+  editStepsSelected: () => string | { problem: string };
+  getReturnInfo: () => {
+    step: PathwayStep;
+    what: string;
+    said: string | null | undefined;
+    targets: ReturnTarget[];
+  } | null;
+  setReturnSelected: (target: ReturnTarget | 'none') => Promise<string | { problem: string }>;
+  setRowSelected: (choice: 'automatic' | 'beside' | 'below') => Promise<string | { problem: string }>;
+  openNewPhase: () => void;
+  openPhase: (phase: PathwayPhase) => void;
+  applyPhaseChange: (change: PhaseChange) => Promise<string | { problem: string }>;
 }
 
 interface PathwayCanvasProps {
@@ -140,14 +155,6 @@ interface HoveredMove {
 const DRAG_START = 5;
 /** How wide the menus draw a screen's thumbnail, in CSS pixels (styles.css .pathway-menu-thumb). */
 const MENU_THUMB = 34;
-
-function prefersStill(): boolean {
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-}
 
 function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -306,8 +313,9 @@ export function PathwayCanvas({
     label: string,
     changes: Array<[string, CandidateChanges]>,
     perform?: () => Promise<Array<[string, CandidateChanges]> | void>,
-  ) {
-    if (busy || !changes.length) return;
+  ): Promise<string | { problem: string }> {
+    if (busy) return { problem: 'a pathway update is in progress' };
+    if (!changes.length) return { problem: 'nothing to change here' };
     const before = candidates;
     const entry = record(label, before, changes);
     onPushHistory(entry);
@@ -320,9 +328,12 @@ export function PathwayCanvas({
         }
       } else for (const [id, change] of changes) onUpdateCandidate(id, change);
       say(label);
+      return label;
     } catch (error) {
       onRemoveHistory(entry);
-      say(`could not do that: ${error instanceof Error ? error.message.toLocaleLowerCase() : 'unknown error'}`);
+      const problem = `could not do that: ${error instanceof Error ? error.message.toLocaleLowerCase() : 'unknown error'}`;
+      say(problem);
+      return { problem };
     }
   }
 
@@ -339,6 +350,11 @@ export function PathwayCanvas({
     const underToolbox = !request.at && Boolean(toolbox);
     onPhaseRequest({ ...request, underToolbox, at: request.at ?? (toolbox ? { x: toolbox.left, y: toolbox.bottom + 8 } : lastPoint.current) });
   }
+  const phaseAnchor = () => {
+    if (toolboxRef.current) return undefined;
+    const button = document.querySelector('[data-phases-toggle]')?.getBoundingClientRect();
+    return button ? { x: button.left, y: button.bottom + 6 } : undefined;
+  };
   /** Where the phases panel opened from the toolbox is now: under the toolbox, wherever that has moved to. */
   const [underToolbox, setUnderToolbox] = useState<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
@@ -358,7 +374,7 @@ export function PathwayCanvas({
   const boxLinks = (source: PathwayScreen, target: PathwayScreen): Array<[string, CandidateChanges]> =>
     stepsOf(source).map((step) => [step.source_candidate_id, { screen_link: firstOf(target) }]);
   const stackBox = (source: PathwayScreen, target: PathwayScreen) =>
-    void act(`stacked ${name(source)} onto ${name(target)}`, boxLinks(source, target), async () => {
+    act(`stacked ${name(source)} onto ${name(target)}`, boxLinks(source, target), async () => {
       const link = firstOf(target);
       const changed = await onMerge(firstOf(source), link);
       setSelection({ kind: 'boxes', ids: [link] });
@@ -366,7 +382,7 @@ export function PathwayCanvas({
     });
   const stackTogether = (boxes: PathwayScreen[]) => {
     const [target, ...rest] = [...boxes].sort((a, b) => a.index - b.index);
-    void act(`stacked ${boxes.length} boxes together`, rest.flatMap((source) => boxLinks(source, target)), async () => {
+    return act(`stacked ${boxes.length} boxes together`, rest.flatMap((source) => boxLinks(source, target)), async () => {
       const link = firstOf(target);
       const changed: string[] = [];
       for (const source of rest) changed.push(...(await onMerge(firstOf(source), link)));
@@ -374,24 +390,25 @@ export function PathwayCanvas({
       return changed.map((id): [string, CandidateChanges] => [id, { screen_link: link }]);
     });
   };
-  const moveStep = (steps: PathwayStep[], target: PathwayScreen | 'own' | 'auto') => {
+  const moveStep = (steps: PathwayStep[], target: PathwayScreen | 'own' | 'auto'): Promise<string | { problem: string }> => {
     const first = steps[0];
-    if (!first) return;
+    if (!first) return Promise.resolve({ problem: 'select a step first' });
+    if (busy) return Promise.resolve({ problem: 'a pathway update is in progress' });
     if (target === 'own') {
       const own = screenOf(first.source_candidate_id);
       const allSteps = own ? stepsOf(own) : [];
       if (own && allSteps.length > 1 && steps.length < allSteps.length) {
         const changes = unstackStepsChanges(steps, allSteps, candidateById);
-        if (!changes.length) return;
-        void act(`gave ${numbersOf(steps)} a screen of its own`, changes);
+        if (!changes.length) return Promise.resolve({ problem: 'nothing is stacked here' });
+        const result = act(`gave ${numbersOf(steps)} a screen of its own`, changes);
         setSelection({ kind: 'boxes', ids: [first.source_candidate_id] });
-        return;
+        return result;
       }
     }
     const label =
       target === 'own' ? `gave ${numbersOf(steps)} a screen of its own` : target === 'auto' ? `stacked ${numbersOf(steps)} automatically` : `put ${numbersOf(steps)} on ${name(target)}`;
     const link = target === 'own' ? 'new' : target === 'auto' ? 'auto' : firstOf(target);
-    void act(label, [[first.source_candidate_id, { screen_link: link }]]);
+    return act(label, [[first.source_candidate_id, { screen_link: link }]]);
   };
   const stepMenuLabel = (step: PathwayStep): string => {
     const customTitle = candidateById.get(step.source_candidate_id)?.title?.trim();
@@ -450,21 +467,21 @@ export function PathwayCanvas({
   /** The steps of a box whose screen was chosen (stacked, unstacked or given a screen of its own), not left automatic. */
   const chosenScreens = (screen: PathwayScreen): PathwayStep[] =>
     stepsOf(screen).filter((step) => Boolean(candidateById.get(step.source_candidate_id)?.screen_link));
-  const stackAutomatically = (screen: PathwayScreen) => {
+  const stackAutomatically = (screen: PathwayScreen): Promise<string | { problem: string }> => {
     const changes = chosenScreens(screen).map((step): [string, CandidateChanges] => [step.source_candidate_id, { screen_link: 'auto' }]);
-    if (!changes.length) return;
-    void act(`stacked ${name(screen)} automatically`, changes);
+    if (!changes.length) return Promise.resolve({ problem: `${name(screen)} is already stacked automatically` });
+    return act(`stacked ${name(screen)} automatically`, changes);
   };
-  const unstackAll = (screen: PathwayScreen) => {
+  const unstackAll = (screen: PathwayScreen): Promise<string | { problem: string }> => {
     const steps = stepsOf(screen);
     const changes = unstackAllChanges(steps, candidateById);
-    if (!changes.length) return;
-    void act(`unstacked all ${steps.length} steps of ${name(screen)}`, changes);
+    if (!changes.length) return Promise.resolve({ problem: 'nothing is stacked here' });
+    return act(`unstacked all ${steps.length} steps of ${name(screen)}`, changes);
   };
-  const unstackByVisit = (screen: PathwayScreen) => {
+  const unstackByVisit = (screen: PathwayScreen): Promise<string | { problem: string }> => {
     const changes = unstackByVisitChanges(screen, stepById, candidateById);
-    if (!changes.length) return;
-    void act(`unstacked ${name(screen)} by visit`, changes);
+    if (!changes.length) return Promise.resolve({ problem: 'nothing is stacked here' });
+    return act(`unstacked ${name(screen)} by visit`, changes);
   };
   const unstackOneStep = (screen: PathwayScreen, step: PathwayStep) => {
     const changes = unstackStepsChanges([step], stepsOf(screen), candidateById);
@@ -477,13 +494,13 @@ export function PathwayCanvas({
     if (!steps.length) return;
     setSelection({ kind: 'step', ids: [steps[0].source_candidate_id] });
   };
-  const chooseRow = (screen: PathwayScreen, value: 'auto' | PathwayRowChoice) => {
+  const chooseRow = (screen: PathwayScreen, value: 'auto' | PathwayRowChoice): Promise<string | { problem: string }> => {
     const first = firstOf(screen);
     // a say left on another step of the box would still count after this one's
     const leftOver = stepsOf(screen)
       .filter((step) => step.source_candidate_id !== first && candidateById.get(step.source_candidate_id)?.pathway_row)
       .map((step): [string, CandidateChanges] => [step.source_candidate_id, { pathway_row: 'auto' }]);
-    void act(
+    return act(
       `moved ${name(screen)} ${value === 'below' ? 'to a row below' : value === 'continue' ? 'onto its row' : 'back to its automatic row'}`,
       [[first, { pathway_row: value }], ...leftOver],
     );
@@ -564,6 +581,11 @@ export function PathwayCanvas({
     return list;
   }
 
+  const setReturn = (step: PathwayStep, what: string, target: ReturnTarget | 'none') =>
+    target === 'none'
+      ? act(`took the return from ${what} away`, [[step.source_candidate_id, { returns_to: 'auto' }]])
+      : act(`${what} returns to ${target.name}`, [[step.source_candidate_id, { returns_to: target.id }]]);
+
   /**
    * Where the user went back to after a step, when nothing shows it: the screens seen before, the latest first. The
    * trip is then a detour, and what follows leaves from the screen they went back to.
@@ -576,11 +598,11 @@ export function PathwayCanvas({
         label: target.label,
         hint: target.current ? '✓' : undefined,
         thumb: target.imageUrl ? screenshotUrl(target.imageUrl, MENU_THUMB) : undefined,
-        run: () => void act(`${what} returns to ${target.name}`, [[step.source_candidate_id, { returns_to: target.id }]]),
+        run: () => void setReturn(step, what, target),
       }),
     );
     if (said && items.length) {
-      items.unshift({ label: 'no return', run: () => void act(`took the return from ${what} away`, [[step.source_candidate_id, { returns_to: 'auto' }]]) });
+      items.unshift({ label: 'no return', run: () => void setReturn(step, what, 'none') });
       if (items[1]) items[1].divider = true;
     }
     return items;
@@ -594,6 +616,31 @@ export function PathwayCanvas({
   const returnItemsOfSteps = (steps: PathwayStep[]): ActionItem[] => {
     const last = steps.slice(-1)[0];
     return returnItems(last, last ? numbersOf([last]) : '');
+  };
+  const selectedReturnInfo = () => {
+    if (selectedBoxes.length === 1) {
+      const box = selectedBoxes[0];
+      const last = lastStepOf(box);
+      if (!last) return null;
+      const what = box.visits.length > 1 ? `${name(box)} (after ${numbersOf([last])})` : name(box);
+      return {
+        step: last,
+        what,
+        said: candidateById.get(last.source_candidate_id)?.returns_to,
+        targets: returnTargets(pathway, last.source_candidate_id, leaveOut),
+      };
+    }
+    if (selectedSteps.length) {
+      const last = selectedSteps.slice(-1)[0];
+      if (!last) return null;
+      return {
+        step: last,
+        what: numbersOf([last]),
+        said: candidateById.get(last.source_candidate_id)?.returns_to,
+        targets: returnTargets(pathway, last.source_candidate_id, leaveOut),
+      };
+    }
+    return null;
   };
   /** ", then back to Screen 7", for the status line. */
   const backNote = (step: PathwayStep | undefined): string => {
@@ -886,14 +933,15 @@ export function PathwayCanvas({
     return () => observer.disconnect();
   }, [measure]);
 
-  // Boxes that moved in a new layout glide to their new place; nothing moves for those who asked for less motion.
+  // Boxes that moved in a new layout glide to their new place; nothing moves for those who asked for less motion, or
+  // when a command caused the change.
   const placesRef = useRef<Map<string, [number, number]>>(new Map());
   useLayoutEffect(() => {
     const figure = figureRef.current;
     if (!figure) return;
     const previous = placesRef.current;
     const next = new Map<string, [number, number]>();
-    const still = prefersStill();
+    const still = movesAtOnce();
     for (const group of figure.querySelectorAll('[data-screen]')) {
       const screen = screenById.get(group.getAttribute('data-screen') ?? '');
       const at = translateOf(group);
@@ -1019,7 +1067,7 @@ export function PathwayCanvas({
     setJumpPulse({ screenId: target.id, key: Date.now() });
     const element = figureRef.current?.querySelector(`[data-screen="${CSS.escape(target.id)}"]`);
     if (element) {
-      element.scrollIntoView({ behavior: prefersStill() ? 'auto' : 'smooth', block: 'center', inline: 'center' });
+      element.scrollIntoView({ behavior: scrollMotion(), block: 'center', inline: 'center' });
     }
     if (announce) onSay(`jumped to ${name(target)}`);
   }, [firstOf, name, onSay]);
@@ -1039,7 +1087,7 @@ export function PathwayCanvas({
       setJumpPulse({ screenId: target.id, key: Date.now() });
       const element = figureRef.current?.querySelector(`[data-screen="${CSS.escape(target.id)}"]`);
       if (element) {
-        element.scrollIntoView({ behavior: prefersStill() ? 'auto' : 'smooth', block: 'center', inline: 'center' });
+        element.scrollIntoView({ behavior: scrollMotion(), block: 'center', inline: 'center' });
       }
       return true;
     },
@@ -1141,6 +1189,52 @@ export function PathwayCanvas({
         onUpdateCandidate(candidate.id, { notes: value.trim(), previous_notes: candidate.notes ?? '' });
         say(`annotated ${labelTarget}`);
         return `annotated ${labelTarget}`;
+      },
+      stackSelected: (target) => {
+        if (target === 'together') return stackTogether(selectedBoxes);
+        if (target === 'auto') {
+          return selectedBoxes.length === 1 ? stackAutomatically(selectedBoxes[0]) : moveStep(selectedSteps, 'auto');
+        }
+        return selectedBoxes.length === 1 ? stackBox(selectedBoxes[0], target) : moveStep(selectedSteps, target);
+      },
+      unstackSelected: (mode) => {
+        if (selectedSteps.length && mode === 'default') return moveStep(selectedSteps, 'own');
+        const box = selectedBoxes.length === 1 ? selectedBoxes[0] : selectedSteps[0] ? screenOf(selectedSteps[0].source_candidate_id) : undefined;
+        if (!box) return Promise.resolve({ problem: 'nothing is stacked here' });
+        return mode === 'visits' ? unstackByVisit(box) : unstackAll(box);
+      },
+      editStepsSelected: () => {
+        const box = selectedBoxes[0];
+        if (!box) return { problem: 'select one stacked box first' };
+        editStepsOf(box);
+        return `editing steps of ${name(box)}`;
+      },
+      getReturnInfo: selectedReturnInfo,
+      setReturnSelected: (target) => {
+        const info = selectedReturnInfo();
+        if (!info) return Promise.resolve({ problem: 'select one box or step first' });
+        return setReturn(info.step, info.what, target);
+      },
+      setRowSelected: (choice) => {
+        const box = selectedBoxes[0];
+        if (!box) return Promise.resolve({ problem: 'select one box first' });
+        return chooseRow(box, choice === 'automatic' ? 'auto' : choice === 'beside' ? 'continue' : 'below');
+      },
+      openNewPhase: () => {
+        const steps = selectedBoxes.length ? selectedBoxes.flatMap(stepsOf) : selectedSteps.length ? selectedSteps : pathway.steps.slice(0, 1);
+        const numbers = steps.map((step) => step.step_index);
+        if (!numbers.length) return;
+        openPhases({ from: Math.min(...numbers), to: Math.max(...numbers), at: phaseAnchor() });
+      },
+      openPhase: (phase) => openPhases({ phase, at: phaseAnchor() }),
+      applyPhaseChange: async (change) => {
+        if (busy) return { problem: 'a pathway update is in progress' };
+        try {
+          await setPhase(change.payload, change.label);
+          return change.label;
+        } catch (error) {
+          return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not save the phase' };
+        }
       },
     };
     return () => {

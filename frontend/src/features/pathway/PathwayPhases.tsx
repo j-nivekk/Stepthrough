@@ -3,9 +3,65 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatPathwayTime } from '../../lib/pathwayFigure';
 import { pathwayNumber, stretchName } from '../../lib/stepNumbers';
 import { isCommandBarInput } from '../../lib/utils';
-import type { Pathway, PathwayPhase } from '../../types';
+import type { Pathway, PathwayPhase, PathwayStep } from '../../types';
 import type { PhaseSteps } from '../../api';
 import type { PhaseRequest } from './PathwayCanvas';
+
+export interface PhaseChange {
+  payload: PhaseSteps & { name: string; replacing?: PhaseSteps | null };
+  label: string;
+}
+
+/** Step range text for a stretch of step indices, using the figure's numbering. */
+export function phaseStepsLabel(steps: PathwayStep[], from: number, to: number, leaveOut: boolean): string {
+  const numberAt = (index: number): string => {
+    const step = steps.find((item) => item.step_index === index);
+    return step ? pathwayNumber(step, leaveOut) : String(index);
+  };
+  return stretchName(numberAt(from), numberAt(to));
+}
+
+/** Payload and undo label for saving a new, changed or renamed phase. */
+export function buildPhaseSave(
+  steps: PathwayStep[],
+  draft: { name: string; from: number; to: number; replacing?: PathwayPhase | null },
+  leaveOut: boolean,
+): PhaseChange | null {
+  const name = draft.name.trim();
+  if (!name) return null;
+  const first = steps.find((step) => step.step_index === draft.from);
+  const last = steps.find((step) => step.step_index === draft.to);
+  if (!first || !last) return null;
+  const stretch = stretchName(pathwayNumber(first, leaveOut), pathwayNumber(last, leaveOut));
+  const replacing = draft.replacing ?? null;
+  const label = !replacing
+    ? `named ${stretch} ${name}`
+    : replacing.name === name
+      ? `changed the phase ${name} to ${stretch}`
+      : `renamed the phase ${replacing.name} to ${name}, ${stretch}`;
+  const wasFirst = replacing ? steps.find((step) => step.step_id === replacing.first_step_id) : undefined;
+  const wasLast = replacing ? steps.find((step) => step.step_id === replacing.last_step_id) : undefined;
+  return {
+    payload: {
+      name,
+      first_step: first.source_candidate_id,
+      last_step: last.source_candidate_id,
+      replacing: wasFirst && wasLast ? { first_step: wasFirst.source_candidate_id, last_step: wasLast.source_candidate_id } : null,
+    },
+    label,
+  };
+}
+
+/** Payload and undo label for removing a phase. */
+export function buildPhaseRemove(steps: PathwayStep[], phase: PathwayPhase): PhaseChange | null {
+  const first = steps.find((step) => step.step_id === phase.first_step_id);
+  const last = steps.find((step) => step.step_id === phase.last_step_id);
+  if (!first || !last) return null;
+  return {
+    payload: { name: '', first_step: first.source_candidate_id, last_step: last.source_candidate_id },
+    label: `took the phase ${phase.name} away`,
+  };
+}
 
 interface PathwayPhasesProps {
   pathway: Pathway;
@@ -117,43 +173,24 @@ export function PathwayPhases({ pathway, request, at, onClose, disabled, onSet, 
     };
   }, [onClose]);
 
-  async function send(name: string, label: string, replacing?: Draft['phase']) {
-    if (!draft) return;
-    const first = byIndex.get(draft.from);
-    const last = byIndex.get(draft.to);
-    if (!first || !last) return;
-    const wasFirst = replacing ? steps.find((step) => step.step_id === replacing.first_step_id) : undefined;
-    const wasLast = replacing ? steps.find((step) => step.step_id === replacing.last_step_id) : undefined;
+  async function applyChange(change: PhaseChange, fallbackError: string) {
     setSaving(true);
     setError('');
     try {
-      await onSet(
-        {
-          name,
-          first_step: first.source_candidate_id,
-          last_step: last.source_candidate_id,
-          replacing: wasFirst && wasLast ? { first_step: wasFirst.source_candidate_id, last_step: wasLast.source_candidate_id } : null,
-        },
-        label,
-      );
+      await onSet(change.payload, change.label);
       setDraft(null);
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message.toLocaleLowerCase() : 'could not save the phase.');
+      setError(saveError instanceof Error ? saveError.message.toLocaleLowerCase() : fallbackError);
     } finally {
       setSaving(false);
     }
   }
 
   function save() {
-    if (!draft || !draft.name.trim()) return;
-    const name = draft.name.trim();
-    const stretch = stepsLabel(draft.from, draft.to);
-    const label = !draft.phase
-      ? `named ${stretch} ${name}`
-      : draft.phase.name === name
-        ? `changed the phase ${name} to ${stretch}`
-        : `renamed the phase ${draft.phase.name} to ${name}, ${stretch}`;
-    void send(name, label, draft.phase);
+    if (!draft) return;
+    const change = buildPhaseSave(steps, { name: draft.name, from: draft.from, to: draft.to, replacing: draft.phase }, leaveOut);
+    if (!change) return;
+    void applyChange(change, 'could not save the phase.');
   }
 
   function remove() {
@@ -161,21 +198,11 @@ export function PathwayPhases({ pathway, request, at, onClose, disabled, onSet, 
     const phase = draft.phase;
     const first = steps.find((step) => step.step_id === phase.first_step_id);
     const last = steps.find((step) => step.step_id === phase.last_step_id);
-    if (!first || !last) return;
+    const change = buildPhaseRemove(steps, phase);
+    if (!first || !last || !change) return;
     // the stretch the phase has, whatever the draft says now
     setDraft({ ...draft, from: first.step_index, to: last.step_index });
-    void (async () => {
-      setSaving(true);
-      setError('');
-      try {
-        await onSet({ name: '', first_step: first.source_candidate_id, last_step: last.source_candidate_id }, `took the phase ${phase.name} away`);
-        setDraft(null);
-      } catch (removeError) {
-        setError(removeError instanceof Error ? removeError.message.toLocaleLowerCase() : 'could not remove the phase.');
-      } finally {
-        setSaving(false);
-      }
-    })();
+    void applyChange(change, 'could not remove the phase.');
   }
 
   // Other phases the draft would take steps from, so that is said before it happens.

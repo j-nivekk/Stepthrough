@@ -31,7 +31,7 @@ function prefersReducedMotion(): boolean {
 
 /** Animated ASCII backdrop shared across the start and import screens (login, set-password, projects, import).
  *  Picks one of six scenes automatically per browser session, continues seamlessly across those screens,
- *  and can be switched or toggled for the session via `/backdrop` in the command bar. */
+ *  and can be switched or toggled for the session via `/set backdrop` in the command bar. */
 export function EntryBackdrop() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [backdrop, setBackdrop] = useState<EntryBackdropState>(() => getEntryBackdropState());

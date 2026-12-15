@@ -11,6 +11,7 @@ import { CandidateGallery } from '../../components/CandidateGallery';
 import { EditableName } from '../../components/EditableName';
 import {
   activeRunStatuses,
+  analysisTaskFilters,
   candidateFilters,
   candidateMatchesFilter,
   candidateMatchesLabels,
@@ -38,7 +39,7 @@ import {
 } from '../../lib/formatters';
 import { summarizeRunReview } from '../../lib/taskGroups';
 import { useCommands, type CommandHandlers } from '../../lib/commandRegistry';
-import { argNumber, parseFrames, parseTime, type CommandHandler } from '../../lib/commands';
+import { argNumber, parseFrames, parseRename, parseStepList, parseTime, type CommandHandler } from '../../lib/commands';
 import { pathwayQueryOptions } from '../../lib/pathwayQuery';
 import { loadPathwayView, savePathwayView, type PathwayView } from '../../lib/pathwayView';
 import {
@@ -64,8 +65,10 @@ import {
   formatPlaybackTimestamp,
   isCommandBarInput,
   isEditableElement,
+  joinFilename,
   jumpToAnchor,
   normalizeZipFilename,
+  splitFilename,
   clampInteger,
 } from '../../lib/utils';
 import { clickSelection, invertSelection, keepShown, selectionState } from '../../lib/stepSelection';
@@ -91,6 +94,7 @@ import { AnalysisVideosPanel } from './components/AnalysisVideosPanel';
 import { LayoutSwitch } from './components/LayoutSwitch';
 import { RunComparison, type CarryOverPair } from './components/RunComparison';
 import { RunTextControl } from './components/RunTextControl';
+import { IgnoreAreasOpenRefContext } from './components/StableParametersSection';
 import { WhatsNewTour, whatsNewDue } from '../../components/WhatsNewTour';
 import { StepMenu } from './components/StepMenu';
 import { defaultComparisonPair } from '../../lib/runComparison';
@@ -164,7 +168,7 @@ export interface AnalysisScreenProps {
   ) => Promise<string[]>;
   onCreateManualCandidate: (runId: string, timestampMs: number) => Promise<CandidateFrame>;
   onCreateManualRun: (recordingId: string) => Promise<RunSummary>;
-  onDeleteRecording: (recordingId: string, filename: string) => void;
+  onDeleteRecording: (recordingId: string, filename: string) => Promise<boolean> | void;
   onDropFiles: (files: FileList | File[]) => void;
   /** Videos of the project still on their way in, and how to stop one. */
   uploads: ImportQueueItem[];
@@ -183,7 +187,7 @@ export interface AnalysisScreenProps {
   onRenameRun: (runId: string, name: string, previousName: string) => Promise<void>;
   onResetToProjectDefaults: () => void;
   onResetToUniversalDefaults: () => void;
-  onRestoreFactorySettings: () => void;
+  onRestoreFactorySettings: () => Promise<boolean> | void;
   /** Brings the review of one run over to another run of the same recording; resolves once it is in. */
   onCarryOverReview: (sourceRunId: string, targetRunId: string, pairs: CarryOverPair[]) => Promise<boolean>;
   carryOverPending: boolean;
@@ -458,6 +462,7 @@ export function AnalysisScreen({
     [stepAreaRef, toolbarStuckRef],
   );
   const parameterColumnRef = useRef<HTMLElement | null>(null);
+  const openAreasRef = useRef<(() => void) | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const presetMenuRef = useRef<HTMLDivElement | null>(null);
   const resetMenuRef = useRef<HTMLDivElement | null>(null);
@@ -652,8 +657,10 @@ export function AnalysisScreen({
   const stepThumb = stepThumbBox(stepSize, stepAspect);
   const gallerySizing = galleryLayoutSizing(stepLayout.size, stepAspect);
   const stepSliderValue = clampStepSize(stepSize);
+  // Do not write a peeked view or size to storage; the undo clears this flag before the next save.
+  const peekingLayoutRef = useRef(false);
   useEffect(() => {
-    saveStepLayout(stepLayout);
+    if (!peekingLayoutRef.current) saveStepLayout(stepLayout);
   }, [stepLayout]);
   const scrubDurationMs = previewRecording?.duration_ms ?? selectedRecordingSummary?.duration_ms ?? 0;
   // Hover clips and "play from here" use the selected run's recording; the ring follows the preview.
@@ -1391,17 +1398,24 @@ export function AnalysisScreen({
     }
   }
 
-  function handleApplyImportedPreset() {
-    const parseResult = parseRunPresetText(presetImportDraft);
+  function applyPresetText(text: string): string | null {
+    const parseResult = parseRunPresetText(text);
     if ('error' in parseResult) {
-      setPresetImportError(parseResult.error);
-      return;
+      return parseResult.error;
     }
 
     onApplyImportedPreset(parseResult.settings);
     setPresetImportDraft('');
     setPresetImportError('');
     closePopover();
+    return null;
+  }
+
+  function handleApplyImportedPreset() {
+    const error = applyPresetText(presetImportDraft);
+    if (error) {
+      setPresetImportError(error);
+    }
   }
 
   function toggleTaskSelection(runId: string) {
@@ -1935,6 +1949,60 @@ export function AnalysisScreen({
     if (recordingId) handleReviewTaskOutputs(recordingId, runId);
   }
 
+  function handleCloseComparison() {
+    setComparison(null);
+  }
+
+  async function handleCarryOverComparison(sourceRunId: string, targetRunId: string, pairs: CarryOverPair[]): Promise<boolean> {
+    const done = await onCarryOverReview(sourceRunId, targetRunId, pairs);
+    if (done) leaveComparisonFor(targetRunId);
+    return done;
+  }
+
+  function handleFilterSteps(filter: CandidateFilter) {
+    if (filter === activeCandidateFilter) return;
+    // the steps that stay move to their new places, the others fade (where the browser can)
+    moveCardsWithTransition(
+      () => document.getElementById('analysis-candidate-review'),
+      '.candidate-card, .candidate-row',
+      () => setActiveCandidateFilter(filter),
+    );
+  }
+
+  function setSegmentTypeHidden(type: string, hidden: boolean) {
+    setHiddenSegmentTypes((previous) => {
+      const next = new Set(previous);
+      if (hidden) next.add(type);
+      else next.delete(type);
+      return next;
+    });
+  }
+
+  function toggleSegmentTypeHidden(type: string) {
+    setHiddenSegmentTypes((previous) => {
+      const next = new Set(previous);
+      if (next.has(type)) next.delete(type);
+      else next.add(type);
+      return next;
+    });
+  }
+
+  function showAllLabels() {
+    setHiddenSegmentTypes(new Set());
+  }
+
+  const legendLabels = useMemo(
+    () =>
+      canShowTimeline
+        ? transitionLabels.filter(
+            ({ type }) =>
+              candidateTimelineSegments.some((segment) => segment.type === type) ||
+              previewTimelineSegments.some((segment) => segment.type === type),
+          )
+        : [],
+    [canShowTimeline, candidateTimelineSegments, previewTimelineSegments],
+  );
+
   function handleEnterTaskSelectMode() {
     setTaskSelectMode(true);
     setSelectedTaskRunIds([]);
@@ -2285,8 +2353,8 @@ export function AnalysisScreen({
     return stepName(step);
   }
 
-  const runChoices = () =>
-    recordingRuns.flatMap((item) => {
+  const runChoicesFor = (items: AnalysisTaskItem[], suggestWhen?: (item: AnalysisTaskItem) => boolean) =>
+    items.flatMap((item) => {
       const review = summarizeRunReview(item.run);
       const title = runTitleOf(item.run);
       const number = runNumberOf(item.run);
@@ -2296,6 +2364,7 @@ export function AnalysisScreen({
         item.run.status === 'completed' && review
           ? `${review.reviewed} of ${review.total} reviewed`
           : item.run.status.replace('_', ' ');
+      const suggest = suggestWhen ? suggestWhen(item) : true;
       const numbered =
         number === undefined
           ? []
@@ -2304,9 +2373,15 @@ export function AnalysisScreen({
               { value: `#${number}`, suggest: false },
             ];
       return duplicate || title === numberLabel
-        ? [{ value: numberLabel, note: duplicate ? `${title}, ${progress}` : progress }, ...numbered]
-        : [{ value: title, note: `${numberLabel}, ${progress}` }, ...numbered, { value: numberLabel, suggest: false }];
+        ? [{ value: numberLabel, note: duplicate ? `${title}, ${progress}` : progress, ...(suggest ? {} : { suggest: false }) }, ...numbered]
+        : [
+            { value: title, note: `${numberLabel}, ${progress}`, ...(suggest ? {} : { suggest: false }) },
+            ...numbered,
+            { value: numberLabel, suggest: false },
+          ];
     });
+
+  const runChoices = () => runChoicesFor(recordingRuns);
 
   function resolveRecordingRun(value: string): AnalysisTaskItem | null {
     const trimmed = value.trim();
@@ -2321,6 +2396,196 @@ export function AnalysisScreen({
           : undefined) ?? null
     );
   }
+
+  function adjacentVideo(direction: 1 | -1): RecordingSummary | { problem: string } {
+    if (!recordings.length) return { problem: 'this project has no videos' };
+    const at = recordings.findIndex((entry) => entry.id === selectedRecordingId);
+    const index = at < 0 ? (direction > 0 ? 0 : recordings.length - 1) : at + direction;
+    const target = recordings[index];
+    if (!target) return { problem: direction > 0 ? 'this is the last video' : 'this is the first video' };
+    return target;
+  }
+
+  function videoStepHandler(direction: 1 | -1): CommandHandler {
+    return {
+      check: () => {
+        const target = adjacentVideo(direction);
+        return 'problem' in target ? target.problem : null;
+      },
+      describe: () => {
+        const target = adjacentVideo(direction);
+        return 'problem' in target ? null : target.filename;
+      },
+      run: () => {
+        const target = adjacentVideo(direction);
+        if ('problem' in target) return target;
+        onSelectRecording(target.id);
+        if (setupFolded) window.setTimeout(() => jumpToAnchor('analysis-run-detail'), 0);
+        return `selected ${target.filename}`;
+      },
+    };
+  }
+
+  function peekValue<T>(was: T, next: T, set: (value: T) => void): (() => void) | null {
+    if (was === next) return null;
+    set(next);
+    return () => set(was);
+  }
+
+  function peekLayout<K extends 'view' | 'size'>(key: K, next: StepLayout[K]): (() => void) | null {
+    const was = stepLayout[key];
+    if (was === next) return null;
+    peekingLayoutRef.current = true;
+    setStepLayout((current) => ({ ...current, [key]: next }));
+    return () => {
+      peekingLayoutRef.current = false;
+      setStepLayout((current) => ({ ...current, [key]: was }));
+    };
+  }
+
+  const selectedRunTask = selectedRun
+    ? analysisTaskItems.find((entry) => entry.run.id === selectedRun.summary.id) ?? null
+    : null;
+
+  function resolveDeleteVideo(name: string): RecordingSummary | { problem: string } {
+    const trimmed = name.trim();
+    return (trimmed ? namedVideo(trimmed) : selectedRecordingSummary) ?? { problem: 'select a video or name one to delete' };
+  }
+
+  function resolveRenameVideo(arg: string): { recording: RecordingSummary; nextFilename: string } | { problem: string } {
+    const { which, name } = parseRename(arg, (candidate) => recordings.some((entry) => entry.filename === candidate));
+    const recording = which ? namedVideo(which) : selectedRecordingSummary;
+    if (!recording) return { problem: 'select a video or name one to rename' };
+    if ('problem' in recording) return recording;
+    const { extension } = splitFilename(recording.filename);
+    const trimmed = name.trim();
+    const nextBase =
+      extension && trimmed.toLowerCase().endsWith(extension.toLowerCase())
+        ? trimmed.slice(0, -extension.length).trim()
+        : trimmed;
+    if (!nextBase) return { problem: 'give a new name' };
+    return { recording, nextFilename: joinFilename(nextBase, extension) };
+  }
+
+  function resolveRenameRun(
+    arg: string,
+  ): { item: AnalysisTaskItem; nextName: string; previousName: string; numberLabel: string } | { problem: string } {
+    const { which, name } = parseRename(arg, (candidate) => resolveRecordingRun(candidate) !== null);
+    const item = which ? resolveRecordingRun(which) : selectedRunTask;
+    if (!item) return { problem: which ? `there is no run ${which} of this video` : 'open a run or name one to rename' };
+    if (runsBusyElsewhere.includes(item.run.id)) return { problem: `${runTitleOf(item.run)} is busy in another browser` };
+    const trimmed = name.trim();
+    if (!trimmed) return { problem: 'give a new name' };
+    const numberLabel = formatRunNumber(item.run, runNumberOf(item.run));
+    const nextName = trimmed === numberLabel ? '' : trimmed;
+    const previousName = item.run.name?.trim() ?? '';
+    return { item, nextName, previousName, numberLabel };
+  }
+
+  function resolveDuplicateRun(value: string): AnalysisTaskItem | { problem: string } {
+    if (duplicateRunPending) return { problem: 'a run is being duplicated' };
+    const trimmed = value.trim();
+    const item = trimmed ? resolveRecordingRun(trimmed) : selectedRunTask;
+    if (!item) return { problem: trimmed ? `there is no run ${trimmed} of this video` : 'open a run or name one to duplicate' };
+    if (item.run.status !== 'completed') return { problem: 'only completed runs can be duplicated' };
+    if (runsBusyElsewhere.includes(item.run.id)) return { problem: `${runTitleOf(item.run)} is busy in another browser` };
+    return item;
+  }
+
+  const abortableRecordingRuns = recordingRuns.filter((item) => item.run.is_abortable);
+  const allAbortableRuns = analysisTaskItems.filter((item) => item.run.is_abortable);
+
+  function resolveStopRun(value: string): AnalysisTaskItem | { problem: string } {
+    if (abortRunPending) return { problem: 'a run is already being stopped' };
+    const trimmed = value.trim();
+    let item: AnalysisTaskItem | null = null;
+    if (trimmed) {
+      item = resolveRecordingRun(trimmed);
+      if (!item) return { problem: `there is no run ${trimmed} of this video` };
+      if (!item.run.is_abortable) return { problem: `${runTitleOf(item.run)} is not going` };
+    } else if (selectedRun?.summary.is_abortable) {
+      item = selectedRunTask;
+    } else if (abortableRecordingRuns.length === 1) {
+      item = abortableRecordingRuns[0];
+    } else if (allAbortableRuns.length === 1) {
+      item = allAbortableRuns[0];
+    } else if (abortableRecordingRuns.length > 1 || allAbortableRuns.length > 1) {
+      return { problem: 'more than one run is going: name which one to stop' };
+    } else {
+      return { problem: 'no run is going' };
+    }
+    if (!item) return { problem: 'no run is going' };
+    if (runsBusyElsewhere.includes(item.run.id)) return { problem: `${runTitleOf(item.run)} is busy in another browser` };
+    return item;
+  }
+
+  function resolveDetailsRun(value: string): AnalysisTaskItem | { problem: string } {
+    const trimmed = value.trim();
+    const item = trimmed ? resolveRecordingRun(trimmed) : selectedRunTask;
+    if (!item) return { problem: trimmed ? `there is no run ${trimmed} of this video` : 'open a run or name one' };
+    return item;
+  }
+
+  const selectableRuns = (selectedRecordingId ? recordingRuns : analysisTaskItems).filter(
+    (item) => !runsBusyElsewhere.includes(item.run.id),
+  );
+
+  function resolveSelectRuns(arg: string): { kind: 'none' } | { kind: 'select'; runIds: string[] } | { problem: string } {
+    const usage = 'give run numbers (as 2, 1-3, 1 4), all, completed or none';
+    const trimmed = arg.trim();
+    const lower = trimmed.toLowerCase();
+    if (!trimmed) return { problem: usage };
+    if (lower === 'none') return { kind: 'none' };
+    if (lower === 'all') {
+      if (!selectableRuns.length) return { problem: 'there are no runs to select' };
+      return { kind: 'select', runIds: selectableRuns.map((item) => item.run.id) };
+    }
+    if (lower === 'completed') {
+      const done = selectableRuns.filter((item) => item.run.status === 'completed');
+      if (!done.length) return { problem: 'there are no completed runs to select' };
+      return { kind: 'select', runIds: done.map((item) => item.run.id) };
+    }
+    if (!recordingRuns.length) return { problem: 'the selected video has no runs' };
+    const numbers = parseStepList(trimmed.replace(/#(\d+)/g, '$1'));
+    if (!numbers) return { problem: usage };
+    const matched: AnalysisTaskItem[] = [];
+    const missing: number[] = [];
+    for (const number of numbers) {
+      const found = recordingRuns.find((item) => runNumberOf(item.run) === number);
+      if (found) matched.push(found);
+      else missing.push(number);
+    }
+    if (missing.length) {
+      return {
+        problem:
+          missing.length === 1
+            ? `there is no run #${missing[0]} of this video`
+            : `there are no runs ${missing.map((n) => `#${n}`).join(', ')} of this video`,
+      };
+    }
+    const busy = matched.find((item) => runsBusyElsewhere.includes(item.run.id));
+    if (busy) return { problem: `${runTitleOf(busy.run)} is busy in another browser` };
+    return { kind: 'select', runIds: matched.map((item) => item.run.id) };
+  }
+
+  const legendLabel = (value: string) =>
+    legendLabels.find((item) => item.label.toLowerCase() === value.trim().toLowerCase());
+  const absentLabelChoices = () => {
+    const legendSet = new Set(legendLabels.map((entry) => entry.type));
+    return transitionLabels.filter((entry) => !legendSet.has(entry.type)).map(({ label }) => ({ value: label, suggest: false }));
+  };
+
+  function resolvePlayFromStep(value: string): CandidateFrame | { problem: string } {
+    if (!value.trim()) return activeCandidate ?? { problem: 'no step is active' };
+    const found = commandSteps(value, true);
+    return 'problem' in found ? found : found.steps[0];
+  }
+
+  const canStopReading = Boolean(
+    selectedRun && !selectedRunStale && !comparison && canReviewCandidates && isCompletedReview && textNotice?.action?.does === 'stop',
+  );
+  const canDuplicateAnyRun =
+    recordingRuns.some((item) => item.run.status === 'completed') || selectedRun?.summary.status === 'completed';
 
   function resolveDeleteRuns(value: string): { runIds: string[]; label: string } | { problem: string } {
     const trimmed = value.trim();
@@ -2362,6 +2627,55 @@ export function AnalysisScreen({
         return `selected ${recording.filename}`;
       },
     } : undefined,
+    nextvideo: recordings.length ? videoStepHandler(1) : undefined,
+    prevvideo: recordings.length ? videoStepHandler(-1) : undefined,
+    renamevideo: recordings.length
+      ? {
+          current: () => selectedRecordingSummary?.filename ?? null,
+          check: (arg) => {
+            const found = resolveRenameVideo(arg);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (arg) => {
+            const found = resolveRenameVideo(arg);
+            if ('problem' in found) return null;
+            return found.nextFilename === found.recording.filename
+              ? `already named ${found.recording.filename}`
+              : `rename ${found.recording.filename} to ${found.nextFilename}`;
+          },
+          run: async (arg) => {
+            const found = resolveRenameVideo(arg);
+            if ('problem' in found) return found;
+            if (found.nextFilename === found.recording.filename) return `already named ${found.recording.filename}`;
+            try {
+              await onRenameRecording(found.recording.id, found.nextFilename, found.recording.filename);
+              return `renamed ${found.recording.filename} to ${found.nextFilename}`;
+            } catch (error) {
+              return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not rename the video' };
+            }
+          },
+        }
+      : undefined,
+    deletevideo: recordings.length
+      ? {
+          choices: videoChoices,
+          current: () => selectedRecordingSummary?.filename ?? null,
+          check: (name) => {
+            const found = resolveDeleteVideo(name);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (name) => {
+            const found = resolveDeleteVideo(name);
+            return 'problem' in found ? null : `delete ${found.filename}`;
+          },
+          run: async (name) => {
+            const found = resolveDeleteVideo(name);
+            if ('problem' in found) return found;
+            const deleted = await onDeleteRecording(found.id, found.filename);
+            return deleted ? `deleted ${found.filename}` : undefined;
+          },
+        }
+      : undefined,
     preview: recordings.length ? {
       choices: videoChoices,
       current: () => selectedRecordingSummary?.filename ?? previewRecording?.filename ?? null,
@@ -2402,6 +2716,159 @@ export function AnalysisScreen({
               if (!item) return { problem: `there is no run ${value} of this video` };
             }
             return openRun(item);
+          },
+        }
+      : undefined,
+    details: recordingRuns.length || selectedRun
+      ? {
+          choices: runChoices,
+          current: () => (selectedRun ? runTitleOf(selectedRun.summary) : null),
+          check: (value) => {
+            const found = resolveDetailsRun(value);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (value) => {
+            const found = resolveDetailsRun(value);
+            if ('problem' in found) return null;
+            return expandedTaskRunId === found.run.id
+              ? `hide details of ${runTitleOf(found.run)}`
+              : `show details of ${runTitleOf(found.run)}`;
+          },
+          run: (value) => {
+            const found = resolveDetailsRun(value);
+            if ('problem' in found) return found;
+            if (expandedTaskRunId === found.run.id) {
+              setExpandedTaskRunId(null);
+              return `hid details of ${runTitleOf(found.run)}`;
+            }
+            if (setupFolded) foldSetup(false);
+            if (!filteredAnalysisTaskItems.some((item) => item.run.id === found.run.id)) {
+              setTaskFilter('all');
+            }
+            setExpandedTaskRunId(found.run.id);
+            window.setTimeout(() => {
+              if (!jumpToAnchor(`analysis-task-${found.run.id}`)) {
+                jumpToAnchor('analysis-tasks');
+              }
+            }, 0);
+            return `showing details of ${runTitleOf(found.run)}`;
+          },
+        }
+      : undefined,
+    renamerun: recordingRuns.length || selectedRun
+      ? {
+          current: () => (selectedRun ? runTitleOf(selectedRun.summary) : null),
+          check: (arg) => {
+            const found = resolveRenameRun(arg);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (arg) => {
+            const found = resolveRenameRun(arg);
+            if ('problem' in found) return null;
+            if (found.nextName === found.previousName) return `already named ${runTitleOf(found.item.run)}`;
+            return found.nextName
+              ? `rename ${runTitleOf(found.item.run)} to ${found.nextName}`
+              : `rename ${runTitleOf(found.item.run)} back to ${found.numberLabel}`;
+          },
+          run: async (arg) => {
+            const found = resolveRenameRun(arg);
+            if ('problem' in found) return found;
+            if (found.nextName === found.previousName) return `already named ${runTitleOf(found.item.run)}`;
+            try {
+              await onRenameRun(found.item.run.id, found.nextName, found.previousName);
+              return found.nextName ? `renamed to ${found.nextName}` : `renamed to ${found.numberLabel}`;
+            } catch (error) {
+              return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not rename the run' };
+            }
+          },
+        }
+      : undefined,
+    duplicaterun: canDuplicateAnyRun
+      ? {
+          choices: () => runChoicesFor(recordingRuns, (item) => item.run.status === 'completed'),
+          current: () => (selectedRun?.summary.status === 'completed' ? runTitleOf(selectedRun.summary) : null),
+          check: (value) => {
+            const found = resolveDuplicateRun(value);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (value) => {
+            const found = resolveDuplicateRun(value);
+            return 'problem' in found ? null : `duplicate ${runTitleOf(found.run)}`;
+          },
+          run: async (value) => {
+            const found = resolveDuplicateRun(value);
+            if ('problem' in found) return found;
+            await onDuplicateRun(found.run.id);
+            return `duplicated ${runTitleOf(found.run)}`;
+          },
+        }
+      : undefined,
+    stoprun: allAbortableRuns.length > 0 || Boolean(selectedRun?.summary.is_abortable)
+      ? {
+          choices: () => runChoicesFor(recordingRuns, (item) => Boolean(item.run.is_abortable)),
+          current: () =>
+            selectedRun?.summary.is_abortable
+              ? runTitleOf(selectedRun.summary)
+              : abortableRecordingRuns.length === 1
+                ? runTitleOf(abortableRecordingRuns[0].run)
+                : null,
+          check: (value) => {
+            const found = resolveStopRun(value);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (value) => {
+            const found = resolveStopRun(value);
+            return 'problem' in found ? null : `stop ${runTitleOf(found.run)}`;
+          },
+          run: (value) => {
+            const found = resolveStopRun(value);
+            if ('problem' in found) return found;
+            onAbortRun(found.run.id);
+            return `stopping ${runTitleOf(found.run)}`;
+          },
+        }
+      : undefined,
+    stopreading: canStopReading && selectedRun
+      ? {
+          check: () => (textPending ? 'the text request is in progress' : null),
+          run: () => {
+            onStopReadingText(selectedRun.summary.id);
+            return 'stopped reading text';
+          },
+        }
+      : undefined,
+    selectruns: analysisTaskItems.length
+      ? {
+          choices: () => {
+            const doneCount = selectableRuns.filter((item) => item.run.status === 'completed').length;
+            return [
+              { value: 'all', note: selectableRuns.length ? `${selectableRuns.length} ${selectableRuns.length === 1 ? 'run' : 'runs'}` : 'no runs' },
+              { value: 'completed', note: doneCount ? `${doneCount} completed` : 'none completed' },
+              { value: 'none', note: selectedTaskRunIds.length ? `clear ${selectedTaskRunIds.length} selected` : 'nothing selected' },
+            ];
+          },
+          check: (arg) => {
+            const found = resolveSelectRuns(arg);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (arg) => {
+            const found = resolveSelectRuns(arg);
+            if ('problem' in found) return null;
+            if (found.kind === 'none') {
+              return selectedTaskRunIds.length ? `clear ${selectedTaskRunIds.length} selected` : 'nothing selected';
+            }
+            return `select ${found.runIds.length} ${found.runIds.length === 1 ? 'run' : 'runs'}`;
+          },
+          run: (arg) => {
+            const found = resolveSelectRuns(arg);
+            if ('problem' in found) return found;
+            if (found.kind === 'none') {
+              handleExitTaskSelectMode();
+              return 'cleared run selection';
+            }
+            setTaskSelectMode(true);
+            setSelectedTaskRunIds(found.runIds);
+            return `selected ${found.runIds.length} ${found.runIds.length === 1 ? 'run' : 'runs'}`;
           },
         }
       : undefined,
@@ -2455,6 +2922,10 @@ export function AnalysisScreen({
       : undefined,
     tasks: {
       current: () => taskFilter,
+      peek: (value) =>
+        analysisTaskFilters.includes(value as AnalysisTaskFilter)
+          ? peekValue(taskFilter, value as AnalysisTaskFilter, setTaskFilter)
+          : null,
       run: (value) => {
         setTaskFilter(value as AnalysisTaskFilter);
         return `tasks: ${value}`;
@@ -2462,6 +2933,14 @@ export function AnalysisScreen({
     },
     compare: recordingRuns.filter((item) => item.run.status === 'completed').length > 1
       ? { run: () => handleCompareRuns(recordingRuns[0].recording.id) }
+      : undefined,
+    closecomparison: comparison
+      ? {
+          run: () => {
+            handleCloseComparison();
+            return 'closed comparison';
+          },
+        }
       : undefined,
     exportruns: completedRuns.length ? {
       check: (scope) => {
@@ -2593,11 +3072,22 @@ export function AnalysisScreen({
         return fps !== null ? `analysis rate ${fps} fps` : undefined;
       },
     },
+    areas: {
+      run: () => {
+        if (setupFolded) foldSetup(false);
+        openAreasRef.current?.();
+        window.setTimeout(() => {
+          if (!jumpToAnchor('analysis-ignore-areas')) {
+            jumpToAnchor('analysis-parameter-section');
+          }
+        }, 0);
+      },
+    },
     preset: {
       choices: () => [
         { value: 'project', note: 'save current parameters for this project' },
         { value: 'universal', note: 'save current parameters as universal defaults' },
-        { value: 'copy', note: 'copy preset text to clipboard' },
+        { value: 'copy', note: 'copy preset text to clipboard', suggest: false },
       ],
       run: async (value) => {
         if (value === 'copy') {
@@ -2617,15 +3107,39 @@ export function AnalysisScreen({
         return 'saved project preset';
       },
     },
+    loadpreset: {
+      describe: (value) => (value.trim() ? 'apply preset text' : 'open load preset popover'),
+      run: (value) => {
+        const trimmed = value.trim();
+        if (!trimmed) {
+          if (setupFolded) foldSetup(false);
+          setOpenPopover('load');
+          window.setTimeout(() => jumpToAnchor('analysis-parameter-section'), 0);
+          return undefined;
+        }
+        const error = applyPresetText(trimmed);
+        if (error) return { problem: error };
+        return 'applied preset text';
+      },
+    },
     defaults: {
       choices: () => [
         { value: 'project', note: "restore this project's defaults" },
         { value: 'universal', note: 'restore universal defaults' },
+        { value: 'factory', note: "restore stepthrough's factory settings" },
       ],
-      run: (value) => {
-        if (value === 'universal') onResetToUniversalDefaults();
-        else onResetToProjectDefaults();
-        return `parameters back to the ${value === 'universal' ? 'universal' : "project's"} defaults`;
+      describe: (value) => (!value ? "reset parameters to this project's defaults" : null),
+      run: async (value) => {
+        if (value === 'factory') {
+          const restored = await onRestoreFactorySettings();
+          return restored ? 'restored factory settings' : undefined;
+        }
+        if (value === 'universal') {
+          onResetToUniversalDefaults();
+          return 'parameters back to the universal defaults';
+        }
+        onResetToProjectDefaults();
+        return "parameters back to the project's defaults";
       },
     },
     hints: {
@@ -2677,6 +3191,10 @@ export function AnalysisScreen({
           mark: { run: () => handleCreateManualCandidate() },
           player: {
             current: () => ({ sm: 'small', md: 'medium', lg: 'large' })[previewSizeKey],
+            peek: (value) =>
+              value === 'small' || value === 'medium' || value === 'large'
+                ? peekValue(previewSizeKey, value === 'small' ? 'sm' : value === 'large' ? 'lg' : 'md', setPreviewSizeKey)
+                : null,
             run: (value) => {
               setPreviewSizeKey(value === 'small' ? 'sm' : value === 'large' ? 'lg' : 'md');
               return `video size: ${value}`;
@@ -2789,20 +3307,6 @@ export function AnalysisScreen({
             },
             run: () => moveToVisibleStep('previous'),
           },
-          firststep: {
-            preview: () => {
-              const target = visibleStepAt('first');
-              return target ? previewCommandSteps([target]) : null;
-            },
-            run: () => moveToVisibleStep('first'),
-          },
-          laststep: {
-            preview: () => {
-              const target = visibleStepAt('last');
-              return target ? previewCommandSteps([target]) : null;
-            },
-            run: () => moveToVisibleStep('last'),
-          },
           pending: {
             preview: () => {
               const target = nextPendingCandidate();
@@ -2908,17 +3412,19 @@ export function AnalysisScreen({
           },
           filter: {
             current: () => activeCandidateFilter,
+            peek: (value: string) =>
+              candidateFilters.includes(value as CandidateFilter)
+                ? peekValue(activeCandidateFilter, value as CandidateFilter, setActiveCandidateFilter)
+                : null,
             run: (value: string) => {
-              moveCardsWithTransition(
-                () => document.getElementById('analysis-candidate-review'),
-                '.candidate-card, .candidate-row',
-                () => setActiveCandidateFilter(value as CandidateFilter),
-              );
+              handleFilterSteps(value as CandidateFilter);
               return `showing ${value === 'pending' ? 'undecided' : value} steps`;
             },
           },
           view: {
             current: () => stepLayout.view,
+            peek: (value: string) =>
+              value === 'grid' || value === 'list' || value === 'gallery' ? peekLayout('view', value) : null,
             run: (value: string) => {
               setStepLayout((current) => ({ ...current, view: value as StepLayout['view'] }));
               return `step layout: ${value}`;
@@ -2927,6 +3433,12 @@ export function AnalysisScreen({
           size: {
             current: () => (stepLayout.size === null ? 'fit' : String(stepLayout.size)),
             defaultValue: () => 'fit',
+            peek: (value: string) => {
+              if (!value.trim()) return null;
+              const next = argNumber(value);
+              if (next !== null && (!Number.isFinite(next) || next < STEP_SIZE_MIN || next > STEP_SIZE_MAX)) return null;
+              return peekLayout('size', next);
+            },
             run: (value: string) => {
               const size = argNumber(value);
               setStepLayout((current) => ({ ...current, size }));
@@ -2934,7 +3446,7 @@ export function AnalysisScreen({
             },
           },
           find: {
-            check: () => (selectedRun.summary.text.read + selectedRun.summary.text.earlier === 0 ? 'the text of this run has not been read: /readtext' : null),
+            check: () => (selectedRun.summary.text.read + selectedRun.summary.text.earlier === 0 ? 'the text of this run has not been read: /read text' : null),
             current: () => textQuery || null,
             run: (value: string) => {
               setTextQuery(value);
@@ -3034,7 +3546,16 @@ export function AnalysisScreen({
               }),
           },
           newscreen: {
-            preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
+            choices: () => [
+              { value: 'all', suggest: false },
+              { value: 'visits', suggest: false },
+            ],
+            check: (value: string) => {
+              if (value.trim()) return 'that works in the pathway';
+              return activeCandidate ? null : 'no step is active';
+            },
+            describe: (value: string) => (!value.trim() && activeCandidate ? `${stepName(activeCandidate)} as a screen of its own` : null),
+            preview: (value: string) => (!value.trim() && activeCandidate ? previewCommandSteps([activeCandidate]) : null),
             run: () =>
               withActive((step) => {
                 onUpdateCandidate(step.id, { screen_link: 'new' });
@@ -3042,8 +3563,24 @@ export function AnalysisScreen({
               }),
           },
           playfrom: {
-            preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
-            run: () => withActive((step) => handlePlayFromHere(step)),
+            check: (value: string) => {
+              const found = resolvePlayFromStep(value);
+              return 'problem' in found ? found.problem : null;
+            },
+            describe: (value: string) => {
+              const found = resolvePlayFromStep(value);
+              return 'problem' in found ? null : `play from ${stepName(found)}, ${found.timestamp_tc}`;
+            },
+            preview: (value: string) => {
+              const found = resolvePlayFromStep(value);
+              return 'problem' in found ? null : previewCommandSteps([found]);
+            },
+            run: (value: string) => {
+              const found = resolvePlayFromStep(value);
+              if ('problem' in found) return found;
+              handlePlayFromHere(found);
+              return `playing from ${stepName(found)}`;
+            },
           },
           readtext: {
             check: () => {
@@ -3058,6 +3595,73 @@ export function AnalysisScreen({
             },
           },
           pathway: { run: () => switchToMode('pathway') },
+          showpathway: activeCandidate?.status === 'accepted'
+            ? {
+                describe: () => `show ${stepName(activeCandidate)} in the pathway`,
+                preview: () => previewCommandSteps([activeCandidate]),
+                run: () => {
+                  handleShowInPathway(activeCandidate.id, 'step');
+                  return `showing ${stepName(activeCandidate)} in the pathway`;
+                },
+              }
+            : undefined,
+          showlabel: legendLabels.length
+            ? {
+                choices: () => {
+                  const hiddenLegendCount = legendLabels.filter((entry) => hiddenSegmentTypes.has(entry.type)).length;
+                  return [
+                    ...legendLabels.map(({ type, label }) =>
+                      hiddenSegmentTypes.has(type)
+                        ? { value: label, note: 'hidden' }
+                        : { value: label, note: 'already shown', suggest: false },
+                    ),
+                    hiddenLegendCount > 0 || hiddenSegmentTypes.size > 0
+                      ? { value: 'all', note: `show all ${hiddenLegendCount || hiddenSegmentTypes.size} hidden` }
+                      : { value: 'all', note: 'no labels are hidden', suggest: false },
+                    ...absentLabelChoices(),
+                  ];
+                },
+                check: (value: string) => {
+                  if (value.trim().toLowerCase() === 'all') return hiddenSegmentTypes.size > 0 ? null : 'no labels are hidden';
+                  const entry = legendLabel(value);
+                  if (!entry) return `this run has no ${value} label`;
+                  return hiddenSegmentTypes.has(entry.type) ? null : `${entry.label} is already shown`;
+                },
+                run: (value: string) => {
+                  if (value.trim().toLowerCase() === 'all') {
+                    showAllLabels();
+                    return 'showing all labels';
+                  }
+                  const entry = legendLabel(value);
+                  if (!entry) return;
+                  setSegmentTypeHidden(entry.type, false);
+                  return `showing ${entry.label}`;
+                },
+              }
+            : undefined,
+          hidelabel: legendLabels.length
+            ? {
+                choices: () => [
+                  ...legendLabels.map(({ type, label }) =>
+                    hiddenSegmentTypes.has(type)
+                      ? { value: label, note: 'already hidden', suggest: false }
+                      : { value: label },
+                  ),
+                  ...absentLabelChoices(),
+                ],
+                check: (value: string) => {
+                  const entry = legendLabel(value);
+                  if (!entry) return `this run has no ${value} label`;
+                  return hiddenSegmentTypes.has(entry.type) ? `${entry.label} is already hidden` : null;
+                },
+                run: (value: string) => {
+                  const entry = legendLabel(value);
+                  if (!entry) return;
+                  setSegmentTypeHidden(entry.type, true);
+                  return `hiding ${entry.label}`;
+                },
+              }
+            : undefined,
         }
       : {}),
     ...(showPathway && !comparison && !selectedRunStale ? { steps: { run: () => switchToMode('steps') } } : {}),
@@ -3153,45 +3757,47 @@ export function AnalysisScreen({
             videoRenameRequest={videoRenameRequest}
           />
 
-          <AnalysisParametersPanel
-            analysisMetadata={analysisMetadata}
-            bindHint={bindHint}
-            closePopover={closePopover}
-            createRunPending={createRunPending}
-            healthWarning={healthWarning}
-            hintCardPosition={hintCardPosition}
-            hintText={hintText}
-            onApplyImportedPreset={handleApplyImportedPreset}
-            onCopyPresetText={() => {
-              void handleCopyPresetText();
-            }}
-            onResetToProjectDefaults={onResetToProjectDefaults}
-            onResetToUniversalDefaults={onResetToUniversalDefaults}
-            onRestoreFactorySettings={onRestoreFactorySettings}
-            onSaveProjectPreset={onSaveProjectPreset}
-            onSaveUniversalPreset={onSaveUniversalPreset}
-            onStartRun={onStartRun}
-            onToggleHints={handleToggleHints}
-            openPopover={openPopover}
-            ocrAvailable={ocrAvailable}
-            ocrStatusMessage={ocrStatusMessage}
-            parameterColumnRef={parameterColumnRef}
-            presetCopyFeedback={presetCopyFeedback}
-            presetImportDraft={presetImportDraft}
-            presetImportError={presetImportError}
-            presetMenuRef={presetMenuRef}
-            projectDefaultSettings={projectDefaultSettings}
-            resetMenuRef={resetMenuRef}
-            runSettings={runSettings}
-            selectedRecordingId={selectedRecordingId}
-            selectedRecordingSummary={selectedRecordingSummary}
-            setPresetImportDraftChange={handlePresetImportDraftChange}
-            setRunSettings={setRunSettings}
-            showHints={showHints}
-            showLowCandidateHint={showLowCandidateHint}
-            showPresetText={showPresetText}
-            togglePopover={togglePopover}
-          />
+          <IgnoreAreasOpenRefContext.Provider value={openAreasRef}>
+            <AnalysisParametersPanel
+              analysisMetadata={analysisMetadata}
+              bindHint={bindHint}
+              closePopover={closePopover}
+              createRunPending={createRunPending}
+              healthWarning={healthWarning}
+              hintCardPosition={hintCardPosition}
+              hintText={hintText}
+              onApplyImportedPreset={handleApplyImportedPreset}
+              onCopyPresetText={() => {
+                void handleCopyPresetText();
+              }}
+              onResetToProjectDefaults={onResetToProjectDefaults}
+              onResetToUniversalDefaults={onResetToUniversalDefaults}
+              onRestoreFactorySettings={onRestoreFactorySettings}
+              onSaveProjectPreset={onSaveProjectPreset}
+              onSaveUniversalPreset={onSaveUniversalPreset}
+              onStartRun={onStartRun}
+              onToggleHints={handleToggleHints}
+              openPopover={openPopover}
+              ocrAvailable={ocrAvailable}
+              ocrStatusMessage={ocrStatusMessage}
+              parameterColumnRef={parameterColumnRef}
+              presetCopyFeedback={presetCopyFeedback}
+              presetImportDraft={presetImportDraft}
+              presetImportError={presetImportError}
+              presetMenuRef={presetMenuRef}
+              projectDefaultSettings={projectDefaultSettings}
+              resetMenuRef={resetMenuRef}
+              runSettings={runSettings}
+              selectedRecordingId={selectedRecordingId}
+              selectedRecordingSummary={selectedRecordingSummary}
+              setPresetImportDraftChange={handlePresetImportDraftChange}
+              setRunSettings={setRunSettings}
+              showHints={showHints}
+              showLowCandidateHint={showLowCandidateHint}
+              showPresetText={showPresetText}
+              togglePopover={togglePopover}
+            />
+          </IgnoreAreasOpenRefContext.Provider>
 
           <AnalysisTasksPanel
             {...taskActions}
@@ -3459,11 +4065,9 @@ export function AnalysisScreen({
                 carryOverPending={carryOverPending}
                 key={comparison.recordingId}
                 leftRunId={comparison.left}
-                onCarryOver={(source, target, pairs) =>
-                  void onCarryOverReview(source, target, pairs).then((done) => done && leaveComparisonFor(target))
-                }
+                onCarryOver={handleCarryOverComparison}
                 onChangeRuns={(left, right) => setComparison({ ...comparison, left, right })}
-                onClose={() => setComparison(null)}
+                onClose={handleCloseComparison}
                 onReview={leaveComparisonFor}
                 recording={recording}
                 rightRunId={comparison.right}
@@ -3570,15 +4174,7 @@ export function AnalysisScreen({
                       aria-selected={reviewMode === mode}
                       className={`candidate-filter-tab ${reviewMode === mode ? 'active' : ''}`}
                       key={mode}
-                      onClick={() => {
-                        if (mode === reviewMode) return;
-                        track({ kind: 'page', name: mode === 'pathway' ? 'pathway' : 'review' });
-                        // the one fades into the other (where the browser can), the tabs staying where they are
-                        changeWithTransition(() => {
-                          reviewSwitchRef.current = window.scrollY;
-                          setReviewMode(mode);
-                        });
-                      }}
+                      onClick={() => switchToMode(mode)}
                       role="tab"
                       title={
                         mode === 'steps'
@@ -3820,12 +4416,7 @@ export function AnalysisScreen({
                 {canShowTimeline ? (
                   <div className="candidate-timeline-wrapper" id="analysis-timeline" tabIndex={-1}>
                     <div className="timeline-legend" aria-hidden="false">
-                      {transitionLabels
-                        .filter(({ type }) =>
-                          candidateTimelineSegments.some((s) => s.type === type) ||
-                          previewTimelineSegments.some((s) => s.type === type)
-                        )
-                        .map(({ type, label }) => (
+                      {legendLabels.map(({ type, label }) => (
                           <button
                             key={type}
                             aria-pressed={!hiddenSegmentTypes.has(type)}
@@ -3837,14 +4428,7 @@ export function AnalysisScreen({
                             }
                             onMouseEnter={() => setHoveredLegendType(type)}
                             onMouseLeave={() => setHoveredLegendType(null)}
-                            onClick={() => {
-                              setHiddenSegmentTypes((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(type)) next.delete(type);
-                                else next.add(type);
-                                return next;
-                              });
-                            }}
+                            onClick={() => toggleSegmentTypeHidden(type)}
                             type="button"
                           >
                             <span className={`timeline-legend-color ${type}`} />
@@ -3998,15 +4582,7 @@ export function AnalysisScreen({
                           aria-selected={activeCandidateFilter === filter}
                           className={`candidate-filter-tab ${activeCandidateFilter === filter ? 'active' : ''}`}
                           key={filter}
-                          onClick={() => {
-                            if (filter === activeCandidateFilter) return;
-                            // the steps that stay move to their new places, the others fade (where the browser can)
-                            moveCardsWithTransition(
-                              () => document.getElementById('analysis-candidate-review'),
-                              '.candidate-card, .candidate-row',
-                              () => setActiveCandidateFilter(filter),
-                            );
-                          }}
+                          onClick={() => handleFilterSteps(filter)}
                           role="tab"
                           type="button"
                         >
@@ -4211,7 +4787,7 @@ export function AnalysisScreen({
                       {labelHiddenCount} {labelHiddenCount === 1 ? 'step' : 'steps'} hidden by label{' · '}
                       <button
                         className="analysis-task-link subtle"
-                        onClick={() => setHiddenSegmentTypes(new Set())}
+                        onClick={showAllLabels}
                         type="button"
                       >
                         show all

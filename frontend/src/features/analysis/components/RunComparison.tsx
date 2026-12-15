@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { getRun } from '../../../api';
+import { useCommands } from '../../../lib/commandRegistry';
 import { screenshotUrl } from '../../../lib/screenshots';
 import { formatRunShortTimestamp } from '../../../lib/formatters';
 import { compareRunSettings, compareRuns, isReviewed } from '../../../lib/runComparison';
@@ -24,7 +25,7 @@ interface RunComparisonProps {
   onChangeRuns: (leftRunId: string, rightRunId: string) => void;
   onClose: () => void;
   onReview: (runId: string) => void;
-  onCarryOver: (sourceRunId: string, targetRunId: string, pairs: CarryOverPair[]) => void;
+  onCarryOver: (sourceRunId: string, targetRunId: string, pairs: CarryOverPair[]) => Promise<boolean> | void;
 }
 
 const COLOURS = {
@@ -77,6 +78,39 @@ export function RunComparison({
   const duration = Math.max(1, recording.duration_ms);
   const same = leftRunId === rightRunId;
   const canCarryOver = Boolean(comparison && (comparison.carryOver.reviewed || comparison.carryOver.manual));
+  function carryOverGuard(): string | null {
+    if (carryOverPending) return 'bringing the review over already';
+    if (busyRunIds.includes(leftRunId) || busyRunIds.includes(rightRunId)) {
+      return 'one of these runs is busy in another browser';
+    }
+    return null;
+  }
+
+  const carryOverBusy = Boolean(carryOverGuard());
+  const canRunCarryOver = !same && canCarryOver && Boolean(comparison);
+
+  function runCarryOver() {
+    if (!comparison || !canRunCarryOver || carryOverBusy) return;
+    return onCarryOver(leftRunId, rightRunId, comparison.pairs);
+  }
+
+  const plainName = (runId: string) => `run #${numberOf.get(runId) ?? '?'}`;
+  useCommands(
+    canRunCarryOver
+      ? {
+          carryover: {
+            check: carryOverGuard,
+            describe: () => `carry review from ${plainName(leftRunId)} to ${plainName(rightRunId)}`,
+            run: async () => {
+              const done = await runCarryOver();
+              return done === false
+                ? { problem: 'could not carry the review over' }
+                : `carried review to ${plainName(rightRunId)}`;
+            },
+          },
+        }
+      : null,
+  );
 
   const picker = (side: 'left' | 'right', value: string) => (
     <select
@@ -272,8 +306,8 @@ export function RunComparison({
               {canCarryOver ? (
                 <button
                   className="analysis-pill success"
-                  disabled={carryOverPending || busyRunIds.includes(leftRunId) || busyRunIds.includes(rightRunId)}
-                  onClick={() => onCarryOver(leftRunId, rightRunId, comparison.pairs)}
+                  disabled={carryOverBusy}
+                  onClick={() => void runCarryOver()}
                   type="button"
                 >
                   {carryOverPending ? 'bringing the review over…' : `review ${name(rightRunId)} with the review of ${name(leftRunId)}`}

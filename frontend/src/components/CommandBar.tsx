@@ -1,7 +1,7 @@
-// The command bar: a slash, outside a text field, opens a line at the bottom of the window to type a command in
-// (lib/commands.ts lists them). What is typed is completed as it goes: the commands, then what the command takes.
-// Enter runs it, Esc closes the bar; up in an empty bar goes back through earlier commands. Overwriting bulk
-// commands ask for a quick inline confirmation (Enter or y to confirm, Esc or n to cancel).
+// The command bar: a slash, colon or Cmd/Ctrl+K opens a line at the bottom of the window to type a command in
+// (lib/commands.ts lists them). What is typed is completed as it goes: verbs, objects, then arguments. Enter runs it
+// and closes, Cmd/Ctrl+Enter keeps it open, Esc closes; up in an empty bar goes back through earlier commands.
+// Questions from commands are asked inline in the bar.
 
 import {
   useCallback,
@@ -13,24 +13,24 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import {
-  COMMANDS,
-  CONTEXT_GROUP_ORDER,
-  GROUP_PLACE,
-  KEYS,
+  adjacentValue,
   argProblem,
-  argSignature,
   barState,
   choicesOf,
-  findCommand,
-  isStepShorthand,
-  matchChoice,
+  handlerKey,
+  helpRows,
   parseLine,
-  type CommandGroup,
+  phraseOf,
+  placeOf,
+  settledValue,
   type CommandHandler,
+  type CommandOutcome,
   type CommandPreview,
   type CommandSpec,
+  type HandlerLookup,
   type Suggestion,
 } from '../lib/commands';
 import {
@@ -44,7 +44,18 @@ import {
   type CommandBarPlacement,
 } from '../lib/commandBarLayout';
 import { useCommandLookup, useCommands } from '../lib/commandRegistry';
+import { moveAtOnce, setCommandAsker } from '../lib/commandRun';
 import { MENUBAR_HEIGHT } from './AppMenuBar';
+import {
+  CommandBarDockedHints,
+  CommandBarFooter,
+  CommandBarList,
+  CommandPreviewRail,
+  CommandPreviewStrip,
+  CommandQuestionPanel,
+  type BarQuestion,
+} from './CommandBarParts';
+import type { ConfirmRequest } from './ConfirmDialog';
 
 const HISTORY_KEY = 'stepthrough.command-history.v1';
 const HISTORY_LENGTH = 50;
@@ -52,15 +63,11 @@ const HISTORY_LENGTH = 50;
 export const OPEN_COMMAND_BAR_EVENT = 'stepthrough:open-command-bar';
 /** How long what a command did stays on screen. */
 const SAID_MS = 2600;
+/** Duration of the quiet emphasis on the "y" key when Enter is pressed on a careful question. */
+const NUDGE_MS = 400;
 
-const GROUP_TITLE: Record<CommandGroup, string> = {
-  everywhere: 'everywhere',
-  analysis: 'videos and tasks',
-  parameters: 'parameters',
-  playback: 'the video',
-  steps: 'the steps',
-  pathway: 'the pathway',
-};
+const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent);
+const MOD_KEY = IS_MAC ? '⌘' : 'ctrl';
 
 function readHistory(): string[] {
   try {
@@ -85,34 +92,51 @@ function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || Boolean(target.closest('input, textarea, select, [role="textbox"]'));
 }
 
+function formatSettingValue(spec: CommandSpec, value: string): string {
+  const unit = spec.arg?.unit && value !== 'fit' ? ` ${spec.arg.unit}` : '';
+  return `${value}${unit}`;
+}
+
 type Panel = 'help' | 'keys' | null;
 
-interface PendingConfirm {
-  line: string;
-  taken: string;
-  spec: CommandSpec;
-  handler: CommandHandler;
-  prompt: string;
+interface ActivePeek {
+  key: string;
+  value: string;
+  originalCurrent: string | null;
+  undo: () => void;
 }
 
 export function CommandBar() {
   const lookup = useCommandLookup();
+  const lookupRef = useRef(lookup);
+  lookupRef.current = lookup;
+
   const [open, setOpen] = useState(false);
   const [line, setLine] = useState('/');
   const [highlight, setHighlight] = useState(-1);
   const [panel, setPanel] = useState<Panel>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [did, setDid] = useState<string | null>(null);
+  const [question, setQuestion] = useState<BarQuestion | null>(null);
+  const [nudgeY, setNudgeY] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; key: number } | null>(null);
   const [historyAt, setHistoryAt] = useState(-1);
+  const [selectLineTick, setSelectLineTick] = useState(0);
+  const [adjustTick, setAdjustTick] = useState(0);
   const [placement, setPlacement] = useState<CommandBarPlacement>(() => loadCommandBarPlacement());
   const [dragging, setDragging] = useState(false);
   const [dockPullOffset, setDockPullOffset] = useState(0);
   const [snapPreview, setSnapPreview] = useState(false);
+
   const inputRef = useRef<HTMLInputElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
+  const questionBoxRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const questionRef = useRef<BarQuestion | null>(null);
+  const nudgeTimerRef = useRef<number | null>(null);
+  const peekRef = useRef<ActivePeek | null>(null);
+  const adjustedRef = useRef<{ id: string; said: string } | null>(null);
   const running = useRef(false);
   const session = useRef(0);
   const draggingRef = useRef(false);
@@ -121,7 +145,51 @@ export function CommandBar() {
   placementRef.current = placement;
   const listId = useId();
 
-  useEffect(() => () => dragCleanupRef.current?.(), []);
+  const clearNudge = useCallback(() => {
+    if (nudgeTimerRef.current !== null) {
+      window.clearTimeout(nudgeTimerRef.current);
+      nudgeTimerRef.current = null;
+    }
+    setNudgeY(false);
+  }, []);
+
+  const triggerNudgeY = useCallback(() => {
+    if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current);
+    setNudgeY(true);
+    nudgeTimerRef.current = window.setTimeout(() => {
+      nudgeTimerRef.current = null;
+      setNudgeY(false);
+    }, NUDGE_MS);
+  }, []);
+
+  const endPeek = useCallback(() => {
+    const active = peekRef.current;
+    if (!active) return;
+    peekRef.current = null;
+    active.undo();
+  }, []);
+
+  /** Undo any peek synchronously so the next handler lookup sees the page's real state. */
+  const endPeekSync = useCallback(() => {
+    const active = peekRef.current;
+    if (!active) return;
+    peekRef.current = null;
+    flushSync(() => {
+      active.undo();
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      dragCleanupRef.current?.();
+      clearNudge();
+      setCommandAsker(null);
+      questionRef.current?.answer(false);
+      questionRef.current = null;
+      endPeek();
+    },
+    [clearNudge, endPeek],
+  );
 
   const updatePlacement = useCallback((next: CommandBarPlacement, persist = true) => {
     placementRef.current = next;
@@ -129,38 +197,59 @@ export function CommandBar() {
     if (persist) saveCommandBarPlacement(next);
   }, []);
 
-  // /help and /keys are the bar's own
+  // /help and /help keys are the bar's own
   useCommands({ help: { run: () => undefined }, keys: { run: () => undefined } });
 
   const close = useCallback(() => {
     dragCleanupRef.current?.();
     session.current += 1;
+    setCommandAsker(null);
+    questionRef.current?.answer(false);
+    questionRef.current = null;
+    endPeek();
+    clearNudge();
+    adjustedRef.current = null;
     setOpen(false);
     setPanel(null);
     setProblem(null);
-    setPendingConfirm(null);
+    setDid(null);
+    setQuestion(null);
     setHighlight(-1);
     setHistoryAt(-1);
     const back = returnFocusRef.current;
     returnFocusRef.current = null;
     if (back && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
-  }, []);
+  }, [clearNudge, endPeek]);
 
-  // a slash outside a text field opens the bar (not over a dialog that holds the page)
+  // /, : outside a text field, or ⌘K (Mac) / Ctrl+K (elsewhere) anywhere open/toggle the bar, never over a modal dialog
   useEffect(() => {
     function openBar() {
       if (open || document.querySelector('[aria-modal="true"], dialog[open]')) return;
       returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      adjustedRef.current = null;
       setLine('/');
       setPanel(null);
       setProblem(null);
-      setPendingConfirm(null);
+      setDid(null);
+      setQuestion(null);
       setHighlight(-1);
       setHistoryAt(-1);
       setOpen(true);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (open || event.defaultPrevented || event.isComposing || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      const isToggleKey =
+        (IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'k';
+      if (isToggleKey) {
+        if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
+        event.preventDefault();
+        if (open) close();
+        else openBar();
+        return;
+      }
+      if (open || (event.key !== '/' && event.key !== ':') || event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTyping(event.target) || document.querySelector('[aria-modal="true"], dialog[open]')) return;
       if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
       event.preventDefault();
@@ -172,11 +261,19 @@ export function CommandBar() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener(OPEN_COMMAND_BAR_EVENT, openBar);
     };
-  }, [open]);
+  }, [open, close]);
 
   useEffect(() => {
     if (open) inputRef.current?.focus({ preventScroll: true });
   }, [open]);
+
+  useLayoutEffect(() => {
+    if (!selectLineTick || !open) return;
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.select();
+  }, [selectLineTick, open]);
 
   // a click elsewhere closes it
   useEffect(() => {
@@ -340,159 +437,502 @@ export function CommandBar() {
     return () => window.clearTimeout(timer);
   }, [said]);
 
-  const state = open ? barState(line, lookup) : null;
-  const { arg } = parseLine(line);
-  const items = state?.items ?? [];
-  const available =
-    open && panel === 'help'
-      ? CONTEXT_GROUP_ORDER.flatMap((group) => COMMANDS.filter((command) => command.group === group && lookup(command.name)))
-      : [];
-  const optionCount = panel === 'help' ? available.length : panel === 'keys' ? 0 : items.length;
-  const optionId = highlight >= 0 && highlight < optionCount ? `${listId}-${highlight}` : undefined;
+  // While peeking, keep "now" markers and current() anchored to the value from before the peek began.
+  void adjustTick;
+  const barLookup: HandlerLookup = (key) => {
+    const handler = lookup(key);
+    if (!handler) return undefined;
+    const active = peekRef.current;
+    if (active && active.key === key && handler.current) {
+      return { ...handler, current: () => active.originalCurrent };
+    }
+    return handler;
+  };
+
+  const state = open ? barState(line, barLookup) : null;
+  const parsed = parseLine(line);
+  const helpItems = open && panel === 'help' ? helpRows(barLookup) : [];
+  const items = panel === 'help' ? helpItems : panel === 'keys' ? [] : (state?.items ?? []);
+  const optionCount = items.length;
+  const typed = line.replace(/^\s*\/?\s*/, '');
+  const hasTyped = typed.length > 0;
+  // Right after a verb and a space (/delete , /set , /open , /return to ), nothing is selected until typed after it.
+  const afterFirstWord = typed.replace(/^\S+\s*/, '').trim();
+  const afterVerbEmpty = Boolean(
+    parsed.verb && parsed.named && (!afterFirstWord || (parsed.spec && !parsed.spec.object && !parsed.arg)),
+  );
+  // A complete command whose argument is absent and optional (or takes none), blocked right now by its handler's check.
+  const blockedCommand = Boolean(
+    !panel &&
+      !question &&
+      parsed.spec &&
+      !parsed.arg &&
+      (!parsed.spec.arg || parsed.spec.arg.optional) &&
+      barLookup(handlerKey(parsed.spec))?.check?.(parsed.spec.fixed ?? ''),
+  );
+  const emptySettingSpec =
+    !panel &&
+    !question &&
+    state?.mode === 'argument' &&
+    state.spec?.verb === 'set' &&
+    !parsed.arg &&
+    barLookup(handlerKey(state.spec))
+      ? state.spec
+      : null;
+  const emptySettingCurrent = emptySettingSpec ? (barLookup(handlerKey(emptySettingSpec))?.current?.() ?? null) : null;
+  const queryableSetting = Boolean(
+    emptySettingSpec && emptySettingSpec.arg && !emptySettingSpec.arg.optional && emptySettingCurrent !== null,
+  );
+  const defaultSelected =
+    !panel &&
+    !question &&
+    state &&
+    !state.ready &&
+    hasTyped &&
+    !afterVerbEmpty &&
+    !blockedCommand &&
+    !queryableSetting &&
+    items.length > 0 &&
+    !items[0].elsewhere
+      ? 0
+      : -1;
+  const activeIndex = highlight >= 0 && highlight < optionCount ? highlight : defaultSelected;
+  const activeItem = activeIndex >= 0 ? items[activeIndex] : undefined;
+  const adjustableSpec: CommandSpec | null =
+    panel === 'keys' || question ? null : (activeItem?.adjust ?? emptySettingSpec);
+  const optionId = activeIndex >= 0 && !question ? `${listId}-${activeIndex}` : undefined;
   const historyLength = historyAt >= 0 ? readHistory().length : 0;
 
   useEffect(() => {
     if (optionId) document.getElementById(optionId)?.scrollIntoView({ block: 'nearest' });
   }, [optionId]);
 
+  // Preview harmless view settings on the page only after moving with arrows or typing a valid value.
+  const peekTarget: { key: string; value: string } | null = (() => {
+    if (!open || panel || question || busy || !state || state.mode !== 'argument' || !state.spec) return null;
+    const key = handlerKey(state.spec);
+    const handler = lookup(key);
+    if (!handler?.peek) return null;
+    if (highlight >= 0 && items[highlight] && !items[highlight].elsewhere) {
+      const rowArg = parseLine(items[highlight].line).arg;
+      return rowArg ? { key, value: rowArg } : null;
+    }
+    if (highlight < 0 && parsed.arg.trim() && state.ready) {
+      const choices = state.spec.fixed === undefined ? choicesOf(state.spec, barLookup(key)).map((c) => c.value) : [];
+      const value = state.spec.fixed ?? settledValue(state.spec, parsed.arg, choices);
+      return value ? { key, value } : null;
+    }
+    return null;
+  })();
+  const peekKey = peekTarget?.key ?? null;
+  const peekValue = peekTarget?.value ?? null;
+
+  useEffect(() => {
+    const prev = peekRef.current;
+    if (!peekKey || peekValue === null) {
+      if (prev) {
+        peekRef.current = null;
+        prev.undo();
+      }
+      return;
+    }
+    if (prev && prev.key === peekKey && prev.value === peekValue) return;
+    const sameCommand = Boolean(prev && prev.key === peekKey);
+    if (prev && !sameCommand) {
+      peekRef.current = null;
+      prev.undo();
+    }
+    const handler = lookupRef.current(peekKey);
+    if (!handler?.peek) {
+      if (prev && sameCommand) {
+        peekRef.current = null;
+        prev.undo();
+      }
+      return;
+    }
+    const savedCurrent = prev && sameCommand ? prev.originalCurrent : (handler.current?.() ?? null);
+    const nextUndo = handler.peek(peekValue);
+    if (!nextUndo) {
+      if (prev && sameCommand) {
+        peekRef.current = null;
+        prev.undo();
+      }
+      return;
+    }
+    // Keep only the first peek's undo while stepping across values of the same command.
+    const undo = prev && sameCommand ? prev.undo : nextUndo;
+    peekRef.current = { key: peekKey, value: peekValue, originalCurrent: savedCurrent, undo };
+  }, [peekKey, peekValue]);
+
   function say(text: string) {
     setSaid({ text, key: Date.now() });
   }
 
-  async function execute(spec: CommandSpec, handler: CommandHandler, taken: string, text: string) {
+  function askInBar(request: ConfirmRequest): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      questionRef.current?.answer(false);
+      clearNudge();
+      let settled = false;
+      const next: BarQuestion = {
+        ...request,
+        answer: (yes: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearNudge();
+          if (questionRef.current === next) {
+            questionRef.current = null;
+            setQuestion(null);
+          }
+          resolve(yes);
+        },
+      };
+      questionRef.current = next;
+      setQuestion(next);
+    });
+  }
+
+  /** Run a command handler with inline confirmation, asker routing, instant motion, and cancel handling. */
+  async function invokeHandler(
+    handler: CommandHandler,
+    taken: string,
+    mode:
+      | { kind: 'run'; spec: CommandSpec; text: string; keepOpen: boolean }
+      | { kind: 'adjust'; spec: CommandSpec; clearHighlight: boolean },
+  ) {
     if (running.current) return;
     const opened = session.current;
     running.current = true;
-    setBusy(true);
+    let cancelledInBar = false;
+    endPeek();
+    setProblem(null);
+    setDid(null);
+    setSaid(null);
     try {
-      const outcome = await handler.run(taken);
-      if (outcome && typeof outcome === 'object') {
-        if (opened === session.current) setProblem(outcome.problem);
-        else say(outcome.problem);
+      const confirmPrompt = handler.confirm?.(taken) ?? null;
+      if (confirmPrompt) {
+        const ok = await askInBar({ message: confirmPrompt, confirmLabel: 'confirm' });
+        if (!ok) {
+          if (opened === session.current) inputRef.current?.focus({ preventScroll: true });
+          return;
+        }
+      }
+      setCommandAsker((request) =>
+        askInBar(request).then((yes) => {
+          if (!yes) cancelledInBar = true;
+          return yes;
+        }),
+      );
+      moveAtOnce();
+      const result = handler.run(taken);
+      const outcome: CommandOutcome =
+        result && typeof (result as PromiseLike<CommandOutcome>).then === 'function'
+          ? (setBusy(true), await result)
+          : (result as CommandOutcome);
+      if (cancelledInBar) {
+        if (opened === session.current) {
+          setProblem(null);
+          inputRef.current?.focus({ preventScroll: true });
+        }
         return;
       }
-      // Keep shortcuts and settings in history without storing annotation text or OCR queries.
-      if (spec.arg?.kind !== 'text') keepInHistory(text.trim());
+      if (outcome && typeof outcome === 'object') {
+        if (opened === session.current) setProblem(outcome.problem);
+        else if (mode.kind === 'run') say(outcome.problem);
+        return;
+      }
+      if (mode.kind === 'adjust') {
+        if (opened === session.current) {
+          const saidText =
+            typeof outcome === 'string' && outcome
+              ? outcome
+              : `${mode.spec.object ?? phraseOf(mode.spec)}: ${formatSettingValue(mode.spec, taken)}`;
+          adjustedRef.current = { id: mode.spec.id, said: saidText };
+          if (mode.clearHighlight) setHighlight(-1);
+          setAdjustTick((n) => n + 1);
+          inputRef.current?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      // Keep shortcuts and settings in history without storing annotation text or search queries.
+      adjustedRef.current = null;
+      if (mode.spec.arg?.kind !== 'text') keepInHistory(mode.text.trim());
+      if (mode.keepOpen && opened === session.current) {
+        setLine(mode.text);
+        setHighlight(-1);
+        setPanel(null);
+        setProblem(null);
+        setDid(typeof outcome === 'string' && outcome ? outcome : 'done');
+        setSelectLineTick((n) => n + 1);
+        return;
+      }
       if (opened === session.current) close();
       if (typeof outcome === 'string' && outcome) say(outcome);
     } catch (error) {
+      if (cancelledInBar) {
+        if (opened === session.current) {
+          setProblem(null);
+          inputRef.current?.focus({ preventScroll: true });
+        }
+        return;
+      }
       const message = error instanceof Error ? error.message : 'that did not work';
       if (opened === session.current) setProblem(message);
-      else say(message);
+      else if (mode.kind === 'run') say(message);
     } finally {
+      setCommandAsker(null);
       running.current = false;
       setBusy(false);
     }
   }
 
-  async function run(text: string) {
+  async function adjustSetting(spec: CommandSpec, by: 1 | -1) {
     if (running.current) return;
-    const { name, arg: rawArg } = parseLine(text);
-    const spec = findCommand(name);
-    if (!name) return;
-    if (!spec) {
-      setProblem(`there is no /${name}`);
-      return;
-    }
-    const handler = lookup(spec.name);
-    if (!handler) {
-      setProblem(`/${spec.name} works ${GROUP_PLACE[spec.group]}`);
-      return;
-    }
-    // a step/screen/candidate token alone is a jump: /30, /13a, /s5, /c14
-    const shorthand = isStepShorthand(name) && spec.name === 'step';
-    if (shorthand && rawArg) {
-      setProblem(`/${name} takes nothing after it`);
-      return;
-    }
-    const value = shorthand ? name : rawArg;
+    const clearHighlight = highlight >= 0 && !items[highlight]?.adjust;
+    endPeekSync();
+    const handler = lookupRef.current(handlerKey(spec));
+    if (!handler) return;
+    const next = adjacentValue(spec, handler, by);
+    if (next === null) return;
     const choices = choicesOf(spec, handler).map((choice) => choice.value);
-    const taken = spec.arg?.kind === 'choice' || spec.arg?.kind === 'steps' ? matchChoice(value, choices) ?? value : value;
-    const wrong = argProblem(spec, value, choices) ?? handler.check?.(taken) ?? null;
+    const wrong = argProblem(spec, next, choices) ?? handler.check?.(next) ?? null;
     if (wrong) {
       setProblem(wrong);
       return;
     }
-    if (spec.name === 'help' || spec.name === 'keys') {
-      setPanel(spec.name);
+    await invokeHandler(handler, next, { kind: 'adjust', spec, clearHighlight });
+  }
+
+  async function run(text: string, keepOpen = false) {
+    if (running.current) return;
+    const raw = text.replace(/^\s*\/?\s*/, '').trim();
+    if (!raw) return;
+    const lineParsed = parseLine(text);
+    const spec = lineParsed.spec;
+    if (!spec) {
+      setProblem(`there is no /${raw}`);
+      return;
+    }
+    endPeekSync();
+    const handler = lookupRef.current(handlerKey(spec));
+    if (!handler) {
+      setProblem(`/${phraseOf(spec)} works ${placeOf(spec)}`);
+      return;
+    }
+    const choices = spec.fixed === undefined ? choicesOf(spec, handler).map((choice) => choice.value) : [];
+    const taken = spec.fixed ?? settledValue(spec, lineParsed.arg, choices);
+    const wrong = argProblem(spec, lineParsed.arg, choices) ?? handler.check?.(taken) ?? null;
+    if (wrong) {
+      setProblem(wrong);
+      return;
+    }
+    if (spec.id === 'help' || spec.id === 'keys') {
+      adjustedRef.current = null;
+      setSaid(null);
+      setPanel(spec.id);
       setLine('/');
       setProblem(null);
-      setPendingConfirm(null);
+      setDid(null);
+      setQuestion(null);
       setHighlight(-1);
-      keepInHistory(`/${spec.name}`);
+      keepInHistory(`/${phraseOf(spec)}`);
       return;
     }
-    const confirmPrompt = handler.confirm?.(taken) ?? null;
-    if (confirmPrompt) {
-      setPendingConfirm({ line: text, taken, spec, handler, prompt: confirmPrompt });
-      setProblem(null);
+    await invokeHandler(handler, taken, { kind: 'run', spec, text, keepOpen });
+  }
+
+  /** Take a suggestion: run it when `runs`, otherwise put its line in the bar to type the rest. */
+  function chooseRow(item: Suggestion, keepOpen = false) {
+    if (item.elsewhere) return;
+    adjustedRef.current = null;
+    setHighlight(-1);
+    setPanel(null);
+    setProblem(null);
+    setDid(null);
+    if (item.runs) {
+      void run(item.line, keepOpen);
       return;
     }
-    await execute(spec, handler, taken, text);
-  }
-
-  function confirmPending() {
-    if (!pendingConfirm || running.current) return;
-    const next = pendingConfirm;
-    setPendingConfirm(null);
-    void execute(next.spec, next.handler, next.taken, next.line);
-  }
-
-  function cancelPending() {
-    setPendingConfirm(null);
+    setLine(item.line);
     inputRef.current?.focus({ preventScroll: true });
   }
 
-  function take(index: number): string | null {
-    if (panel === 'help') {
-      const command = available[index];
-      return command ? `/${command.name}${command.arg ? ' ' : ''}` : null;
+  function handleEnter(keepOpen: boolean) {
+    if (panel === 'keys') return;
+    // What has been set with ← → is already applied: Enter only confirms it without running again.
+    if (adjustableSpec && adjustedRef.current?.id === adjustableSpec.id) {
+      const summary = adjustedRef.current.said;
+      adjustedRef.current = null;
+      if (keepOpen) {
+        setDid(summary);
+        setSelectLineTick((n) => n + 1);
+      } else {
+        close();
+        if (summary) say(summary);
+      }
+      return;
     }
-    const item = items[index];
-    return item && !item.elsewhere ? item.line : null;
+    if (panel === 'help') {
+      if (highlight >= 0 && items[highlight]) chooseRow(items[highlight], keepOpen);
+      return;
+    }
+    if (!state) return;
+    if (highlight >= 0) {
+      const chosen = items[highlight];
+      if (chosen) chooseRow(chosen, keepOpen);
+      return;
+    }
+    if (queryableSetting && emptySettingSpec && emptySettingCurrent !== null) {
+      const report = `${emptySettingSpec.object ?? phraseOf(emptySettingSpec)}: ${formatSettingValue(emptySettingSpec, emptySettingCurrent)}`;
+      if (keepOpen) {
+        setDid(report);
+        setSelectLineTick((n) => n + 1);
+      } else {
+        close();
+        say(report);
+      }
+      return;
+    }
+    if (state.ready || blockedCommand) {
+      void run(line, keepOpen);
+      return;
+    }
+    if (defaultSelected === 0 && items[0] && !items[0].elsewhere) {
+      if (state.mode === 'verb') {
+        // Complete without running so a short prefix like /exp can never export.
+        adjustedRef.current = null;
+        setLine(items[0].line);
+        setHighlight(-1);
+        setProblem(null);
+        setDid(null);
+        return;
+      }
+      chooseRow(items[0], keepOpen);
+      return;
+    }
+    if (afterVerbEmpty) return;
+    if (hasTyped) void run(line, keepOpen);
   }
 
-  function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (pendingConfirm) {
-      if (event.key === 'Enter' || event.key === 'y' || event.key === 'Y') {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) confirmPending();
-        return;
-      }
-      if (event.key === 'Escape' || event.key === 'n' || event.key === 'N') {
-        event.preventDefault();
-        event.stopPropagation();
-        cancelPending();
-        return;
-      }
-      setPendingConfirm(null);
+  function onBarKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!question) return;
+    if (event.nativeEvent.isComposing) return;
+    const careful = Boolean(question.danger || question.caution);
+    const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      event.stopPropagation();
+      const stops = [...(questionBoxRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)') ?? [])];
+      if (!stops.length) return;
+      const here = activeEl ? stops.indexOf(activeEl) : -1;
+      const next =
+        here < 0
+          ? event.shiftKey
+            ? stops.length - 1
+            : 0
+          : (here + (event.shiftKey ? -1 : 1) + stops.length) % stops.length;
+      stops[next]?.focus();
+      return;
     }
+
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+    if (event.key === 'Escape' || event.key === 'n' || event.key === 'N') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) question.answer(false);
+      return;
+    }
+
+    if (event.key === 'y' || event.key === 'Y') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) question.answer(true);
+      return;
+    }
+
+    const focusedAction = activeEl?.dataset.questionAction;
+    if (event.key === 'Enter' || event.key === ' ') {
+      // A button tabbed to on purpose does what it says with Enter or space, also for danger/caution.
+      if (focusedAction === 'confirm' || focusedAction === 'cancel') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) question.answer(focusedAction === 'confirm');
+        return;
+      }
+      if (event.key === 'Enter') {
+        if (activeEl?.tagName === 'A') {
+          if (event.repeat) event.preventDefault();
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        if (careful) {
+          triggerNudgeY();
+          return;
+        }
+        question.answer(true);
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
+    if (event.key.length === 1) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (question) return;
+    if (event.nativeEvent.isComposing || event.altKey) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (event.repeat) return;
+      handleEnter(event.metaKey || event.ctrlKey);
+      return;
+    }
+    if (event.metaKey || event.ctrlKey) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       close();
       return;
     }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const atEnd = event.currentTarget.selectionStart === line.length && event.currentTarget.selectionEnd === line.length;
+      if (adjustableSpec && atEnd) {
+        event.preventDefault();
+        void adjustSetting(adjustableSpec, event.key === 'ArrowRight' ? 1 : -1);
+        return;
+      }
+      return;
+    }
     if (event.key === 'Tab') {
       event.preventDefault();
-      const chosen = highlight >= 0 ? take(highlight) : null;
-      const first = take(0);
-      const current = state?.mode === 'argument' && !arg && state.spec ? lookup(state.spec.name)?.current?.() : null;
+      const chosen = highlight >= 0 && items[highlight] && !items[highlight].elsewhere ? items[highlight].line : null;
+      const first = items[0] && !items[0].elsewhere ? items[0].line : null;
+      const current =
+        state?.mode === 'argument' && !parsed.arg && state.spec
+          ? barLookup(handlerKey(state.spec))?.current?.()
+          : null;
       if (chosen) {
         setLine(chosen);
       } else if (state?.ghost) {
-        const spec = state.mode === 'commands' ? findCommand(parseLine(line + state.ghost).name) : null;
-        setLine(line + state.ghost + (spec?.arg ? ' ' : ''));
+        setLine(state.mode === 'argument' ? line + state.ghost : (first ?? line + state.ghost));
       } else if (current) {
         setLine(line.replace(/\s*$/, ' ') + current);
       } else if (first) {
         setLine(first);
       }
+      adjustedRef.current = null;
       setHighlight(-1);
       setPanel(null);
       setProblem(null);
+      setDid(null);
       return;
     }
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -502,6 +942,7 @@ export function CommandBar() {
       if ((!panel && line === '/' && highlight < 0 && up) || historyAt >= 0) {
         const history = readHistory();
         const next = up ? Math.min(history.length - 1, historyAt + 1) : historyAt - 1;
+        adjustedRef.current = null;
         if (next < 0) {
           setHistoryAt(-1);
           setLine('/');
@@ -510,196 +951,97 @@ export function CommandBar() {
           setLine(history[next]);
         }
         setProblem(null);
+        setDid(null);
         return;
       }
       if (!optionCount) return;
-      setHighlight((current) =>
-        up ? (current <= 0 ? optionCount - 1 : current - 1) : current >= optionCount - 1 ? 0 : current + 1,
-      );
-      return;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (event.repeat) return;
-      // Only an explicit choice can resolve ambiguous arguments.
-      const { name, named } = parseLine(line);
-      const command = findCommand(name);
-      const chosen = highlight >= 0 ? take(highlight) : null;
-      if (chosen && chosen.trim() !== line.trim()) {
-        choose(chosen, state?.mode === 'commands' || panel === 'help');
-        return;
-      }
-      // Complete an unfinished name before running it, so a prefix like /exp cannot download a project.
-      if (name && !command && state?.mode === 'commands' && items[0] && !items[0].elsewhere) {
-        setLine(items[0].line);
-        setHighlight(-1);
-        setProblem(null);
-        return;
-      }
-      if (command?.arg && !command.arg.optional && !named && state?.mode === 'commands' && lookup(command.name)) {
-        setLine(line + ' ');
-        setHighlight(-1);
-        setProblem(null);
-        return;
-      }
-      void run(line);
+      adjustedRef.current = null;
+      setDid(null);
+      setHighlight((current) => {
+        if (current < 0) {
+          if (up) return optionCount - 1;
+          return defaultSelected === 0 && optionCount > 1 ? 1 : 0;
+        }
+        return up ? (current <= 0 ? optionCount - 1 : current - 1) : current >= optionCount - 1 ? 0 : current + 1;
+      });
     }
   }
 
-  /** Take a suggestion: any command with an argument enters argument mode; zero-arg commands and argument choices run. */
-  function choose(chosen: string, isCommand: boolean) {
-    const spec = findCommand(parseLine(chosen).name);
-    setHighlight(-1);
-    setPanel(null);
-    setPendingConfirm(null);
-    if (isCommand && spec?.arg) {
-      setLine(chosen);
-      inputRef.current?.focus();
-      return;
+  const placeholder = (() => {
+    if (emptySettingSpec && emptySettingCurrent !== null) {
+      const shown = formatSettingValue(emptySettingSpec, emptySettingCurrent);
+      return /\s$/.test(line) ? shown : ` ${shown}`;
     }
-    void run(chosen);
-  }
-
-  const { name: typedName } = parseLine(line);
-  const placeholder =
-    state?.mode === 'argument' && state.spec?.arg && !arg && !isStepShorthand(typedName)
-      ? `‹${state.spec.arg.label}›`
-      : '';
+    if (state?.mode === 'argument' && state.spec?.arg && !parsed.arg && parsed.named && /\s$/.test(line)) {
+      return `‹${state.spec.arg.label}›`;
+    }
+    return '';
+  })();
+  const missingHandler = Boolean(state?.mode === 'argument' && state.spec && !barLookup(handlerKey(state.spec)));
   const status = problem ?? state?.problem ?? null;
-  const showProblem = Boolean(problem) || (Boolean(state?.problem) && (arg.length > 0 || state?.mode === 'commands') && line.trim() !== '/');
+  const showProblem =
+    Boolean(problem) ||
+    (Boolean(state?.problem) &&
+      hasTyped &&
+      (state?.mode === 'verb' ||
+        (state?.mode === 'object' && parsed.query.length > 0) ||
+        (state?.mode === 'argument' && (parsed.arg.length > 0 || missingHandler))));
 
-  // Live thumbnail preview: updates as you type targets or arrow through argument choices / commands.
+  const adjustSelected = Boolean(adjustableSpec);
+
+  // Live thumbnail preview: updates as you type targets or move through rows.
   const activePreview: CommandPreview | null = (() => {
     if (!state || panel) return null;
-    if (highlight >= 0 && items[highlight] && !items[highlight].elsewhere) {
-      if (state.mode === 'argument' && state.spec) {
-        const fromChoice = lookup(state.spec.name)?.preview?.(items[highlight].label);
-        if (fromChoice) return fromChoice;
-      } else if (state.mode === 'commands') {
-        const chosenSpec = findCommand(parseLine(items[highlight].line).name);
-        const fromCmd = chosenSpec ? lookup(chosenSpec.name)?.preview?.('') : null;
-        if (fromCmd) return fromCmd;
+    if (activeItem && !activeItem.elsewhere) {
+      const chosenParsed = parseLine(activeItem.line);
+      if (chosenParsed.spec) {
+        const handler = barLookup(handlerKey(chosenParsed.spec));
+        if (handler?.preview) {
+          const fromRow = handler.preview(chosenParsed.spec.fixed ?? chosenParsed.arg);
+          if (fromRow) return fromRow;
+        }
       }
     }
     return state.preview;
   })();
 
-  const groupedBrowse =
-    !panel && state?.mode === 'commands' && line === '/' && items.length
-      ? CONTEXT_GROUP_ORDER.map((group) => ({
-          group,
-          entries: items.map((item, index) => ({ item, index })).filter(({ item }) => item.group === group),
-        })).filter(({ entries }) => entries.length > 0)
-      : null;
-
   const isFloating = placement.mode === 'floating';
-  const hasList = Boolean(panel === 'help' || panel === 'keys' || groupedBrowse || items.length);
+  const hasList = !question && Boolean(panel === 'keys' || items.length);
   const isSinglePreview = Boolean(activePreview && activePreview.items.length === 1 && activePreview.total === 1);
-  const useSidePreviewRail = isFloating && hasList && isSinglePreview;
+  const useSidePreviewRail = !question && isFloating && hasList && isSinglePreview;
 
   useLayoutEffect(() => {
     if (!open || !isFloating || dragging) return;
     clampFloatingIntoView();
-  }, [open, isFloating, dragging, panel, line, items.length, Boolean(activePreview), Boolean(pendingConfirm), clampFloatingIntoView]);
+  }, [open, isFloating, dragging, panel, line, items.length, Boolean(activePreview), Boolean(question), clampFloatingIntoView]);
 
-  const listSection =
-    panel === 'help' ? (
-      <div className="command-bar-list" id={listId} role="listbox">
-        {CONTEXT_GROUP_ORDER.map((group) => {
-          const here = available.filter((command) => command.group === group);
-          if (!here.length) return null;
-          return (
-            <div aria-label={GROUP_TITLE[group]} className="command-bar-group" key={group} role="group">
-              <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
-              {here.map((command) => {
-                const index = available.indexOf(command);
-                return (
-                  <CommandItem
-                    active={index === highlight}
-                    command={command}
-                    id={`${listId}-${index}`}
-                    key={command.name}
-                    onChoose={() => choose(`/${command.name}${command.arg ? ' ' : ''}`, true)}
-                  />
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-    ) : panel === 'keys' ? (
-      <div className="command-bar-list" id={listId}>
-        {KEYS.map(([keys, does]) => (
-          <div className="command-bar-item" key={keys}>
-            <span className="command-bar-label">{keys}</span>
-            <span className="command-bar-note">{does}</span>
-          </div>
-        ))}
-      </div>
-    ) : groupedBrowse ? (
-      <div className="command-bar-list" id={listId} role="listbox">
-        {groupedBrowse.map(({ group, entries }) => (
-          <div aria-label={GROUP_TITLE[group]} className="command-bar-group" key={group} role="group">
-            <p className="command-bar-group-title">{GROUP_TITLE[group]}</p>
-            {entries.map(({ item, index }) => (
-              <SuggestionRow
-                active={index === highlight}
-                id={`${listId}-${index}`}
-                item={item}
-                key={item.line + item.label}
-                onChoose={() => choose(item.line, true)}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
-    ) : items.length ? (
-      <div className="command-bar-list" id={listId} role="listbox">
-        {items.map((item, index) => (
-          <SuggestionRow
-            active={index === highlight}
-            id={`${listId}-${index}`}
-            item={item}
-            key={item.line + item.label}
-            onChoose={() => (item.elsewhere ? undefined : choose(item.line, state?.mode === 'commands'))}
-          />
-        ))}
-      </div>
-    ) : null;
+  const listSection = question ? null : (
+    <CommandBarList
+      activeIndex={activeIndex}
+      items={items}
+      listId={listId}
+      lookup={barLookup}
+      onAdjust={(spec, by) => void adjustSetting(spec, by)}
+      onChoose={chooseRow}
+      panel={panel}
+    />
+  );
 
-  const confirmSection = pendingConfirm ? (
-    <div aria-live="assertive" className="command-bar-confirm" role="alert">
-      <div className="command-bar-confirm-inner">
-        <span className="command-bar-confirm-prompt">{pendingConfirm.prompt}</span>
-        <span className="command-bar-confirm-actions">
-          <button
-            className="command-bar-confirm-button is-accept"
-            onClick={confirmPending}
-            onPointerDown={(event) => event.preventDefault()}
-            type="button"
-          >
-            <kbd className="command-bar-kbd">enter</kbd> / <kbd className="command-bar-kbd">y</kbd> confirm
-          </button>
-          <button
-            className="command-bar-confirm-button"
-            onClick={cancelPending}
-            onPointerDown={(event) => event.preventDefault()}
-            type="button"
-          >
-            <kbd className="command-bar-kbd">esc</kbd> / <kbd className="command-bar-kbd">n</kbd> cancel
-          </button>
-        </span>
-      </div>
-    </div>
+  const questionSection = question ? (
+    <CommandQuestionPanel containerRef={questionBoxRef} nudgeY={nudgeY} question={question} />
   ) : null;
 
-  const statusNode = busy ? (
+  const statusNode = question ? null : busy ? (
     <span aria-live="polite" className="command-bar-status is-busy" id={`${listId}-status`}>
       working…
     </span>
   ) : status && showProblem ? (
     <span aria-live="polite" className="command-bar-status is-problem" id={`${listId}-status`}>
       {status}
+    </span>
+  ) : did ? (
+    <span aria-live="polite" className="command-bar-status is-detail" id={`${listId}-status`}>
+      {did}
     </span>
   ) : state?.detail ? (
     <span className="command-bar-status is-detail" id={`${listId}-status`}>
@@ -717,18 +1059,16 @@ export function CommandBar() {
     <span className="command-bar-status" id={`${listId}-status`}>
       the keyboard shortcuts
     </span>
+  ) : panel === 'help' ? (
+    <span className="command-bar-status" id={`${listId}-status`}>
+      commands usable here
+    </span>
   ) : isFloating ? (
     <span className="sr-only" id={`${listId}-status`}>
-      tab to complete, enter to run, escape to close
+      {adjustSelected ? 'left and right arrows to change, enter to run, escape to close' : 'tab to complete, enter to run, escape to close'}
     </span>
   ) : (
-    <span className="command-bar-status" id={`${listId}-status`}>
-      <kbd className="command-bar-kbd">tab</kbd> complete
-      <span aria-hidden="true" className="command-bar-sep">·</span>
-      <kbd className="command-bar-kbd">enter</kbd> run
-      <span aria-hidden="true" className="command-bar-sep">·</span>
-      <kbd className="command-bar-kbd">esc</kbd> close
-    </span>
+    <CommandBarDockedHints adjustSelected={adjustSelected} id={`${listId}-status`} modKey={MOD_KEY} />
   );
 
   const inputSection = (
@@ -737,15 +1077,15 @@ export function CommandBar() {
         <div className="command-bar-field">
           <span aria-hidden="true" className="command-bar-ghost">
             <span className="command-bar-typed">{line}</span>
-            {state?.ghost ? state.ghost : placeholder}
+            {question ? '' : state?.ghost ? state.ghost : placeholder}
           </span>
           <input
             aria-activedescendant={optionId}
             aria-autocomplete="both"
-            aria-busy={busy || undefined}
-            aria-controls={optionCount ? listId : undefined}
-            aria-describedby={`${listId}-status`}
-            aria-expanded={optionCount > 0}
+            aria-busy={(busy && !question) || undefined}
+            aria-controls={!question && optionCount ? listId : undefined}
+            aria-describedby={question ? undefined : `${listId}-status`}
+            aria-expanded={!question && optionCount > 0}
             aria-label="command"
             autoCapitalize="off"
             autoComplete="off"
@@ -753,21 +1093,29 @@ export function CommandBar() {
             className="command-bar-input"
             data-command-input=""
             onChange={(event) => {
-              const next = event.target.value;
-              if (!next.startsWith('/')) {
+              if (question) return;
+              const raw = event.target.value;
+              if (!raw) {
                 // the slash taken away: the bar goes, as in vim
-                if (!next) close();
-                else setLine(`/${next}`);
+                close();
                 return;
               }
+              let next = raw.startsWith('/') ? raw : `/${raw}`;
+              // Expand old and short names when a space is added at the end, never while deleting.
+              if (next.length > line.length && next.startsWith(line)) {
+                const nextParsed = parseLine(next);
+                if (nextParsed.named && nextParsed.expanded) next = nextParsed.expanded;
+              }
+              adjustedRef.current = null;
               setLine(next);
               setHighlight(-1);
               setHistoryAt(-1);
               setPanel(null);
               setProblem(null);
-              setPendingConfirm(null);
+              setDid(null);
             }}
-            onKeyDown={onKeyDown}
+            onKeyDown={onInputKeyDown}
+            readOnly={Boolean(question)}
             ref={inputRef}
             role="combobox"
             spellCheck={false}
@@ -788,7 +1136,7 @@ export function CommandBar() {
       }}
       onMouseDown={(event) => event.preventDefault()}
       onPointerDown={(event) => startDrag(event, true)}
-      title={isFloating ? 'drag to move · drag to bottom or double-click to dock' : 'drag up to float'}
+      title={isFloating ? 'drag to move, drag to bottom or double-click to dock' : 'drag up to float'}
     >
       <span className="command-bar-grip-pill" />
     </div>
@@ -813,6 +1161,7 @@ export function CommandBar() {
           className={`command-bar ${isFloating ? 'is-floating' : 'is-dock'}${dragging ? ' is-dragging' : ''}${
             snapPreview ? ' is-snapping' : ''
           }`}
+          onKeyDown={onBarKeyDown}
           ref={barRef}
           role="region"
           style={barStyle}
@@ -821,7 +1170,7 @@ export function CommandBar() {
           {isFloating ? (
             <>
               {inputSection}
-              {confirmSection}
+              {questionSection}
               {useSidePreviewRail && activePreview ? (
                 <div className="command-bar-split">
                   {listSection}
@@ -833,33 +1182,19 @@ export function CommandBar() {
                   {activePreview ? <CommandPreviewStrip preview={activePreview} /> : null}
                 </>
               )}
-              <div
-                className="command-bar-footer"
-                onMouseDown={(event) => event.preventDefault()}
-                onPointerDown={(event) => startDrag(event, false)}
-              >
-                <span className="command-bar-footer-keys">
-                  <span className="command-bar-footer-pair">
-                    <kbd className="command-bar-kbd">↑</kbd>
-                    <kbd className="command-bar-kbd">↓</kbd> navigate
-                  </span>
-                  <span className="command-bar-footer-pair">
-                    <kbd className="command-bar-kbd">tab</kbd> complete
-                  </span>
-                  <span className="command-bar-footer-pair">
-                    <kbd className="command-bar-kbd">enter</kbd> run
-                  </span>
-                </span>
-                <span className="command-bar-footer-pair">
-                  <kbd className="command-bar-kbd">esc</kbd> close
-                </span>
-              </div>
+              {!question ? (
+                <CommandBarFooter
+                  adjustSelected={adjustSelected}
+                  modKey={MOD_KEY}
+                  onStartDrag={(event) => startDrag(event, false)}
+                />
+              ) : null}
             </>
           ) : (
             <>
               {listSection}
               {activePreview ? <CommandPreviewStrip preview={activePreview} /> : null}
-              {confirmSection}
+              {questionSection}
               {inputSection}
             </>
           )}
@@ -874,157 +1209,5 @@ export function CommandBar() {
         </div>
       ) : null}
     </>
-  );
-}
-
-function CommandPreviewRail({ preview }: { preview: CommandPreview }) {
-  const item = preview.items[0];
-  if (!item) return null;
-  return (
-    <aside aria-label="target preview" className="command-bar-preview-rail">
-      {item.imageUrl ? (
-        <div className="command-bar-preview-frame is-tall">
-          <img alt="" src={item.imageUrl} />
-        </div>
-      ) : null}
-      <div className="command-bar-preview-rail-copy">
-        <strong className="command-bar-preview-label">{item.label}</strong>
-        {item.title ? <span className="command-bar-preview-title">{item.title}</span> : null}
-        {item.meta ? <span className="command-bar-preview-meta">{item.meta}</span> : null}
-      </div>
-    </aside>
-  );
-}
-
-function CommandPreviewStrip({ preview }: { preview: CommandPreview }) {
-  const { items, total, heading } = preview;
-  if (!items.length) return null;
-  const single = items.length === 1 && total === 1;
-  const extra = Math.max(0, total - items.length);
-  return (
-    <div aria-label="target preview" className={`command-bar-preview ${single ? 'is-single' : 'is-multi'}`}>
-      <div className="command-bar-preview-inner">
-        {single ? (
-          <div className="command-bar-preview-single">
-            {items[0].imageUrl ? (
-              <div className="command-bar-preview-frame">
-                <img alt="" src={items[0].imageUrl} />
-              </div>
-            ) : null}
-            <div className="command-bar-preview-copy">
-              <span className="command-bar-preview-head">
-                <strong className="command-bar-preview-label">{items[0].label}</strong>
-                {items[0].title ? <span className="command-bar-preview-title">{items[0].title}</span> : null}
-              </span>
-              {items[0].meta ? <span className="command-bar-preview-meta">{items[0].meta}</span> : null}
-            </div>
-          </div>
-        ) : (
-          <div className="command-bar-preview-multi">
-            {heading ? <span className="command-bar-preview-heading">{heading}</span> : null}
-            <div className="command-bar-preview-thumbs">
-              {items.map((item, index) => (
-                <div
-                  className="command-bar-preview-thumb-item"
-                  key={`${item.imageUrl}-${index}`}
-                  title={[item.label, item.title, item.meta].filter(Boolean).join(' — ')}
-                >
-                  <div className="command-bar-preview-frame is-compact">
-                    {item.imageUrl ? <img alt="" src={item.imageUrl} /> : null}
-                  </div>
-                  <span className="command-bar-preview-thumb-caption">
-                    <span>{item.label}</span>
-                  </span>
-                </div>
-              ))}
-              {extra > 0 ? <span className="command-bar-preview-more">+{extra} more</span> : null}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function HighlightedText({ text, range }: { text: string; range?: readonly [number, number] }) {
-  if (!range) return <>{text}</>;
-  const [start, end] = range;
-  if (start < 0 || end <= start || end > text.length) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, start)}
-      <mark className="command-bar-match">{text.slice(start, end)}</mark>
-      {text.slice(end)}
-    </>
-  );
-}
-
-function SuggestionRow({ item, active, id, onChoose }: { item: Suggestion; active: boolean; id: string; onChoose: () => void }) {
-  return (
-    <div
-      aria-disabled={item.elsewhere ? true : undefined}
-      aria-selected={active}
-      className={`command-bar-item ${item.elsewhere ? 'is-elsewhere' : ''}`}
-      id={id}
-      onClick={onChoose}
-      onPointerDown={(event) => event.preventDefault()}
-      role="option"
-    >
-      <CommandLabel aliases={item.aliases} argLabel={item.argLabel} label={item.label} matchRange={item.matchRange} />
-      <span className="command-bar-note">{item.note}</span>
-      {item.elsewhere ? (
-        <span className="command-bar-where">{item.elsewhere}</span>
-      ) : item.current ? (
-        <span className="command-bar-now">
-          now
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function CommandItem({ command, active, id, onChoose }: { command: CommandSpec; active: boolean; id: string; onChoose: () => void }) {
-  return (
-    <div
-      aria-selected={active}
-      className="command-bar-item"
-      id={id}
-      onClick={onChoose}
-      onPointerDown={(event) => event.preventDefault()}
-      role="option"
-    >
-      <CommandLabel aliases={command.aliases} argLabel={argSignature(command)} label={`/${command.name}`} />
-      <span className="command-bar-note">{command.summary}</span>
-    </div>
-  );
-}
-
-function CommandLabel({
-  aliases,
-  argLabel,
-  label,
-  matchRange,
-}: {
-  aliases?: readonly string[];
-  argLabel?: string;
-  label: string;
-  matchRange?: readonly [number, number];
-}) {
-  return (
-    <span className="command-bar-label">
-      <span className="command-bar-cmd">
-        <HighlightedText range={matchRange} text={label} />
-      </span>
-      {argLabel ? <span className="command-bar-arg">{argLabel}</span> : null}
-      {aliases?.length ? (
-        <span className="command-bar-aliases">
-          {aliases.map((alias) => (
-            <span className="command-bar-alias" key={alias}>
-              /{alias}
-            </span>
-          ))}
-        </span>
-      ) : null}
-    </span>
   );
 }

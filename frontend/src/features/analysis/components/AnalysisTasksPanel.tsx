@@ -225,6 +225,14 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRunId]);
 
+  // Expanding a run's details (such as from the command bar) opens its video group so the row can be scrolled to.
+  useEffect(() => {
+    if (!expandedTaskRunId) return;
+    const item = analysisTaskItems.find((candidate) => candidate.run.id === expandedTaskRunId);
+    if (item) updateGroupFoldState((current) => revealTaskGroup(current, item.recording.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expandedTaskRunId]);
+
   const menuItem = menu ? analysisTaskItems.find((candidate) => candidate.run.id === menu.id) ?? null : null;
   const menuRun = menuItem
     ? selectedRunId === menuItem.run.id && selectedRunSummary?.id === menuItem.run.id
@@ -417,12 +425,14 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     return (
       <div
         className={rowClassName}
+        id={`analysis-task-${run.id}`}
         key={run.id}
         onPointerEnter={opensReview ? () => preloadRun(run.id) : undefined}
         onPointerLeave={opensReview ? cancelPreload : undefined}
         onContextMenu={(event) => handleRowContextMenu(event, run.id)}
         onKeyDown={(event) => handleRowKeyDown(event, run.id)}
         style={showLiveLine ? ({ '--run-progress': formatPercent(run.progress) } as CSSProperties) : undefined}
+        tabIndex={-1}
       >
         <div className="analysis-task-head">
           <div className="analysis-task-head-primary">

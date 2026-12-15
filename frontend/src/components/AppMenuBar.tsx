@@ -254,7 +254,7 @@ export function AppMenuBar({ left, center, right, className }: AppMenuBarProps) 
   );
 }
 
-const DEMO_COMMANDS = ['pathway', 'accept', 'theme', 'topo', 'zoom', 'keys'] as const;
+const DEMO_COMMANDS = ['open run 2', 'accept 3-7', 'set theme', 'set zoom 80', 'export svg', 'help keys'] as const;
 // Organic mechanical keystroke intervals (ms) so typing feels hand-struck rather than metronomic.
 const KEYSTROKE_CADENCE = [68, 46, 84, 52, 92, 44, 74, 58] as const;
 

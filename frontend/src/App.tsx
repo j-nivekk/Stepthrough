@@ -64,6 +64,8 @@ import {
 import { downloadExportBundle, jumpToAnchor, sleep, triggerDownload } from './lib/utils';
 import { stepToReturnTo } from './lib/lastStep';
 import { useCommands } from './lib/commandRegistry';
+import { scrollMotion } from './lib/commandRun';
+import { parseRename } from './lib/commands';
 import { applyThemeToDocument, parseThemeArg, resolveTheme, systemPrefersDark } from './lib/theme';
 import {
   applyBackdropCommand,
@@ -198,6 +200,7 @@ function App({ session, onSessionChange }: AppProps) {
   const [openGuide, setOpenGuide] = useState<AppGuide | null>(null);
   const [newProjectDialogOpen, setNewProjectDialogOpen] = useState(false);
   const menuProjectFileInputRef = useRef<HTMLInputElement | null>(null);
+  const importVideosFileInputRef = useRef<HTMLInputElement | null>(null);
   const closeCornerPanel = (panel: CornerPanel) =>
     setCornerPanel((current) => (current === panel ? null : current));
   const [showUsers, setShowUsers] = useState(false);
@@ -1375,7 +1378,7 @@ function App({ session, onSessionChange }: AppProps) {
     applyAnalysisSettings(universalDefaultSettings, 'reset the current settings to the universal defaults.');
   }
 
-  async function handleRestoreFactorySettings() {
+  async function handleRestoreFactorySettings(): Promise<boolean> {
     const others = (savedRunSettings ?? []).filter((item) => item.project_id !== null && item.project_id !== selectedProjectId).length;
     const confirmed = await confirm({
       message: "restore stepthrough's factory settings?",
@@ -1386,9 +1389,14 @@ function App({ session, onSessionChange }: AppProps) {
       confirmLabel: 'restore',
     });
     if (!confirmed) {
-      return;
+      return false;
     }
-    restoreFactorySettingsMutation.mutate({ projectId: selectedProjectId });
+    try {
+      await restoreFactorySettingsMutation.mutateAsync({ projectId: selectedProjectId });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function handleApplyImportedPreset(settings: RunSettings) {
@@ -1416,12 +1424,17 @@ function App({ session, onSessionChange }: AppProps) {
     });
   }
 
-  async function confirmDeleteRecording(recordingId: string, filename: string) {
+  async function confirmDeleteRecording(recordingId: string, filename: string): Promise<boolean> {
     if (!(await confirmRecordingDeletion(filename))) {
-      return;
+      return false;
     }
     clearAnalysisMessages();
-    deleteRecordingMutation.mutate({ recordingId });
+    try {
+      await deleteRecordingMutation.mutateAsync({ recordingId });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function confirmDeleteProject(projectId: string, projectName: string): Promise<boolean> {
@@ -1965,9 +1978,41 @@ function App({ session, onSessionChange }: AppProps) {
     onSessionChange({ mode: 'password', user: null });
   }
 
+  function handleOpenGuide(guide: AppGuide) {
+    setCornerPanel(null);
+    setOpenGuide(guide);
+    if (guide === 'pathways') track({ kind: 'tutorial_opened', from: 'about' });
+  }
+
+  function handleOpenUsers() {
+    setCornerPanel(null);
+    setShowUsers(true);
+  }
+
+  function openNewProjectDialog() {
+    setCornerPanel(null);
+    setNewProjectDialogOpen(true);
+  }
+
+  async function handleCreateNamedProject(name: string): Promise<Project> {
+    clearAnalysisMessages();
+    const project = await createProjectMutation.mutateAsync(name);
+    setShowUsers(false);
+    setNewProjectDialogOpen(false);
+    return project;
+  }
+
+  function openImportProjectChooser() {
+    setCornerPanel(null);
+    menuProjectFileInputRef.current?.click();
+  }
+
+  function openImportVideosChooser() {
+    setCornerPanel(null);
+    importVideosFileInputRef.current?.click();
+  }
+
   // The command bar's commands of every page (lib/commands.ts); the screens add their own while they are shown.
-  const scrollBehavior = (): ScrollBehavior =>
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
   const commandProjects = projectsQuery.data ?? [];
   const projectChoices = () => commandProjects.map((project) => ({
     value: project.name,
@@ -1978,10 +2023,25 @@ function App({ session, onSessionChange }: AppProps) {
     if (duplicate) return { problem: `more than one project is named ${name}. choose it from the projects list` };
     return project ?? { problem: `there is no project called ${name}` };
   }
+  function resolveRenameProject(arg: string): { project: Project; name: string } | { problem: string } {
+    if (updateProjectMutation.isPending) return { problem: 'a project is being renamed' };
+    const { which, name } = parseRename(arg, (candidate) => commandProjects.some((entry) => entry.name === candidate));
+    const project = which ? namedProject(which) : selectedProjectSummary;
+    if (!project) return { problem: 'open a project first, or type ‹project› to ‹name›' };
+    if ('problem' in project) return project;
+    const trimmed = name.trim();
+    if (!trimmed) return { problem: 'give a new name' };
+    return { project, name: trimmed };
+  }
+  const guideByChoice: Record<string, AppGuide> = {
+    'how it works': 'demo',
+    pathways: 'pathways',
+    "what's new": 'whats-new',
+  };
 
   useCommands({
-    top: { run: () => window.scrollTo({ top: 0, behavior: scrollBehavior() }) },
-    end: { run: () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: scrollBehavior() }) },
+    top: { run: () => window.scrollTo({ top: 0, behavior: scrollMotion() }) },
+    end: { run: () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: scrollMotion() }) },
     projects: {
       run: () => {
         setShowUsers(false);
@@ -1998,6 +2058,60 @@ function App({ session, onSessionChange }: AppProps) {
         return `opened ${project.name}`;
       },
     } : undefined,
+    newproject: {
+      check: () => (createProjectMutation.isPending ? 'a project is being created' : null),
+      describe: (name) => (name.trim() ? `create project ${name.trim()}` : 'open the new project dialog'),
+      run: async (name) => {
+        const trimmed = name.trim();
+        if (!trimmed) {
+          openNewProjectDialog();
+          return undefined;
+        }
+        try {
+          const project = await handleCreateNamedProject(trimmed);
+          return `created ${project.name}`;
+        } catch (error) {
+          return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not create the project' };
+        }
+      },
+    },
+    importproject: {
+      check: () => (projectFileUpload?.status === 'uploading' ? 'a project file is being imported' : null),
+      run: openImportProjectChooser,
+    },
+    importvideos: hasSelectedProject && workflowStage !== 'projects' && !showUsers
+      ? {
+          check: () => (healthWarning ? healthQuery.data?.message ?? 'video tools are not ready' : null),
+          run: openImportVideosChooser,
+        }
+      : undefined,
+    renameproject: commandProjects.length || selectedProjectSummary
+      ? {
+          current: () => selectedProjectSummary?.name ?? null,
+          check: (arg) => {
+            const found = resolveRenameProject(arg);
+            return 'problem' in found ? found.problem : null;
+          },
+          describe: (arg) => {
+            const found = resolveRenameProject(arg);
+            if ('problem' in found) return null;
+            return found.name === found.project.name
+              ? `already named ${found.project.name}`
+              : `rename ${found.project.name} to ${found.name}`;
+          },
+          run: async (arg) => {
+            const found = resolveRenameProject(arg);
+            if ('problem' in found) return found;
+            if (found.name === found.project.name) return `already named ${found.project.name}`;
+            try {
+              await handleRenameProject(found.project.id, found.name, found.project.name);
+              return `renamed ${found.project.name} to ${found.name}`;
+            } catch (error) {
+              return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not rename the project' };
+            }
+          },
+        }
+      : undefined,
     import: hasSelectedProject
       ? {
           run: () => {
@@ -2019,6 +2133,10 @@ function App({ session, onSessionChange }: AppProps) {
       choices: projectChoices,
       current: () => selectedProjectSummary?.name ?? null,
       check: (name) => !name && !selectedProjectSummary ? 'give a project name' : null,
+      describe: (name) => {
+        const project = name ? namedProject(name) : selectedProjectSummary;
+        return project && !('problem' in project) ? `export ${project.name}` : null;
+      },
       run: (name) => {
         const project = name ? namedProject(name) : selectedProjectSummary;
         if (!project) return { problem: 'give a project name' };
@@ -2047,6 +2165,21 @@ function App({ session, onSessionChange }: AppProps) {
       },
     } : undefined,
     settings: { run: () => setCornerPanel('settings') },
+    account: accountUser ? { run: () => setCornerPanel('account') } : undefined,
+    users: accountUser?.is_admin ? { run: handleOpenUsers } : undefined,
+    logout: accountUser
+      ? {
+          check: () => (isLoggingOut ? 'logging out already' : null),
+          run: handleLogOut,
+        }
+      : undefined,
+    guide: {
+      run: (value) => {
+        const guide = guideByChoice[value.trim().toLowerCase()];
+        if (!guide) return { problem: `there is no guide called ${value}` };
+        handleOpenGuide(guide);
+      },
+    },
     theme: {
       choices: () => {
         const sysDark = systemPrefersDark();
@@ -2066,6 +2199,15 @@ function App({ session, onSessionChange }: AppProps) {
           return `switch to ${currentResolved === 'dark' ? 'light' : 'dark'}`;
         }
         return null;
+      },
+      peek: (value) => {
+        const parsed = parseThemeArg(value);
+        if (!parsed || parsed === 'toggle') return null;
+        const before = appPrefs.theme;
+        applyThemeToDocument(parsed);
+        return () => {
+          applyThemeToDocument(before);
+        };
       },
       run: (value) => {
         const parsed = parseThemeArg(value);
@@ -2123,11 +2265,7 @@ function App({ session, onSessionChange }: AppProps) {
   const menuActions: AppMenuActions = {
     openAbout: () => setCornerPanel('about'),
     openSettings: () => setCornerPanel('settings'),
-    openGuide: (guide) => {
-      setCornerPanel(null);
-      setOpenGuide(guide);
-      if (guide === 'pathways') track({ kind: 'tutorial_opened', from: 'about' });
-    },
+    openGuide: handleOpenGuide,
     theme: appPrefs.theme,
     onSetTheme: (next) => updateAppPref('theme', next),
     projectsMenu: {
@@ -2146,14 +2284,8 @@ function App({ session, onSessionChange }: AppProps) {
         setShowUsers(false);
         openProject(target.id, target.recording_count > 0 ? 'analysis' : 'import');
       },
-      onCreateProject: () => {
-        setCornerPanel(null);
-        setNewProjectDialogOpen(true);
-      },
-      onImportProjectFile: () => {
-        setCornerPanel(null);
-        menuProjectFileInputRef.current?.click();
-      },
+      onCreateProject: openNewProjectDialog,
+      onImportProjectFile: openImportProjectChooser,
       onExportProject: (projectId) => {
         void downloadProjectFile(projectId);
       },
@@ -2218,6 +2350,22 @@ function App({ session, onSessionChange }: AppProps) {
         ref={menuProjectFileInputRef}
         type="file"
       />
+      <input
+        accept="video/*,.zip"
+        disabled={Boolean(healthWarning)}
+        hidden
+        multiple
+        onChange={(event) => {
+          const files = event.target.files;
+          if (files?.length) {
+            if (workflowStage === 'analysis') handleQuickImportDrop(files);
+            else handleImportFileSelection(files);
+          }
+          event.target.value = '';
+        }}
+        ref={importVideosFileInputRef}
+        type="file"
+      />
       <AppWatermark
         accountLabel={accountUser ? accountUser.display_name ?? accountUser.name : null}
         onOpenGuide={setOpenGuide}
@@ -2243,10 +2391,7 @@ function App({ session, onSessionChange }: AppProps) {
           isLoggingOut={isLoggingOut}
           onClose={() => closeCornerPanel('account')}
           onLogOut={() => void handleLogOut()}
-          onOpenUsers={() => {
-            setCornerPanel(null);
-            setShowUsers(true);
-          }}
+          onOpenUsers={handleOpenUsers}
           open={cornerPanel === 'account'}
           user={accountUser}
         />
@@ -2262,11 +2407,8 @@ function App({ session, onSessionChange }: AppProps) {
           isCreating={createProjectMutation.isPending}
           onClose={() => setNewProjectDialogOpen(false)}
           onCreate={async (name) => {
-            clearAnalysisMessages();
             try {
-              await createProjectMutation.mutateAsync(name);
-              setShowUsers(false);
-              setNewProjectDialogOpen(false);
+              await handleCreateNamedProject(name);
             } catch {
               // createProjectMutation.onError already records setAppError(error.message)
             }

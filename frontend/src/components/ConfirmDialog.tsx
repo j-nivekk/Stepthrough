@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
+import { commandAsker } from '../lib/commandRun';
+
 export interface ConfirmRequest {
   /** The question, such as `delete recording.mp4?` */
   message: string;
@@ -26,16 +28,16 @@ interface Pending extends ConfirmRequest {
 export function useConfirm(): { confirm: (request: ConfirmRequest) => Promise<boolean>; dialog: ReactNode } {
   const [pending, setPending] = useState<Pending | null>(null);
 
-  const confirm = useCallback(
-    (request: ConfirmRequest) =>
-      new Promise<boolean>((resolve) => {
-        setPending((current) => {
-          current?.resolve(false); // a new question replaces one still open
-          return { ...request, resolve };
-        });
-      }),
-    [],
-  );
+  const confirm = useCallback((request: ConfirmRequest) => {
+    const asker = commandAsker();
+    if (asker) return asker(request);
+    return new Promise<boolean>((resolve) => {
+      setPending((current) => {
+        current?.resolve(false); // a new question replaces one still open
+        return { ...request, resolve };
+      });
+    });
+  }, []);
 
   const answer = useCallback((value: boolean) => {
     setPending((current) => {

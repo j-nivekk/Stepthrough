@@ -93,8 +93,8 @@ function summarizeMissing(kind: StepTarget['kind'], missing: Array<number | stri
 
 /**
  * Resolve a typed target expression (`12`, `3-7`, `13a`, `s5`, `c14`, `s3, 12`) to the matching candidates of the run.
- * When `single` is true (e.g. `/step` or `/same`), requires exactly one parsed target (a single `s5` still resolves
- * cleanly to the screen's steps so `/step s5` jumps to that screen).
+ * When `single` is true (e.g. `/open step` or `/stack`), requires exactly one parsed target (a single `s5` still resolves
+ * cleanly to the screen's steps so `/open step s5` jumps to that screen).
  */
 export function resolveStepTargets(
   arg: string,
