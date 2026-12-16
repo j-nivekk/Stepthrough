@@ -355,6 +355,38 @@ def test_coding_scheme_text_saved_meanwhile_is_not_written_over(group, logins):
     ok(b.patch(f"/projects/{project_id}/coding-scheme/dimensions/{dim['id']}", json={"name": "Format", "previous_name": "Type"}))
     ok(b.patch(f"/projects/{project_id}/coding-scheme/tags/{tag['id']}", json={"name": "short", "previous_name": "reel"}))
 
+    # Stale previous_short_name (including "" for empty) is refused, and nothing of a multi-field request is saved.
+    ok(
+        a.patch(
+            f"/projects/{project_id}/coding-scheme/dimensions/{dim['id']}",
+            json={"short_name": "fmt", "previous_short_name": ""},
+        )
+    )
+    refused_short = b.patch(
+        f"/projects/{project_id}/coding-scheme/dimensions/{dim['id']}",
+        json={
+            "name": "Should not save",
+            "short_name": "kind",
+            "previous_name": "Format",
+            "previous_short_name": "",
+        },
+    )
+    assert refused_short.status_code == 409
+    assert (
+        refused_short.json()["detail"]
+        == "The short name of this dimension was changed in another browser meanwhile, so yours was not saved."
+    )
+    after_short = ok(b.get(f"/projects/{project_id}/coding-scheme"))["dimensions"][0]
+    assert (after_short["name"], after_short["short_name"]) == ("Format", "fmt")
+
+    # Same short name edit in both browsers succeeds.
+    ok(
+        b.patch(
+            f"/projects/{project_id}/coding-scheme/dimensions/{dim['id']}",
+            json={"short_name": "fmt", "previous_short_name": ""},
+        )
+    )
+
     # Stale previous_description (including "" for empty) is refused, and nothing of a multi-field request is saved.
     ok(
         a.patch(
@@ -418,10 +450,18 @@ def test_coding_scheme_text_saved_meanwhile_is_not_written_over(group, logins):
     updated_dim = ok(
         regular.patch(
             f"/projects/{reg_project}/coding-scheme/dimensions/{reg_dim_id}",
-            json={"name": "Renamed dim", "description": "New", "previous_name": "stale", "previous_description": "stale"},
+            json={
+                "name": "Renamed dim",
+                "short_name": "solo",
+                "description": "New",
+                "previous_name": "stale",
+                "previous_short_name": "stale",
+                "previous_description": "stale",
+            },
         )
     )
     assert updated_dim["dimensions"][0]["name"] == "Renamed dim"
+    assert updated_dim["dimensions"][0]["short_name"] == "solo"
     updated_tag = ok(
         regular.patch(
             f"/projects/{reg_project}/coding-scheme/tags/{reg_tag_id}",

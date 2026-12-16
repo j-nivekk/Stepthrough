@@ -9464,16 +9464,6 @@ button:disabled {
   display: none;
 }
 
-.candidate-scores-body {
-  margin-top: 6px;
-  font-size: 12px;
-  color: rgba(var(--ink-rgb), 0.6);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-}
-
 /* The text read on a screenshot: its lines, and where they are on it. */
 .candidate-step-text[open] {
   order: 1;
@@ -9970,16 +9960,16 @@ button:disabled {
 }
 
 .candidate-gallery-notes-group {
-  flex: 1 1 auto;
-  min-height: 76px;
+  flex: 1 1 0;
+  min-height: 52px;
   display: flex;
   flex-direction: column;
 }
 
 .candidate-gallery-notes {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   height: 100%;
-  min-height: 58px;
+  min-height: 34px;
   max-height: none;
   resize: none;
 }
@@ -14397,6 +14387,41 @@ button:disabled {
   white-space: nowrap;
 }
 
+.step-tag-chip-grouped {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  column-gap: 4px;
+  row-gap: 1px;
+  white-space: normal;
+}
+
+.step-tag-chip-grouped.has-many {
+  flex-wrap: wrap;
+}
+
+.step-tag-dim {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(var(--ink-rgb), 0.6);
+}
+
+.step-tag-item {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.step-tag-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .inline-link-button.step-tag-trigger {
   color: rgba(var(--ink-rgb), 0.5);
   font-size: 11px;
@@ -14468,6 +14493,11 @@ button:disabled {
   color: var(--ink);
 }
 
+.inline-link-button.step-row-tags-trigger.has-tags:hover .step-tag-dim,
+.inline-link-button.step-row-tags-trigger.has-tags:focus-visible .step-tag-dim {
+  color: rgba(var(--ink-rgb), 0.72);
+}
+
 /* The chips follow "tags:" on its own line and wrap one by one. */
 .step-row-tag-chips {
   display: contents;
@@ -14510,6 +14540,41 @@ button:disabled {
   color: var(--ink);
 }
 
+/* StepScores floating popover (extends .screen-choice-popover). */
+.step-scores-popover {
+  width: 248px;
+  outline: none;
+}
+
+.step-scores-list {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.step-scores-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.step-scores-name {
+  color: rgba(var(--ink-rgb), 0.62);
+}
+
+.step-scores-value {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink);
+}
+
 /* TagChoice floating popover (extends .screen-choice-popover). */
 .tag-choice-popover {
   width: 296px;
@@ -14549,9 +14614,16 @@ button:disabled {
 }
 
 .tag-choice-dim-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
   font-weight: 500;
   color: rgba(var(--ink-rgb), 0.72);
+}
+
+.tag-choice-dim-hint {
+  flex: none;
+  white-space: nowrap;
 }
 
 .tag-choice-dim-hint,
@@ -14649,6 +14721,10 @@ button:disabled {
   z-index: 80;
 }
 
+.coding-scheme-overlay {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .coding-scheme-overlay.is-sorting,
 .coding-scheme-overlay.is-sorting * {
   cursor: grabbing;
@@ -14662,11 +14738,18 @@ button:disabled {
   --cs-btn-radius: 3px;
   --cs-field-radius: calc(var(--cs-btn-radius) + var(--cs-field-pad) + var(--cs-field-border));
   width: min(640px, 100%);
+  max-width: 100%;
+  min-width: 0;
   max-height: min(84vh, 760px);
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 18px 20px;
+}
+
+.coding-scheme-dialog .editable-name-error {
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
 .coding-scheme-header {
@@ -14711,6 +14794,7 @@ button:disabled {
 
 .coding-scheme-body {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   /* Bleed slightly into the dialog's side padding so focus rings inside the scroll box are never clipped,
@@ -14730,10 +14814,12 @@ button:disabled {
   flex-direction: column;
   gap: 14px;
   padding: 5px 0;
+  min-width: 0;
 }
 
 .coding-scheme-dimension {
   position: relative;
+  min-width: 0;
   padding: 12px 14px;
   background: var(--field-bg);
   border: 1px solid rgba(var(--ink-rgb), 0.1);
@@ -14819,29 +14905,39 @@ button:disabled {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .coding-scheme-dim-name-wrap {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 4px 8px;
   flex-wrap: wrap;
   min-width: 0;
   flex: 1 1 auto;
 }
 
-/* Centred elsewhere; here "rename" stands on one line with the name, "describe" and the column. */
+/* Centred elsewhere; here "rename" flows directly after a wrapping name while short names stay on one line. */
 .editable-name.coding-scheme-editable {
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 8px;
   min-width: 0;
+  max-width: 100%;
+}
+
+.editable-name.coding-scheme-editable:not(.editable-name-editing) {
+  display: block;
+}
+
+.editable-name.coding-scheme-editable:not(.editable-name-editing) .editable-name-button {
+  margin-left: 8px;
 }
 
 .editable-name.coding-scheme-editable.editable-name-editing {
-  flex: 1 1 160px;
+  flex: 1 1 120px;
   max-width: 100%;
 }
 
@@ -14983,6 +15079,7 @@ button:disabled {
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
+  overflow-wrap: anywhere;
 }
 
 .coding-scheme-dialog .editable-name-input.coding-scheme-dim-name-input {
@@ -14992,8 +15089,16 @@ button:disabled {
 }
 
 .coding-scheme-column {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  align-self: center;
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 16px;
   color: rgba(var(--ink-rgb), 0.5);
   background: rgba(var(--ink-rgb), 0.06);
   padding: 1px 5px;
@@ -15016,11 +15121,11 @@ button:disabled {
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 8px 10px;
 }
 
-.coding-scheme-desc-wrap {
-  flex: 1 1 180px;
+.coding-scheme-short-name-wrap {
+  flex: 0 0 150px;
   min-width: 0;
   max-width: 100%;
   display: flex;
@@ -15028,8 +15133,25 @@ button:disabled {
   gap: 3px;
 }
 
+.coding-scheme-desc-wrap {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+@media (max-width: 540px) {
+  .coding-scheme-short-name-wrap,
+  .coding-scheme-desc-wrap {
+    flex: 1 1 100%;
+  }
+}
+
 .coding-scheme-mode-wrap {
   flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   display: flex;
   flex-direction: column;
@@ -15078,6 +15200,7 @@ button:disabled {
   gap: 4px;
   padding: 3px 0;
   margin-top: 2px;
+  min-width: 0;
 }
 
 .coding-scheme-tag-row-wrap {
@@ -15085,6 +15208,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .coding-scheme-tag-row-wrap.is-drop-before::before {
@@ -15102,6 +15226,7 @@ button:disabled {
   padding: 5px 6px;
   border-radius: 3px;
   background: rgba(var(--ink-rgb), 0.035);
+  min-width: 0;
 }
 
 .coding-scheme-tag-main {
@@ -15123,15 +15248,18 @@ button:disabled {
 .coding-scheme-tag-editable {
   flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
 }
 
 .editable-name.coding-scheme-tag-editable.editable-name-editing {
-  flex: 1 1 120px;
+  flex: 1 1 0%;
+  max-width: 100%;
 }
 
 .coding-scheme-tag-name {
   font-size: 13px;
   line-height: 20px;
+  overflow-wrap: anywhere;
 }
 
 .coding-scheme-dialog .editable-name-input.coding-scheme-tag-name-input {
@@ -15188,6 +15316,10 @@ button:disabled {
   color: rgba(242, 240, 236, 0.86);
 }
 
+[data-theme="dark"] .step-tag-dim {
+  color: rgba(242, 240, 236, 0.68);
+}
+
 [data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:hover,
 [data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:focus-visible {
   background: rgba(255, 255, 255, 0.08);
@@ -15197,6 +15329,11 @@ button:disabled {
 [data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:focus-visible .step-tag-chip {
   background: rgba(255, 255, 255, 0.16);
   color: var(--ink);
+}
+
+[data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:hover .step-tag-dim,
+[data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:focus-visible .step-tag-dim {
+  color: rgba(242, 240, 236, 0.78);
 }
 
 [data-theme="dark"] .candidate-gallery-tags-box {

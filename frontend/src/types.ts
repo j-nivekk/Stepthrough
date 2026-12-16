@@ -263,6 +263,7 @@ export interface CodingTag {
 export interface CodingDimension {
   id: string;
   name: string;
+  short_name: string | null;
   description: string | null;
   multiple: boolean;
   /** Export column name, e.g. `tags_type_of_post`. */

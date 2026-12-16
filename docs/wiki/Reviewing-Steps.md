@@ -39,6 +39,7 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | select several steps | tick or drag across their boxes; shift-click a box (or shift/⌘/ctrl-click thumbnails in gallery view) to select a range or toggle items. **select all**, **clear** and **invert** above the steps act on the steps shown, as does the box above the list; `x` (and `shift+x`) does the same for the step in focus |
 | accept, reject or reset many steps at once | select them, then **accept**, **reject** or **reset** next to how many are selected. Steps that are so already are left as they are, and the selection stays, so a mistaken choice can be put right at once |
 | do any of this from a menu | right-click a step, in any of the three views (or `shift+F10` for the step in focus). On one of several selected steps, the menu is for all of them |
+| see the detection scores of a step | right-click the step and choose **scores...**, or run `/open scores` in the command bar |
 | read the text on a screen | **text** on a card or beside the screenshot in the gallery view, once it has been read (see [Text recognition (OCR)](Text-Recognition.md)) |
 | show only the steps with certain words on the screen | **find text**, beside **export** |
 | go to an earlier visit of the same screen | **similar to step N** (the same picture) or **same screen as step N** (scrolled, or with something changed) |
@@ -46,7 +47,7 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | say that someone went back to an earlier screen where no step shows it | right-click the step they went back after, **return to** (see [Pathways](Pathways.md)) |
 | say which screen a step shows in the pathway | **stacking** under **annotate** on a card, in the **label, screen** column of the list, or in the gallery inspector |
 
-The menu of one step decides on it, plays it, opens its screenshot or its notes, and says where it goes in the pathway:
+The menu of one step decides on it, plays it, opens its screenshot, its detection scores (**scores...**) or its notes, and says where it goes in the pathway:
 **stacking**, **a pop-up**, **phase**, **return to**. **tags...** opens its tags. The menu of several selected steps (it says how many) has the same for all of them
 at once. **accept 3 of 5** changes the three that are not accepted yet. **stacking** makes them **all the same** screen as
 the first of them, **each a new screen**, or **automatic** again. **phase** takes in every step from the first accepted one
@@ -65,8 +66,8 @@ each dimension has **tags** (what a step can be on that point). In the export, e
 
 Click **coding scheme** above the steps to make or change it:
 
-- **Dimensions** have a name, a description if you like, and the choice between **several tags per step** and **one tag
-  per step**. With one tag per step, choosing another tag replaces the first.
+- **Dimensions** have a name, an optional **short name** (up to 24 characters), a description if you like, and the choice between **several tags per step** and **one tag
+  per step**. With one tag per step, choosing another tag replaces the first. A dimension with a short name shows it before its tags in one chip on steps (for example `finished yes`, or `gesture tap, swipe`), which helps when the full name is a question or when two dimensions share tag names such as `yes` and `no`. A dimension without a short name shows only its tags, one chip each.
 - **Tags** belong to one dimension. Type a name and press `Enter`, and the field is ready for the next. With **describe**
   you write down what a tag means and when to use it; it shows when the pointer rests on the tag, and `steps.json` has it.
 - **Order:** drag a dimension or a tag by the dots at its left. It is also the order of the columns, and of the tags within a

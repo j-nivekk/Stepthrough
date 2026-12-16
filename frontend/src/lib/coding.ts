@@ -6,6 +6,7 @@ import type { CandidateFrame, CodingDimension, CodingScheme, CodingTag, RunDetai
 import type { CommandChoice } from './commands';
 
 export const DIMENSION_NAME_MAX = 60;
+export const SHORT_NAME_MAX = 24;
 export const TAG_NAME_MAX = 80;
 export const DESCRIPTION_MAX = 500;
 export const EMPTY_CODING_SCHEME: CodingScheme = { dimensions: [] };
@@ -64,9 +65,71 @@ export function stepTagsInOrder(
   );
 }
 
-/** Tooltip for a tag chip on a step: always includes the dimension name. */
+/** Tooltip for a dimension's short name on a step: gives its full name and description when there is one. */
+export function dimensionTooltip(dimension: CodingDimension): string {
+  return dimension.description ? `${dimension.name}\n${dimension.description}` : dimension.name;
+}
+
+/** Tooltip for a tag on a step: gives the full dimension name, the tag, and the tag's description when there is one. */
 export function tagTooltip(dimension: CodingDimension, tag: CodingTag): string {
-  return tag.description ? `${dimension.name}: ${tag.description}` : dimension.name;
+  const head = `${dimension.name}: ${tag.name}`;
+  return tag.description ? `${head}\n${tag.description}` : head;
+}
+
+/** Whether a dimension's short name can stand unambiguously for it in commands (neither shared with another
+ *  dimension's short name nor equal to another dimension's full name, ignoring case). */
+function hasUniqueShortName(scheme: CodingScheme | undefined, dimension: CodingDimension): boolean {
+  const short = dimension.short_name?.trim();
+  if (!short) return false;
+  const lower = short.toLowerCase();
+  if (!scheme) return true;
+  return !scheme.dimensions.some(
+    (other) =>
+      other.id !== dimension.id &&
+      (other.short_name?.trim().toLowerCase() === lower || other.name.toLowerCase() === lower),
+  );
+}
+
+/** How to name a dimension in short command messages: its short name when unambiguous, else its full name. */
+function dimensionRef(scheme: CodingScheme | undefined, dimension: CodingDimension): string {
+  const short = dimension.short_name?.trim();
+  return short && hasUniqueShortName(scheme, dimension) ? short : dimension.name;
+}
+
+/** Name a tag in plain text (for command suggestions and messages): `‹short name›: ‹tag›` when the dimension has an
+ *  unambiguous short name; `‹full name›: ‹tag›` when its short name clashes with another dimension or another
+ *  dimension has a tag of the same name; otherwise the tag alone. */
+export function tagLabel(
+  scheme: CodingScheme | undefined,
+  dimension: CodingDimension,
+  tag: CodingTag,
+): string {
+  const short = dimension.short_name?.trim();
+  if (short) {
+    return `${dimensionRef(scheme, dimension)}: ${tag.name}`;
+  }
+  const lowerTag = tag.name.toLowerCase();
+  const shared =
+    scheme?.dimensions.some(
+      (other) =>
+        other.id !== dimension.id && other.tags.some((entry) => entry.name.toLowerCase() === lowerTag),
+    ) ?? false;
+  return shared ? `${dimension.name}: ${tag.name}` : tag.name;
+}
+
+/** Plain-text summary of a step's grouped tags for aria-label and title (e.g. `finished: yes; reel; gesture: tap, swipe`). */
+export function stepTagsSummary(groups: readonly GroupedStepTags[]): string {
+  if (!groups.length) return 'none';
+  const anyShort = groups.some(({ dimension }) => Boolean(dimension.short_name));
+  if (!anyShort) {
+    return groups.flatMap(({ tags }) => tags.map((tag) => tag.name)).join(', ');
+  }
+  return groups
+    .map(({ dimension, tags }) => {
+      const names = tags.map((tag) => tag.name).join(', ');
+      return dimension.short_name ? `${dimension.short_name}: ${names}` : names;
+    })
+    .join('; ');
 }
 
 /** Whether a tag is on all, some, or none of the given steps. */
@@ -169,21 +232,50 @@ export function patchCandidateTags(
   return changed ? { ...detail, candidates } : detail;
 }
 
-/** Split `dimension: tag` when the text before a colon names a dimension in `scheme` (ignoring case). */
-function splitDimensionPrefix(
+export type DimensionPrefixMatch =
+  | { kind: 'found'; dimension: CodingDimension; rest: string }
+  | { kind: 'ambiguous'; prefix: string; dimensions: CodingDimension[]; rest: string };
+
+/** Split `dimension: tag` when the text before a colon names a dimension in `scheme` by full name or short name
+ *  (ignoring case). Full names win over another dimension's equal short name; a short name shared by several
+ *  dimensions is reported as ambiguous. Checks colons right-to-left so names containing colons match in full. */
+export function splitDimensionPrefix(
   scheme: CodingScheme,
   text: string,
-): { dimension: CodingDimension; rest: string } | null {
+): DimensionPrefixMatch | null {
+  const colons: number[] = [];
   for (let index = text.indexOf(':'); index >= 0; index = text.indexOf(':', index + 1)) {
-    const left = text.slice(0, index).trim().toLowerCase();
+    colons.push(index);
+  }
+  if (!colons.length) return null;
+
+  // Full names first so a full name always wins over another dimension's equal short name.
+  for (let i = colons.length - 1; i >= 0; i -= 1) {
+    const index = colons[i];
+    const left = text.slice(0, index).trim().replace(/\s+/g, ' ').toLowerCase();
     if (!left) continue;
     const dimension = scheme.dimensions.find((entry) => entry.name.toLowerCase() === left);
-    if (dimension) return { dimension, rest: text.slice(index + 1).trim() };
+    if (dimension) return { kind: 'found', dimension, rest: text.slice(index + 1).trim() };
   }
+
+  for (let i = colons.length - 1; i >= 0; i -= 1) {
+    const index = colons[i];
+    const rawPrefix = text.slice(0, index).trim();
+    const left = rawPrefix.replace(/\s+/g, ' ').toLowerCase();
+    if (!left) continue;
+    const matches = scheme.dimensions.filter((entry) => entry.short_name?.trim().toLowerCase() === left);
+    if (matches.length === 1) {
+      return { kind: 'found', dimension: matches[0], rest: text.slice(index + 1).trim() };
+    }
+    if (matches.length > 1) {
+      return { kind: 'ambiguous', prefix: rawPrefix, dimensions: matches, rest: text.slice(index + 1).trim() };
+    }
+  }
+
   return null;
 }
 
-/** Find a tag in `scheme` from typed text (`reel`, or `type of post: reel`), ignoring case. */
+/** Find a tag in `scheme` from typed text (`reel`, `finished: yes`, or `type of post: reel`), ignoring case. */
 export function findTag(scheme: CodingScheme | undefined, input: string): FindTagResult {
   const trimmed = input.trim();
   if (!trimmed) {
@@ -198,14 +290,24 @@ export function findTag(scheme: CodingScheme | undefined, input: string): FindTa
   }
 
   const prefixed = splitDimensionPrefix(scheme, trimmed);
-  if (prefixed) {
+  if (prefixed?.kind === 'ambiguous') {
+    const names = prefixed.dimensions.map((dimension) => dimension.name);
+    return {
+      kind: 'ambiguous',
+      tagName: prefixed.rest,
+      dimensions: prefixed.dimensions,
+      problem: `"${prefixed.prefix}" matches ${formatNameList(names)}: use the full dimension name`,
+    };
+  }
+  if (prefixed?.kind === 'found') {
     const { dimension, rest } = prefixed;
+    const ref = dimensionRef(scheme, dimension);
     if (!rest) {
       return {
         kind: 'unknown',
         dimension,
         tagQuery: '',
-        problem: `give a tag name after "${dimension.name}:"`,
+        problem: `give a tag name after "${ref}:"`,
       };
     }
     const lowerRest = rest.toLowerCase();
@@ -215,7 +317,7 @@ export function findTag(scheme: CodingScheme | undefined, input: string): FindTa
       kind: 'unknown',
       dimension,
       tagQuery: rest,
-      problem: `there is no tag "${rest}" in ${dimension.name}. make it with /new tag ${dimension.name}: ${rest}`,
+      problem: `there is no tag "${rest}" in ${ref}. make it with /new tag ${ref}: ${rest}`,
     };
   }
 
@@ -231,8 +333,8 @@ export function findTag(scheme: CodingScheme | undefined, input: string): FindTa
   }
   if (matches.length > 1) {
     const dimensions = matches.map((entry) => entry.dimension);
-    const names = dimensions.map((dimension) => dimension.name);
-    const example = `${dimensions[0].name}: ${matches[0].tag.name}`;
+    const names = dimensions.map((dimension) => dimensionRef(scheme, dimension));
+    const example = tagLabel(scheme, dimensions[0], matches[0].tag);
     return {
       kind: 'ambiguous',
       tagName: matches[0].tag.name,
@@ -258,7 +360,7 @@ export function findTag(scheme: CodingScheme | undefined, input: string): FindTa
 
   const howToMake =
     scheme.dimensions.length === 1
-      ? `/new tag ${scheme.dimensions[0].name}: ${trimmed}`
+      ? `/new tag ${dimensionRef(scheme, scheme.dimensions[0])}: ${trimmed}`
       : `/new tag ‹dimension›: ${trimmed}`;
   return {
     kind: 'unknown',
@@ -267,7 +369,8 @@ export function findTag(scheme: CodingScheme | undefined, input: string): FindTa
   };
 }
 
-/** Completion choices for `/tag` and `/untag`, disambiguating names shared across dimensions. */
+/** Completion choices for `/tag` and `/untag`: suggests `tagLabel` (using full names when two dimensions share a
+ *  short name) while still accepting bare unique tag names and `‹full name›: ‹tag›` when typed. */
 export function tagCommandChoices(scheme: CodingScheme | undefined): CommandChoice[] {
   if (!scheme?.dimensions.length) return [];
   const counts = new Map<string, number>();
@@ -280,12 +383,14 @@ export function tagCommandChoices(scheme: CodingScheme | undefined): CommandChoi
   const choices: CommandChoice[] = [];
   for (const dimension of scheme.dimensions) {
     for (const tag of dimension.tags) {
+      const primary = tagLabel(scheme, dimension, tag);
       const qualified = `${dimension.name}: ${tag.name}`;
-      if ((counts.get(tag.name.toLowerCase()) ?? 0) > 1) {
-        choices.push({ value: qualified, note: dimension.name });
-      } else {
-        choices.push({ value: tag.name, note: dimension.name });
+      choices.push({ value: primary, note: dimension.name });
+      if (qualified.toLowerCase() !== primary.toLowerCase()) {
         choices.push({ value: qualified, note: dimension.name, suggest: false });
+      }
+      if ((counts.get(tag.name.toLowerCase()) ?? 0) === 1 && tag.name.toLowerCase() !== primary.toLowerCase()) {
+        choices.push({ value: tag.name, note: dimension.name, suggest: false });
       }
     }
   }
@@ -316,6 +421,7 @@ export function validateTagName(
   dimension: CodingDimension,
   rawName: string,
   ignoreTagId?: string,
+  scheme?: CodingScheme,
 ): { name: string } | { problem: string } {
   const name = rawName.trim();
   if (!name) return { problem: 'give a tag name' };
@@ -327,7 +433,10 @@ export function validateTagName(
   const duplicate = dimension.tags.some(
     (tag) => tag.id !== ignoreTagId && tag.name.toLowerCase() === lower,
   );
-  if (duplicate) return { problem: `"${name}" is already in ${dimension.name}` };
+  if (duplicate) {
+    const label = scheme ? dimensionRef(scheme, dimension) : dimension.name;
+    return { problem: `"${name}" is already in ${label}` };
+  }
   return { name };
 }
 
@@ -343,10 +452,16 @@ export function parseNewTagArg(
   if (!trimmed) return { problem: 'type ‹dimension›: ‹name›' };
 
   const prefixed = splitDimensionPrefix(scheme, trimmed);
-  if (prefixed) {
+  if (prefixed?.kind === 'ambiguous') {
+    const names = prefixed.dimensions.map((dimension) => dimension.name);
+    return {
+      problem: `"${prefixed.prefix}" matches ${formatNameList(names)}: use the full dimension name`,
+    };
+  }
+  if (prefixed?.kind === 'found') {
     const { dimension, rest } = prefixed;
-    if (!rest) return { problem: `give a tag name after "${dimension.name}:"` };
-    const checked = validateTagName(dimension, rest);
+    if (!rest) return { problem: `give a tag name after "${dimensionRef(scheme, dimension)}:"` };
+    const checked = validateTagName(dimension, rest, undefined, scheme);
     return 'problem' in checked ? checked : { dimension, name: checked.name };
   }
 
@@ -377,18 +492,25 @@ export function filterCodingScheme(scheme: CodingScheme, rawQuery: string): Filt
   }
 
   const prefixed = splitDimensionPrefix(scheme, trimmed);
+  const matchedDimIds =
+    prefixed?.kind === 'found'
+      ? new Set([prefixed.dimension.id])
+      : prefixed?.kind === 'ambiguous'
+        ? new Set(prefixed.dimensions.map((dimension) => dimension.id))
+        : null;
   const lower = trimmed.toLowerCase();
   const groups: GroupedStepTags[] = [];
 
   for (const dimension of scheme.dimensions) {
-    if (prefixed && prefixed.dimension.id !== dimension.id) continue;
+    if (matchedDimIds && !matchedDimIds.has(dimension.id)) continue;
     const term = prefixed ? prefixed.rest.toLowerCase() : lower;
     const tags = !term
       ? dimension.tags
       : dimension.tags.filter(
           (tag) =>
             tag.name.toLowerCase().includes(term) ||
-            `${dimension.name}: ${tag.name}`.toLowerCase().includes(lower),
+            `${dimension.name}: ${tag.name}`.toLowerCase().includes(lower) ||
+            (dimension.short_name ? `${dimension.short_name}: ${tag.name}`.toLowerCase().includes(lower) : false),
         );
     if (tags.length) groups.push({ dimension, tags });
   }
@@ -403,7 +525,12 @@ export function filterCodingScheme(scheme: CodingScheme, rawQuery: string): Filt
   }
 
   const lowerCandidate = candidateName.toLowerCase();
-  const candidateDimensions = prefixed ? [prefixed.dimension] : scheme.dimensions;
+  const candidateDimensions =
+    prefixed?.kind === 'found'
+      ? [prefixed.dimension]
+      : prefixed?.kind === 'ambiguous'
+        ? prefixed.dimensions
+        : scheme.dimensions;
   const addTargets = candidateDimensions
     .filter((dimension) => !dimension.tags.some((tag) => tag.name.toLowerCase() === lowerCandidate))
     .map((dimension) => ({ dimension, tagName: candidateName }));

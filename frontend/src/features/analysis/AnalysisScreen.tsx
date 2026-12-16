@@ -132,6 +132,7 @@ import { PhaseNamePopover } from '../../components/PhaseNamePopover';
 import { isPopupStep, popupChange } from '../../components/ScreenChoice';
 import { ReviewCard, ReviewRow } from '../../components/ReviewSteps';
 import { StepNumbersProvider } from '../../components/StepNumbers';
+import { StepScores, type StepScoresAnchor } from '../../components/StepScores';
 import { useCoding } from '../../components/CodingProvider';
 import { buildTagCommandHandler } from '../../lib/codingCommands';
 import type { StepMenuContext } from '../../lib/stepMenu';
@@ -404,6 +405,12 @@ export function AnalysisScreen({
   }, []);
   const [phaseNaming, setPhaseNaming] = useState<{ first: CandidateFrame; last: CandidateFrame; x: number; y: number; problem?: string } | null>(null);
   const closePhaseNaming = useCallback(() => setPhaseNaming(null), []);
+  const [scoresPopover, setScoresPopover] = useState<{
+    id: string;
+    anchor: StepScoresAnchor;
+    returnFocusTo: HTMLElement | null;
+  } | null>(null);
+  const closeScoresPopover = useCallback(() => setScoresPopover(null), []);
   const queryClient = useQueryClient();
   const [queuedManualMarkItems, setQueuedManualMarkItems] = useState<PendingManualMark[]>([]);
   const [manualCapturePulseToken, setManualCapturePulseToken] = useState(0);
@@ -515,6 +522,32 @@ export function AnalysisScreen({
   );
   // The pathway takes the place of the whole step review, so its shortcuts are off while it shows.
   const showPathway = canReviewCandidates && isCompletedReview && reviewMode === 'pathway';
+  // Close the temporary scores popover whenever another step becomes active or the view changes.
+  useEffect(() => {
+    setScoresPopover(null);
+  }, [activeCandidateId, selectedRunId, showPathway, activeProject?.id, stepLayout.view]);
+  const stepAnchorElement = useCallback(
+    (candidateId: string, preferTagTrigger = false): HTMLElement | null => {
+      if (stepLayout.view === 'gallery') {
+        return (
+          (preferTagTrigger ? document.querySelector<HTMLElement>('.candidate-gallery-inspector [data-tag-trigger]') : null) ??
+          document.querySelector<HTMLElement>('.candidate-gallery-inspector')
+        );
+      }
+      return (
+        (preferTagTrigger ? document.querySelector<HTMLElement>(`#candidate-${CSS.escape(candidateId)} [data-tag-trigger]`) : null) ??
+        document.getElementById(`candidate-${candidateId}`)
+      );
+    },
+    [stepLayout.view],
+  );
+  const openScoresPopover = useCallback((candidateId: string, anchor: StepScoresAnchor) => {
+    const stepElement = document.getElementById(`candidate-${candidateId}`);
+    const returnFocusTo =
+      stepElement ??
+      (anchor instanceof HTMLElement ? anchor : document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setScoresPopover({ id: candidateId, anchor, returnFocusTo });
+  }, []);
   // What changed in this version is in the steps of a finished run: the tour of it opens there, once per browser, for
   // someone who knew the app before (WhatsNewTour).
   const [whatsNew, setWhatsNew] = useState(false);
@@ -1226,18 +1259,14 @@ export function AnalysisScreen({
         const anchor =
           selectedShownCandidateIds.length > 0
             ? document.querySelector<HTMLElement>('[data-bulk-tags]')
-            : stepLayout.view === 'gallery'
-              ? document.querySelector<HTMLElement>('.candidate-gallery-inspector [data-tag-trigger]') ??
-                document.querySelector<HTMLElement>('.candidate-gallery-inspector')
-              : document.querySelector<HTMLElement>(`#candidate-${CSS.escape(activeCandidate.id)} [data-tag-trigger]`) ??
-                document.getElementById(`candidate-${activeCandidate.id}`);
+            : stepAnchorElement(activeCandidate.id, true);
         coding.openTagPopover(targetIds, anchor);
       }
     }
 
     window.addEventListener('keydown', handleReviewKeydown);
     return () => window.removeEventListener('keydown', handleReviewKeydown);
-  }, [activeCandidate, canReviewCandidates, coding, filteredCandidates, previewMatchesSelectedRun, selectedCandidateIds.length, selectedRun?.summary.id, selectedRunStale, selectedShownCandidateIds, showPathway, stepLayout.view]);
+  }, [activeCandidate, canReviewCandidates, coding, filteredCandidates, previewMatchesSelectedRun, selectedCandidateIds.length, selectedRun?.summary.id, selectedRunStale, selectedShownCandidateIds, showPathway, stepAnchorElement]);
 
   useEffect(() => {
     if (!previewVideoUrl) {
@@ -1890,6 +1919,7 @@ export function AnalysisScreen({
         },
         playFromHere: handlePlayFromHere,
         openScreenshot: (candidate) => window.open(screenshotUrl(candidate.image_url), '_blank', 'noopener'),
+        openScores: (candidate) => openScoresPopover(candidate.id, at),
         annotate: (candidate) => {
           if (stepLayout.view === 'grid') handleToggleCandidateAnnotation(candidate.id);
           else {
@@ -3529,10 +3559,23 @@ export function AnalysisScreen({
               stepName,
               preview: previewCommandSteps,
               tagSteps: coding.tagSteps,
+              openTagPopover: (candidateIds: string[]) => {
+                const anchorId = activeCandidate?.id ?? candidateIds[0];
+                coding.openTagPopover(candidateIds, anchorId ? stepAnchorElement(anchorId, true) : null);
+              },
             };
             return {
               tag: buildTagCommandHandler('add', tagCtx),
               untag: buildTagCommandHandler('remove', tagCtx),
+              scores: {
+                check: () => (activeCandidate ? null : 'no step is active'),
+                describe: () => (activeCandidate ? `scores of ${stepName(activeCandidate)}` : null),
+                preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
+                run: () =>
+                  withActive((step) => {
+                    openScoresPopover(step.id, stepAnchorElement(step.id));
+                  }),
+              },
             };
           })(),
           popup: {
@@ -5039,6 +5082,22 @@ export function AnalysisScreen({
                     y={phaseNaming.y}
                   />
                 ) : null}
+                {(() => {
+                  const scored = scoresPopover
+                    ? selectedRun.candidates.find((candidate) => candidate.id === scoresPopover.id)
+                    : undefined;
+                  if (!scoresPopover || !scored) return null;
+                  const called = stepNumbers.get(scored.id) ?? candidateNumber(scored.detector_index);
+                  return (
+                    <StepScores
+                      anchor={scoresPopover.anchor}
+                      candidate={scored}
+                      onClose={closeScoresPopover}
+                      returnFocusTo={scoresPopover.returnFocusTo}
+                      stepName={called.name}
+                    />
+                  );
+                })()}
               </StepNumbersProvider>
             ) : null}
           </section>

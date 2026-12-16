@@ -149,6 +149,60 @@ def test_dimension_and_tag_name_and_description_rules(client: TestClient) -> Non
     )
     assert cleared["dimensions"][0]["description"] is None
 
+    # Short names: optional, whitespace collapsed, <= 24 chars, need not be unique, "" or None clears.
+    assert dim["short_name"] is None
+    too_long_short = client.patch(
+        f"/projects/{project_id}/coding-scheme/dimensions/{dim['id']}",
+        json={"short_name": "s" * 25},
+    )
+    assert too_long_short.status_code == 422
+    assert too_long_short.json()["detail"] == "Short name may be at most 24 characters."
+    assert (
+        client.post(
+            f"/projects/{project_id}/coding-scheme/dimensions",
+            json={"name": "Too long short", "short_name": "s" * 25},
+        ).status_code
+        == 422
+    )
+    padded_short = "  " + ("s" * 11) + "   " + ("t" * 12) + "  "  # collapses to 24 chars
+    with_short = _ok(
+        client.patch(
+            f"/projects/{project_id}/coding-scheme/dimensions/{dim['id']}",
+            json={"short_name": padded_short},
+        )
+    )
+    assert with_short["dimensions"][0]["short_name"] == ("s" * 11) + " " + ("t" * 12)
+    # Two dimensions may share the same short name.
+    second_dim = _ok(
+        client.post(
+            f"/projects/{project_id}/coding-scheme/dimensions",
+            json={"name": "Duplicate short ok", "short_name": "  same   short  "},
+        )
+    )["dimensions"][1]
+    assert second_dim["short_name"] == "same short"
+    _ok(
+        client.patch(
+            f"/projects/{project_id}/coding-scheme/dimensions/{dim['id']}",
+            json={"short_name": "same short"},
+        )
+    )
+    # Clearing short_name with "" and with null both yield None.
+    cleared_empty = _ok(
+        client.patch(
+            f"/projects/{project_id}/coding-scheme/dimensions/{dim['id']}",
+            json={"short_name": "   "},
+        )
+    )
+    assert cleared_empty["dimensions"][0]["short_name"] is None
+    cleared_null = _ok(
+        client.patch(
+            f"/projects/{project_id}/coding-scheme/dimensions/{second_dim['id']}",
+            json={"short_name": None},
+        )
+    )
+    assert cleared_null["dimensions"][1]["short_name"] is None
+    _ok(client.delete(f"/projects/{project_id}/coding-scheme/dimensions/{second_dim['id']}"))
+
     # Tag name rules: empty, > 80 chars, and semicolons are refused; 80 chars after trimming allowed.
     for bad_tag in ("", "   ", "t" * 81, "reel; story", ";"):
         resp = client.post(
@@ -724,11 +778,17 @@ def test_export_with_and_without_coding_scheme(client: TestClient, video_factory
     assert manifest_no_scheme["coding_scheme"] == []
     assert all(step["tags"] == {} for step in manifest_no_scheme["steps"])
 
-    # Add a scheme with three dimensions (including one unused dimension) and tag s1.
+    # Add a scheme with three dimensions (including one with a short name and one unused) and tag s1.
     _ok(
         client.post(
             f"/projects/{project_id}/coding-scheme/dimensions",
-            json={"name": "Type of post", "description": "Post format", "multiple": True, "tags": ["reel", "story"]},
+            json={
+                "name": "Type of post",
+                "short_name": "post",
+                "description": "Post format",
+                "multiple": True,
+                "tags": ["reel", "story"],
+            },
         )
     )
     _ok(
@@ -772,6 +832,7 @@ def test_export_with_and_without_coding_scheme(client: TestClient, video_factory
     assert manifest["coding_scheme"] == [
         {
             "name": "Type of post",
+            "short_name": "post",
             "description": "Post format",
             "multiple": True,
             "column": "tags_type_of_post",
@@ -779,6 +840,7 @@ def test_export_with_and_without_coding_scheme(client: TestClient, video_factory
         },
         {
             "name": "Unused dim",
+            "short_name": None,
             "description": None,
             "multiple": False,
             "column": "tags_unused_dim",
@@ -786,6 +848,7 @@ def test_export_with_and_without_coding_scheme(client: TestClient, video_factory
         },
         {
             "name": "Gesture",
+            "short_name": None,
             "description": None,
             "multiple": False,
             "column": "tags_gesture",
@@ -803,6 +866,7 @@ def test_export_with_and_without_coding_scheme(client: TestClient, video_factory
         "Gesture": [],
     }
     assert "tags" in manifest["field_notes"] and "coding_scheme" in manifest["field_notes"]
+    assert "short_name" in manifest["field_notes"]["coding_scheme"]
     assert "tags_" in manifest["field_notes"]["tags"] and "not coded yet" in manifest["field_notes"]["tags"]
 
 
@@ -838,13 +902,25 @@ def test_project_file_format_version_round_trip_and_merge(client: TestClient, vi
     _ok(
         client.post(
             f"/projects/{p_id}/coding-scheme/dimensions",
-            json={"name": "Type of post", "description": "Kind of post", "multiple": True, "tags": ["reel", "story"]},
+            json={
+                "name": "Type of post",
+                "short_name": "post",
+                "description": "Kind of post",
+                "multiple": True,
+                "tags": ["reel", "story"],
+            },
         )
     )
     scheme = _ok(
         client.post(
             f"/projects/{p_id}/coding-scheme/dimensions",
             json={"name": "Gesture", "description": "Hand motion", "multiple": False, "tags": ["tap", "swipe"]},
+        )
+    )
+    scheme = _ok(
+        client.post(
+            f"/projects/{p_id}/coding-scheme/dimensions",
+            json={"name": "Finished watching?", "short_name": "finished", "multiple": False, "tags": ["yes"]},
         )
     )
     tags = _tag_ids_by_name(scheme)
@@ -860,16 +936,21 @@ def test_project_file_format_version_round_trip_and_merge(client: TestClient, vi
     with zipfile.ZipFile(io.BytesIO(v2_zip)) as archive:
         v2_manifest = json.loads(archive.read("project.json"))
     assert v2_manifest["format_version"] == 2
-    assert [d["name"] for d in v2_manifest["coding_scheme"]] == ["Type of post", "Gesture"]
+    assert [d["name"] for d in v2_manifest["coding_scheme"]] == ["Type of post", "Gesture", "Finished watching?"]
+    # short_name is written only for dimensions that have one.
+    assert v2_manifest["coding_scheme"][0]["short_name"] == "post"
+    assert "short_name" not in v2_manifest["coding_scheme"][1]
+    assert v2_manifest["coding_scheme"][2]["short_name"] == "finished"
 
     # Round trip into a NEW project.
     imported = _ok(
         client.post("/projects/project-file", files={"file": ("coded.stepthrough.zip", v2_zip, "application/zip")})
     )
     new_scheme = _ok(client.get(f"/projects/{imported['id']}/coding-scheme"))
-    assert [(d["name"], d["description"], d["multiple"]) for d in new_scheme["dimensions"]] == [
-        ("Type of post", "Kind of post", True),
-        ("Gesture", "Hand motion", False),
+    assert [(d["name"], d["short_name"], d["description"], d["multiple"]) for d in new_scheme["dimensions"]] == [
+        ("Type of post", "post", "Kind of post", True),
+        ("Gesture", None, "Hand motion", False),
+        ("Finished watching?", "finished", None, False),
     ]
     new_tags = _tag_ids_by_name(new_scheme)
     # New ids throughout.
@@ -880,13 +961,20 @@ def test_project_file_format_version_round_trip_and_merge(client: TestClient, vi
     assert new_steps[0]["tags"] == [new_tags["Type of post"]["reel"], new_tags["Type of post"]["story"], new_tags["Gesture"]["tap"]]
     assert new_steps[1]["tags"] == [new_tags["Gesture"]["swipe"]]
 
-    # Merge into an EXISTING project: case-insensitive match keeps existing names & descriptions, adds new ones after,
-    # and widens a single-tag dimension to multiple when an imported step carries several tags of it.
+    # Merge into an EXISTING project: case-insensitive match keeps existing names, descriptions and short names
+    # (including when the target has none), adds new ones after with their own short names, and widens a single-tag
+    # dimension to multiple when an imported step carries several tags of it.
     target_id = _ok(client.post("/projects", json={"name": "Existing"}))["id"]
     existing = _ok(
         client.post(
             f"/projects/{target_id}/coding-scheme/dimensions",
             json={"name": "TYPE OF POST", "description": "Keep this description", "multiple": False, "tags": ["REEL"]},
+        )
+    )
+    _ok(
+        client.post(
+            f"/projects/{target_id}/coding-scheme/dimensions",
+            json={"name": "gesture", "short_name": "hand", "multiple": False, "tags": ["tap"]},
         )
     )
     _ok(
@@ -902,9 +990,10 @@ def test_project_file_format_version_round_trip_and_merge(client: TestClient, vi
         )
     )
     merged = _ok(client.get(f"/projects/{target_id}/coding-scheme"))
-    assert [(d["name"], d["description"], d["multiple"]) for d in merged["dimensions"]] == [
-        ("TYPE OF POST", "Keep this description", True),  # widened because imported s1 had both reel & story
-        ("Gesture", "Hand motion", False),  # added after existing dimension
+    assert [(d["name"], d["short_name"], d["description"], d["multiple"]) for d in merged["dimensions"]] == [
+        ("TYPE OF POST", None, "Keep this description", True),  # keeps None short_name; widened for reel & story
+        ("gesture", "hand", None, False),  # keeps existing short_name "hand"
+        ("Finished watching?", "finished", None, False),  # new dimension keeps its short_name from file
     ]
     assert [(t["name"], t["description"]) for t in merged["dimensions"][0]["tags"]] == [
         ("REEL", "Keep tag description"),
@@ -917,7 +1006,7 @@ def test_project_file_format_version_round_trip_and_merge(client: TestClient, vi
     assert target_steps[0]["tags"] == [
         merged_tags["TYPE OF POST"]["REEL"],
         merged_tags["TYPE OF POST"]["story"],
-        merged_tags["Gesture"]["tap"],
+        merged_tags["gesture"]["tap"],
     ]
 
 
@@ -935,6 +1024,8 @@ def test_malformed_v2_project_files_are_refused_and_leave_nothing_behind(client:
         lambda m: m.update(coding_scheme="not a list"),
         lambda m: m["coding_scheme"][0].update(name="   "),
         lambda m: m["coding_scheme"][0].update(name="a" * 61),
+        lambda m: m["coding_scheme"][0].update(short_name=123),
+        lambda m: m["coding_scheme"][0].update(short_name="s" * 25),
         lambda m: m["coding_scheme"][0].update(multiple="yes"),
         lambda m: m["coding_scheme"][0]["tags"][0].update(name="bad;tag"),
         lambda m: m["coding_scheme"].append({**m["coding_scheme"][0], "id": "other-id", "name": "TYPE"}),
@@ -1024,6 +1115,49 @@ def test_init_db_migrates_old_database_and_reset_db_clears_coding_tables(monkeyp
         assert conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM step_tags").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM users WHERE id = 'local'").fetchone()[0] == 1
+
+
+def test_init_db_adds_short_name_column_to_157_database_keeping_data(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "v157-coding.sqlite3"
+    monkeypatch.setattr(database, "DB_PATH", db_path)
+    # A 1.5.7 database has tag_dimensions without short_name and already holds dimensions and tags.
+    with sqlite3.connect(db_path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE TABLE tag_dimensions (
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL,
+                description TEXT, multiple INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE TABLE tags (
+                id TEXT PRIMARY KEY, dimension_id TEXT NOT NULL, name TEXT NOT NULL,
+                description TEXT, position INTEGER NOT NULL, created_at TEXT NOT NULL
+            );
+            INSERT INTO projects (id, name, slug, created_at) VALUES ('p1', 'Existing', 'existing', '2026-01-01T00:00:00+00:00');
+            INSERT INTO tag_dimensions (id, project_id, name, description, multiple, position, created_at)
+                VALUES ('d1', 'p1', 'Did they finish?', 'Watched to the end', 0, 0, '2026-01-01T00:00:00+00:00');
+            INSERT INTO tags (id, dimension_id, name, description, position, created_at)
+                VALUES ('t1', 'd1', 'yes', NULL, 0, '2026-01-01T00:00:00+00:00');
+            """
+        )
+
+    database.init_db()
+    database.init_db()  # idempotent
+
+    scheme = coding.get_scheme("p1")
+    assert len(scheme["dimensions"]) == 1
+    dim = scheme["dimensions"][0]
+    assert (dim["id"], dim["name"], dim["short_name"], dim["description"], dim["multiple"]) == (
+        "d1",
+        "Did they finish?",
+        None,
+        "Watched to the end",
+        False,
+    )
+    assert [t["name"] for t in dim["tags"]] == ["yes"]
+
+    updated = coding.update_dimension("p1", "d1", fields={"short_name": "finished"})
+    assert updated["dimensions"][0]["short_name"] == "finished"
 
 
 # ── live events in a shared account ────────────────────────────────────────────────────────────────────────────

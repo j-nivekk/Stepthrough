@@ -82,8 +82,9 @@ _COMMON_NOTES = {
         "or none fits)"
     ),
     "coding_scheme": (
-        "the project's coding scheme at export time: its dimensions and tags in order, whether each dimension allows "
-        "several tags (multiple), and its column name in steps.csv (tags_…)"
+        "the project's coding scheme at export time: its dimensions and tags in order, each dimension's optional "
+        "short_name (shown before its tags on steps), whether it allows several tags (multiple), and its column "
+        "name in steps.csv (tags_…)"
     ),
     "phase": "the phase of the walkthrough the step is in, as the reviewer named it in the pathway; empty outside every phase",
     "step_index": (
@@ -443,6 +444,7 @@ def create_export_bundle(
         "coding_scheme": [
             {
                 "name": dim["name"],
+                "short_name": dim.get("short_name"),
                 "description": dim.get("description"),
                 "multiple": bool(dim.get("multiple", True)),
                 "column": col,

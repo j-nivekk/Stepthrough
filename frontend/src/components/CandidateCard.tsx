@@ -3,6 +3,7 @@ import { screenshotUrl } from '../lib/screenshots';
 import { useLive } from '../features/live/LiveProvider';
 import { candidateLabelType, transitionLabelText, type SimilarLink } from '../lib/analysis';
 import { stepEditor } from '../lib/live';
+import { formatSeconds, hasFiniteNumber } from '../lib/stepScores';
 import type { StepHoverState } from '../features/analysis/useHoverClips';
 import type { CandidateChanges, CandidateFrame, CandidateStatus } from '../types';
 import { PhaseChoice } from './PhaseChoice';
@@ -78,18 +79,6 @@ export function hoverHandlers(hover: StepHoverProps | undefined, slot: { current
     },
     onMouseLeave: () => hover.onLeave(),
   };
-}
-
-export function hasFiniteNumber(value: number | null | undefined): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-export function formatSigned(value: number): string {
-  return `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
-}
-
-export function formatSeconds(ms: number): string {
-  return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
 }
 
 /** The step's label with its legend colour, plus how many screens a typing step grouped. */
@@ -487,76 +476,6 @@ export function CandidateCard({
         </div>
 
         <div className="candidate-meta-row">
-          <details className="candidate-scores">
-            <summary>scores</summary>
-            <div className="candidate-scores-body">
-              <span>
-                change <strong className="info-text">{candidate.scene_score.toFixed(2)}</strong>
-              </span>
-              {candidate.score_breakdown ? (
-                <>
-                  <span>
-                    visual <strong className="info-text">{candidate.score_breakdown.visual.toFixed(2)}</strong>
-                  </span>
-                  {candidate.text_state === 'read' ? (
-                    <span>
-                      text <strong className="info-text">{candidate.score_breakdown.text.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  <span>
-                    motion <strong className="warning-text">{candidate.score_breakdown.motion.toFixed(2)}</strong>
-                  </span>
-                  {candidate.score_breakdown.transition_type ? (
-                    <span>
-                      type <strong className="info-text">{candidate.score_breakdown.transition_type}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.chrome_change) ? (
-                    <span>
-                      chrome <strong className="info-text">{candidate.score_breakdown.chrome_change.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.content_change) ? (
-                    <span>
-                      content <strong className="info-text">{candidate.score_breakdown.content_change.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.scroll_dy) ? (
-                    <span>
-                      scroll y <strong className="warning-text">{formatSigned(candidate.score_breakdown.scroll_dy)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.scroll_confidence) ? (
-                    <span>
-                      scroll conf <strong className="warning-text">{candidate.score_breakdown.scroll_confidence.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.dwell_before_ms) ? (
-                    <span>
-                      dwell before <strong className="info-text">{candidate.score_breakdown.dwell_before_ms}ms</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.dwell_after_ms) ? (
-                    <span>
-                      {candidate.score_breakdown.grouped_states != null ? 'on screen' : 'dwell after'}{' '}
-                      <strong className="info-text">{candidate.score_breakdown.dwell_after_ms}ms</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.grouped_states) && candidate.score_breakdown.grouped_states > 1 ? (
-                    <span>
-                      grouped <strong className="info-text">{candidate.score_breakdown.grouped_states} states</strong>
-                    </span>
-                  ) : null}
-                  <span>{candidate.score_breakdown.changed_regions.length} changed regions</span>
-                </>
-              ) : null}
-              {typeof candidate.similarity_distance === 'number' && (
-                <span>
-                  similarity <strong className="warning-text">{candidate.similarity_distance.toFixed(2)}</strong>
-                </span>
-              )}
-            </div>
-          </details>
           <StepTextDetails candidate={candidate} key={candidate.id} />
           <button
             aria-expanded={showAnnotation}

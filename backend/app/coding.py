@@ -20,6 +20,7 @@ from .database import connect
 from .utils import utc_now
 
 MAX_DIMENSION_NAME_LENGTH = 60
+MAX_SHORT_NAME_LENGTH = 24
 MAX_TAG_NAME_LENGTH = 80
 MAX_DESCRIPTION_LENGTH = 500
 MAX_DIMENSIONS_PER_PROJECT = 40
@@ -55,6 +56,17 @@ def clean_dimension_name(raw: str) -> str:
         raise CodingError(422, "Dimension name cannot be empty.")
     if len(name) > MAX_DIMENSION_NAME_LENGTH:
         raise CodingError(422, f"Dimension name may be at most {MAX_DIMENSION_NAME_LENGTH} characters.")
+    return name
+
+
+def clean_short_name(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    name = " ".join(raw.split())
+    if not name:
+        return None
+    if len(name) > MAX_SHORT_NAME_LENGTH:
+        raise CodingError(422, f"Short name may be at most {MAX_SHORT_NAME_LENGTH} characters.")
     return name
 
 
@@ -102,7 +114,7 @@ def column_names(dimensions: Sequence[Mapping[str, Any] | str]) -> list[str]:
 def _read_scheme(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
     dim_rows = conn.execute(
         """
-        SELECT id, name, description, multiple
+        SELECT id, name, short_name, description, multiple
         FROM tag_dimensions
         WHERE project_id = ?
         ORDER BY position ASC, created_at ASC, id ASC
@@ -139,6 +151,7 @@ def _read_scheme(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
             {
                 "id": dim["id"],
                 "name": dim["name"],
+                "short_name": dim["short_name"],
                 "description": dim["description"],
                 "multiple": bool(dim["multiple"]),
                 "column": col,
@@ -194,12 +207,21 @@ def _check_text_not_changed(
     updates: Mapping[str, Any],
     previous_name: str | None,
     previous_description: str | None,
+    current_short_name: str | None = None,
+    previous_short_name: str | None = None,
 ) -> None:
-    """Refuse overwriting a name or description another browser changed meanwhile, unless both made the same edit."""
+    """Refuse overwriting text another browser changed meanwhile, unless both made the same edit."""
     if "name" in updates and previous_name is not None:
         seen_name = " ".join(previous_name.split())
         if updates["name"] != current_name and seen_name != current_name:
             raise CodingError(409, f"This {kind} was renamed to “{current_name}” in another browser meanwhile.")
+    if "short_name" in updates and previous_short_name is not None:
+        seen_short_name = " ".join(previous_short_name.split()) or None
+        if updates["short_name"] != current_short_name and seen_short_name != current_short_name:
+            raise CodingError(
+                409,
+                f"The short name of this {kind} was changed in another browser meanwhile, so yours was not saved.",
+            )
     if "description" in updates and previous_description is not None:
         seen_description = previous_description.strip() or None
         if updates["description"] != current_description and seen_description != current_description:
@@ -213,11 +235,13 @@ def create_dimension(
     project_id: str,
     *,
     name: str,
+    short_name: str | None = None,
     description: str | None = None,
     multiple: bool = True,
     tags: Sequence[str] = (),
 ) -> dict[str, Any]:
     cleaned_name = clean_dimension_name(name)
+    cleaned_short_name = clean_short_name(short_name)
     cleaned_desc = clean_description(description)
     if len(tags) > MAX_TAGS_PER_DIMENSION:
         raise CodingError(422, f"A dimension may have at most {MAX_TAGS_PER_DIMENSION} tags.")
@@ -244,10 +268,19 @@ def create_dimension(
         dimension_id = uuid4().hex
         conn.execute(
             """
-            INSERT INTO tag_dimensions (id, project_id, name, description, multiple, position, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tag_dimensions (id, project_id, name, short_name, description, multiple, position, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (dimension_id, project_id, cleaned_name, cleaned_desc, int(bool(multiple)), len(existing), now),
+            (
+                dimension_id,
+                project_id,
+                cleaned_name,
+                cleaned_short_name,
+                cleaned_desc,
+                int(bool(multiple)),
+                len(existing),
+                now,
+            ),
         )
         if cleaned_tags:
             conn.executemany(
@@ -266,6 +299,7 @@ def update_dimension(
     *,
     fields: Mapping[str, Any],
     previous_name: str | None = None,
+    previous_short_name: str | None = None,
     previous_description: str | None = None,
     previous_order: Sequence[str] | None = None,
 ) -> dict[str, Any]:
@@ -274,6 +308,8 @@ def update_dimension(
         if fields["name"] is None:
             raise CodingError(422, "Dimension name cannot be empty.")
         updates["name"] = clean_dimension_name(fields["name"])
+    if "short_name" in fields:
+        updates["short_name"] = clean_short_name(fields["short_name"])
     if "description" in fields:
         updates["description"] = clean_description(fields["description"])
     if "multiple" in fields:
@@ -288,7 +324,7 @@ def update_dimension(
 
     with _immediate() as conn:
         existing = conn.execute(
-            "SELECT id, name, description, multiple FROM tag_dimensions WHERE project_id = ? "
+            "SELECT id, name, short_name, description, multiple FROM tag_dimensions WHERE project_id = ? "
             "ORDER BY position ASC, created_at ASC, id ASC",
             (project_id,),
         ).fetchall()
@@ -298,9 +334,11 @@ def update_dimension(
         _check_text_not_changed(
             "dimension",
             current_name=target["name"],
+            current_short_name=target["short_name"],
             current_description=target["description"],
             updates=updates,
             previous_name=previous_name,
+            previous_short_name=previous_short_name,
             previous_description=previous_description,
         )
         if "name" in updates:

@@ -1308,6 +1308,7 @@ def coding_scheme_create_dimension(
         lambda: coding.create_dimension(
             project_id,
             name=payload.name,
+            short_name=payload.short_name,
             description=payload.description,
             multiple=payload.multiple,
             tags=payload.tags,
@@ -1323,7 +1324,7 @@ def coding_scheme_update_dimension(
 ) -> dict[str, Any]:
     _project_for(project_id, user, "owner")
     fields = payload.model_dump(
-        include=payload.model_fields_set - {"previous_name", "previous_description", "previous_order"}
+        include=payload.model_fields_set - {"previous_name", "previous_short_name", "previous_description", "previous_order"}
     )
     scheme = _coding(
         lambda: coding.update_dimension(
@@ -1331,6 +1332,7 @@ def coding_scheme_update_dimension(
             dimension_id,
             fields=fields,
             previous_name=payload.previous_name if user.is_shared else None,
+            previous_short_name=payload.previous_short_name if user.is_shared else None,
             previous_description=payload.previous_description if user.is_shared else None,
             previous_order=payload.previous_order,
         )

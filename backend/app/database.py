@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS tag_dimensions (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
+    short_name TEXT,
     description TEXT,
     multiple INTEGER NOT NULL DEFAULT 1,
     position INTEGER NOT NULL,
@@ -466,6 +467,7 @@ def init_db() -> None:
         _ensure_column(conn, "candidate_frames", "text_state", "TEXT")
         _ensure_column(conn, "candidate_frames", "text_reading", "TEXT")
         _ensure_column(conn, "recordings", "working_path", "TEXT")
+        _ensure_column(conn, "tag_dimensions", "short_name", "TEXT")
         _ensure_column(conn, "users", "notes", "TEXT")
         _ensure_column(conn, "users", "password_hash", "TEXT")
         _backfill_detection_run_phase(conn)

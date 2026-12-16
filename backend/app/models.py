@@ -784,6 +784,7 @@ class TagResponse(BaseModel):
 class TagDimensionResponse(BaseModel):
     id: str
     name: str
+    short_name: str | None = None
     description: str | None = None
     multiple: bool = True
     column: str
@@ -796,6 +797,7 @@ class CodingSchemeResponse(BaseModel):
 
 class TagDimensionCreate(BaseModel):
     name: str
+    short_name: str | None = None
     description: str | None = None
     multiple: bool = True
     tags: list[str] = Field(default_factory=list)
@@ -803,11 +805,13 @@ class TagDimensionCreate(BaseModel):
 
 class TagDimensionUpdate(BaseModel):
     name: str | None = None
+    short_name: str | None = None
     description: str | None = None
     multiple: bool | None = None
     position: int | None = None
     # In a shared account: what this browser showed before the edit, so someone else's text is not overwritten.
     previous_name: str | None = None
+    previous_short_name: str | None = None
     previous_description: str | None = None
     # The dimension ids in the order this browser showed before a move, to place the item reliably alongside edits.
     previous_order: list[str] | None = Field(default=None, max_length=1_000)

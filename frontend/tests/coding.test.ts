@@ -3,8 +3,10 @@ import test from 'node:test';
 
 import {
   DESCRIPTION_MAX,
+  SHORT_NAME_MAX,
   applyTagDeltaToCandidate,
   clearIfUnchanged,
+  dimensionTooltip,
   dragChangesOrder,
   dragTargetIndex,
   filterCodingScheme,
@@ -16,8 +18,11 @@ import {
   parseNewTagArg,
   patchCandidateTags,
   reconcileSavedDraft,
+  splitDimensionPrefix,
   stepTagsInOrder,
+  stepTagsSummary,
   tagCommandChoices,
+  tagLabel,
   tagPresence,
   tagToggleChange,
   tagTooltip,
@@ -34,10 +39,12 @@ const dim = (
   name: string,
   multiple: boolean,
   tags: Array<{ id: string; name: string; description?: string | null; step_count?: number }>,
+  options?: { short_name?: string | null; description?: string | null },
 ): CodingDimension => ({
   id,
   name,
-  description: null,
+  short_name: options?.short_name ?? null,
+  description: options?.description ?? null,
   multiple,
   column: `tags_${name.toLowerCase().replace(/\s+/g, '_')}`,
   tags: tags.map((tag) => ({
@@ -86,11 +93,78 @@ test('groupStepTags orders dimensions and tags by the scheme and skips unknown i
   assert.deepEqual(groupStepTags(scheme, undefined), []);
 });
 
-test('tagTooltip always includes the dimension name', () => {
+test('tagTooltip and dimensionTooltip include full names, tags and descriptions', () => {
   const postDim = scheme.dimensions[0];
   const gestureDim = scheme.dimensions[1];
-  assert.equal(tagTooltip(postDim, postDim.tags[0]), 'type of post');
-  assert.equal(tagTooltip(gestureDim, gestureDim.tags[1]), 'gesture: vertical swipe on feed');
+  assert.equal(tagTooltip(postDim, postDim.tags[0]), 'type of post: reel');
+  assert.equal(tagTooltip(gestureDim, gestureDim.tags[1]), 'gesture: scroll\nvertical swipe on feed');
+
+  const questionDim = dim(
+    'd-q',
+    'did the user finish watching the video?',
+    false,
+    [{ id: 'tq1', name: 'yes' }],
+    { short_name: 'finished', description: 'whether playback reached the end' },
+  );
+  assert.equal(dimensionTooltip(postDim), 'type of post');
+  assert.equal(
+    dimensionTooltip(questionDim),
+    'did the user finish watching the video?\nwhether playback reached the end',
+  );
+  assert.equal(tagTooltip(questionDim, questionDim.tags[0]), 'did the user finish watching the video?: yes');
+});
+
+test('tagLabel and stepTagsSummary format short names, clashes and plain dimensions', () => {
+  const mixed: CodingScheme = {
+    dimensions: [
+      dim('d1', 'did the user finish watching the whole video?', false, [{ id: 't1', name: 'yes' }], {
+        short_name: 'finished',
+      }),
+      dim('d2', 'type of post', true, [
+        { id: 't2', name: 'reel' },
+        { id: 't3', name: 'other' },
+      ]),
+      dim(
+        'd3',
+        'gesture on screen',
+        true,
+        [
+          { id: 't4', name: 'tap' },
+          { id: 't5', name: 'swipe' },
+          { id: 't6', name: 'other' },
+        ],
+        { short_name: 'gesture' },
+      ),
+    ],
+  };
+
+  assert.equal(tagLabel(mixed, mixed.dimensions[0], mixed.dimensions[0].tags[0]), 'finished: yes');
+  assert.equal(tagLabel(mixed, mixed.dimensions[1], mixed.dimensions[1].tags[0]), 'reel');
+  assert.equal(tagLabel(mixed, mixed.dimensions[1], mixed.dimensions[1].tags[1]), 'type of post: other');
+  assert.equal(tagLabel(mixed, mixed.dimensions[2], mixed.dimensions[2].tags[0]), 'gesture: tap');
+
+  // Two dimensions sharing a short name fall back to their full names.
+  const clashingShort: CodingScheme = {
+    dimensions: [
+      dim('a', 'did they finish?', false, [{ id: 'a1', name: 'yes' }], { short_name: 'video' }),
+      dim('b', 'was sound on?', false, [{ id: 'b1', name: 'yes' }], { short_name: 'Video' }),
+      dim('c', 'post', false, [{ id: 'c1', name: 'reel' }]),
+      dim('d', 'was the post promoted?', false, [{ id: 'd1', name: 'ad' }], { short_name: 'post' }),
+    ],
+  };
+  assert.equal(tagLabel(clashingShort, clashingShort.dimensions[0], clashingShort.dimensions[0].tags[0]), 'did they finish?: yes');
+  assert.equal(tagLabel(clashingShort, clashingShort.dimensions[1], clashingShort.dimensions[1].tags[0]), 'was sound on?: yes');
+  // A short name matching another dimension's full name also falls back to full name.
+  assert.equal(tagLabel(clashingShort, clashingShort.dimensions[3], clashingShort.dimensions[3].tags[0]), 'was the post promoted?: ad');
+
+  // stepTagsSummary keeps 1.5.7 format when no dimension has a short name, and uses "; " with short names.
+  assert.equal(stepTagsSummary([]), 'none');
+  assert.equal(stepTagsSummary(groupStepTags(scheme, ['t1', 't4'])), 'reel, tap');
+  assert.equal(
+    stepTagsSummary(groupStepTags(mixed, ['t1', 't2', 't4', 't5'])),
+    'finished: yes; reel; gesture: tap, swipe',
+  );
+  assert.equal(SHORT_NAME_MAX, 24);
 });
 
 test('tagPresence and tagToggleChange handle all, some, none and empty step lists', () => {
@@ -222,6 +296,156 @@ test('tagCommandChoices disambiguates duplicate tag names across dimensions', ()
   // Unique tags still have hidden qualified aliases so typing "type of post: reel" matches
   const hidden = choices.filter((choice) => choice.suggest === false).map((choice) => choice.value);
   assert.ok(hidden.includes('type of post: reel'));
+});
+
+test('short name prefixes, clashes, full-name precedence and punctuation in names', () => {
+  const complex: CodingScheme = {
+    dimensions: [
+      dim('d1', 'did the user finish watching?', false, [
+        { id: 't1', name: 'yes' },
+        { id: 't2', name: 'no' },
+      ], { short_name: 'finished' }),
+      dim('d2', 'video', false, [{ id: 't3', name: 'short' }]),
+      dim('d3', 'sound on in video?', false, [{ id: 't4', name: 'muted' }], { short_name: 'video' }),
+      dim('d4', 'q: first question?', false, [{ id: 't5', name: 'a:b?' }], { short_name: 'dup' }),
+      dim('d5', 'q: second question?', false, [{ id: 't6', name: 'other?' }], { short_name: 'DUP' }),
+    ],
+  };
+
+  // Short name prefix resolves in findTag and parseNewTagArg.
+  const byShort = findTag(complex, 'finished: yes');
+  assert.equal(byShort.kind, 'found');
+  if (byShort.kind === 'found') {
+    assert.equal(byShort.dimension.id, 'd1');
+    assert.equal(byShort.tag.id, 't1');
+  }
+  const newByShort = parseNewTagArg(complex, 'finished: partial');
+  assert.ok('dimension' in newByShort && newByShort.dimension.id === 'd1' && newByShort.name === 'partial');
+
+  // Full name wins over another dimension's equal short name.
+  const fullWins = splitDimensionPrefix(complex, 'video: short');
+  assert.ok(fullWins && fullWins.kind === 'found' && fullWins.dimension.id === 'd2' && fullWins.rest === 'short');
+  const byFull = findTag(complex, 'video: short');
+  assert.equal(byFull.kind, 'found');
+  if (byFull.kind === 'found') assert.equal(byFull.dimension.id, 'd2');
+
+  // Ambiguous short name prefix is refused with a message naming all matching dimensions in full.
+  const ambigFind = findTag(complex, 'dup: a:b?');
+  assert.equal(ambigFind.kind, 'ambiguous');
+  if (ambigFind.kind === 'ambiguous') {
+    assert.ok(ambigFind.problem.includes('q: first question?'));
+    assert.ok(ambigFind.problem.includes('q: second question?'));
+  }
+  const ambigNew = parseNewTagArg(complex, 'dup: new tag');
+  assert.ok('problem' in ambigNew);
+  if ('problem' in ambigNew) {
+    assert.ok(ambigNew.problem.includes('q: first question?'));
+    assert.ok(ambigNew.problem.includes('q: second question?'));
+  }
+
+  // Dimension and tag names containing colons and question marks work with full names.
+  const colonName = findTag(complex, 'q: first question?: a:b?');
+  assert.equal(colonName.kind, 'found');
+  if (colonName.kind === 'found') {
+    assert.equal(colonName.dimension.id, 'd4');
+    assert.equal(colonName.tag.id, 't5');
+  }
+  const newWithColon = parseNewTagArg(complex, 'q: first question?: c:d?');
+  assert.ok('dimension' in newWithColon && newWithColon.dimension.id === 'd4' && newWithColon.name === 'c:d?');
+
+  // tagCommandChoices suggests short_name: tag when unique, full name when clashing, keeps note in full,
+  // and keeps bare unique tag and full-name forms accepted as hidden choices.
+  const choices = tagCommandChoices(complex);
+  const suggested = choices.filter((choice) => choice.suggest !== false);
+  assert.deepEqual(
+    suggested.map((choice) => [choice.value, choice.note]),
+    [
+      ['finished: yes', 'did the user finish watching?'],
+      ['finished: no', 'did the user finish watching?'],
+      ['short', 'video'],
+      ['sound on in video?: muted', 'sound on in video?'],
+      ['q: first question?: a:b?', 'q: first question?'],
+      ['q: second question?: other?', 'q: second question?'],
+    ],
+  );
+  const hiddenValues = choices.filter((choice) => choice.suggest === false).map((choice) => choice.value);
+  assert.ok(hiddenValues.includes('yes'));
+  assert.ok(hiddenValues.includes('did the user finish watching?: yes'));
+  assert.ok(hiddenValues.includes('video: short'));
+});
+
+test('findTag and parseNewTagArg messages use unambiguous short names and fall back to full names on clash', () => {
+  const shortScheme: CodingScheme = {
+    dimensions: [
+      dim('d1', 'Did the user finish watching the whole video?', false, [
+        { id: 't1', name: 'yes' },
+        { id: 't2', name: 'no' },
+      ], { short_name: 'finished' }),
+      dim('d2', 'Is it sponsored?', false, [
+        { id: 't3', name: 'yes' },
+        { id: 't4', name: 'no' },
+        { id: 't5', name: 'unclear' },
+      ], { short_name: 'sponsored' }),
+    ],
+  };
+
+  // Ambiguous tag across dimensions with unique short names names them by short name.
+  const ambigYes = findTag(shortScheme, 'yes');
+  assert.equal(ambigYes.kind, 'ambiguous');
+  if (ambigYes.kind === 'ambiguous') {
+    assert.equal(
+      ambigYes.problem,
+      '"yes" is in finished and sponsored: prefix it with the dimension, as finished: yes',
+    );
+  }
+
+  // Missing tag after prefix and empty prefix both use the unambiguous short name.
+  const missingTag = findTag(shortScheme, 'finished: maybe');
+  assert.equal(missingTag.kind, 'unknown');
+  if (missingTag.kind === 'unknown') {
+    assert.equal(missingTag.problem, 'there is no tag "maybe" in finished. make it with /new tag finished: maybe');
+  }
+  const emptyAfterPrefix = findTag(shortScheme, 'finished:');
+  assert.equal(emptyAfterPrefix.kind, 'unknown');
+  if (emptyAfterPrefix.kind === 'unknown') {
+    assert.equal(emptyAfterPrefix.problem, 'give a tag name after "finished:"');
+  }
+
+  // Single-dimension scheme suggests /new tag with the short name.
+  const singleDimScheme: CodingScheme = { dimensions: [shortScheme.dimensions[0]] };
+  const unknownSingle = findTag(singleDimScheme, 'maybe');
+  assert.equal(unknownSingle.kind, 'unknown');
+  if (unknownSingle.kind === 'unknown') {
+    assert.equal(unknownSingle.problem, 'there is no tag "maybe". make it with /new tag finished: maybe');
+  }
+
+  // parseNewTagArg uses short name in duplicate and missing-name errors.
+  assert.deepEqual(parseNewTagArg(shortScheme, 'finished:'), { problem: 'give a tag name after "finished:"' });
+  assert.deepEqual(parseNewTagArg(shortScheme, 'finished: yes'), { problem: '"yes" is already in finished' });
+
+  // When two dimensions share a short name, messages fall back to full names.
+  const clashing: CodingScheme = {
+    dimensions: [
+      dim('a', 'Did the user finish?', false, [{ id: 'a1', name: 'yes' }], { short_name: 'video' }),
+      dim('b', 'Was sound on?', false, [{ id: 'b1', name: 'yes' }], { short_name: 'video' }),
+    ],
+  };
+  const ambigClashing = findTag(clashing, 'yes');
+  assert.equal(ambigClashing.kind, 'ambiguous');
+  if (ambigClashing.kind === 'ambiguous') {
+    assert.equal(
+      ambigClashing.problem,
+      '"yes" is in Did the user finish? and Was sound on?: prefix it with the dimension, as Did the user finish?: yes',
+    );
+  }
+  const missingClashing = findTag(clashing, 'Did the user finish?: maybe');
+  assert.equal(missingClashing.kind, 'unknown');
+  if (missingClashing.kind === 'unknown') {
+    assert.equal(
+      missingClashing.problem,
+      'there is no tag "maybe" in Did the user finish?. make it with /new tag Did the user finish?: maybe',
+    );
+  }
 });
 
 test('filterCodingScheme filters tags and offers add targets only where missing', () => {

@@ -850,6 +850,7 @@ test('every conditional command states its real place', () => {
     ['codingscheme', 'in an open project'],
     ['newdimension', 'in an open project'],
     ['newtag', 'in an open project'],
+    ['scores', 'in the steps of a finished run'],
     ['tag', 'in the steps of a finished run'],
     ['untag', 'in the steps of a finished run'],
   ];
@@ -977,6 +978,9 @@ test('coding scheme commands parse, complete tags and dimensions, preview steps 
   assert.equal(parseLine('/new tag Type of post: Reel').arg, 'Type of post: Reel');
   assert.equal(parseLine('/tag reel').spec?.id, 'tag');
   assert.equal(parseLine('/tag reel').arg, 'reel');
+  assert.equal(parseLine('/tag').spec?.id, 'tag');
+  assert.equal(parseLine('/tag').arg, '');
+  assert.equal(parseLine('/open scores').spec?.id, 'scores');
   assert.equal(parseLine('/untag type of post: other').spec?.id, 'untag');
   assert.equal(parseLine('/untag type of post: other').arg, 'type of post: other');
 
@@ -985,6 +989,7 @@ test('coding scheme commands parse, complete tags and dimensions, preview steps 
       {
         id: 'd1',
         name: 'type of post',
+        short_name: null,
         description: null,
         multiple: false,
         column: 'tags_type_of_post',
@@ -996,10 +1001,20 @@ test('coding scheme commands parse, complete tags and dimensions, preview steps 
       {
         id: 'd2',
         name: 'gesture',
+        short_name: null,
         description: null,
         multiple: true,
         column: 'tags_gesture',
         tags: [{ id: 't3', name: 'other', description: null, step_count: 0 }],
+      },
+      {
+        id: 'd3',
+        name: 'did the user finish watching?',
+        short_name: 'finished',
+        description: null,
+        multiple: false,
+        column: 'tags_did_the_user_finish_watching',
+        tags: [{ id: 't4', name: 'yes', description: null, step_count: 0 }],
       },
     ],
   };
@@ -1007,6 +1022,7 @@ test('coding scheme commands parse, complete tags and dimensions, preview steps 
   const s1 = { id: 'c1', detector_index: 1, status: 'accepted', image_url: '/1.png' } as CandidateFrame;
   const s2 = { id: 'c2', detector_index: 2, status: 'accepted', image_url: '/2.png' } as CandidateFrame;
   const calls: Array<{ ids: string[]; add: string[]; remove: string[]; reportError?: string }> = [];
+  const openedPopover: string[][] = [];
   const ctx = {
     scheme,
     selected: [s1, s2],
@@ -1020,6 +1036,9 @@ test('coding scheme commands parse, complete tags and dimensions, preview steps 
     tagSteps: async (ids: string[], delta: { add: string[]; remove: string[] }, options?: { reportError?: string }) => {
       calls.push({ ids, ...delta, reportError: options?.reportError });
     },
+    openTagPopover: (ids: string[]) => {
+      openedPopover.push(ids);
+    },
   };
 
   const lookup = here({
@@ -1031,12 +1050,25 @@ test('coding scheme commands parse, complete tags and dimensions, preview steps 
     },
   });
 
-  // Completions from scheme, disambiguating shared names
+  // Completions from scheme: empty /tag offers opening the popover first, then tagLabel values
   const tagList = barState('/tag ', lookup);
+  assert.equal(tagList.ready, true);
+  assert.equal(tagList.detail, 'choose tags for the 2 selected steps');
   assert.deepEqual(
     tagList.items.map((item) => item.label),
-    ['reel', 'type of post: other', 'gesture: other'],
+    ['choose tags for the 2 selected steps', 'reel', 'type of post: other', 'gesture: other', 'finished: yes'],
   );
+
+  // Running /tag with no argument opens the popover synchronously (not a Promise) so focus lands in its filter field
+  const emptyTagResult = lookup('tag')?.run('');
+  assert.equal(emptyTagResult, undefined);
+  assert.deepEqual(openedPopover, [['c1', 'c2']]);
+
+  // With one active step and no selection, /tag describes that single step
+  const singleLookup = here({ tag: buildTagCommandHandler('add', { ...ctx, selected: [] }) });
+  assert.equal(barState('/tag', singleLookup).detail, 'choose tags for step 1');
+  singleLookup('tag')?.run('');
+  assert.deepEqual(openedPopover[1], ['c1']);
 
   // Ready with preview of selected steps
   const tagReel = barState('/tag reel', lookup);
@@ -1061,16 +1093,21 @@ test('coding scheme commands parse, complete tags and dimensions, preview steps 
     [
       ['type of post: ', false],
       ['gesture: ', false],
+      ['did the user finish watching?: ', false],
     ],
   );
 
-  // Executing /tag and /untag passes the right deltas and handles refusals inside the command bar
+  // Executing /tag and /untag passes the right deltas and uses tagLabel in descriptions and messages
+  assert.equal(barState('/tag yes', lookup).detail, 'tag the 2 selected steps with finished: yes');
   const added = await lookup('tag')?.run('reel');
   assert.equal(added, 'tagged the 2 selected steps with reel');
+  const addedShort = await lookup('tag')?.run('finished: yes');
+  assert.equal(addedShort, 'tagged the 2 selected steps with finished: yes');
   const removed = await lookup('untag')?.run('gesture: other');
-  assert.equal(removed, 'removed other from the 2 selected steps');
+  assert.equal(removed, 'removed gesture: other from the 2 selected steps');
   assert.deepEqual(calls, [
     { ids: ['c1', 'c2'], add: ['t1'], remove: [], reportError: 'handled' },
+    { ids: ['c1', 'c2'], add: ['t4'], remove: [], reportError: 'handled' },
     { ids: ['c1', 'c2'], add: [], remove: ['t3'], reportError: 'handled' },
   ]);
 });

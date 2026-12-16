@@ -161,6 +161,7 @@ def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path
             {
                 "id": dim["id"],
                 "name": dim["name"],
+                **({"short_name": dim["short_name"]} if dim.get("short_name") else {}),
                 "description": dim["description"],
                 "multiple": bool(dim["multiple"]),
                 "tags": [
@@ -411,6 +412,7 @@ def _parse_coding_scheme(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]]
             raise ProjectFileError(DAMAGED)
         dim_id = raw_dim.get("id")
         raw_name = raw_dim.get("name")
+        raw_short = raw_dim.get("short_name")
         raw_desc = raw_dim.get("description")
         multiple = raw_dim.get("multiple")
         raw_tags = raw_dim.get("tags")
@@ -419,6 +421,7 @@ def _parse_coding_scheme(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]]
             or not dim_id
             or dim_id in seen_dim_ids
             or not isinstance(raw_name, str)
+            or (raw_short is not None and not isinstance(raw_short, str))
             or (raw_desc is not None and not isinstance(raw_desc, str))
             or not isinstance(multiple, bool)
             or not isinstance(raw_tags, list)
@@ -427,6 +430,7 @@ def _parse_coding_scheme(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]]
             raise ProjectFileError(DAMAGED)
         try:
             dim_name = coding.clean_dimension_name(raw_name)
+            dim_short = coding.clean_short_name(raw_short)
             dim_desc = coding.clean_description(raw_desc)
         except coding.CodingError:
             raise ProjectFileError(DAMAGED) from None
@@ -468,6 +472,7 @@ def _parse_coding_scheme(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]]
             {
                 "id": dim_id,
                 "name": dim_name,
+                "short_name": dim_short,
                 "description": dim_desc,
                 "multiple": multiple,
                 "tags": tags,
@@ -549,13 +554,14 @@ def _merge_coding_scheme(
             target_dim_id = uuid4().hex
             conn.execute(
                 """
-                INSERT INTO tag_dimensions (id, project_id, name, description, multiple, position, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO tag_dimensions (id, project_id, name, short_name, description, multiple, position, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     target_dim_id,
                     project_id,
                     dim["name"],
+                    dim["short_name"],
                     dim["description"],
                     int(bool(dim["multiple"])),
                     next_dim_pos,

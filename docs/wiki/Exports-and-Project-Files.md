@@ -34,8 +34,8 @@ If the project has a [coding scheme](Reviewing-Steps.md#coding-steps), `steps.cs
 dimensions, right after the notes: `tags_type_of_post` for a dimension called *type of post*. Several tags of one
 dimension are separated by a semicolon and a space (`reel; advert`). An empty cell means the step has no tag of that
 dimension: not coded yet, or nothing fitted, so make a tag such as *none* if your study needs to tell those apart. The
-columns are named after the dimensions, so renaming a dimension renames its column in the next export. In `steps.json`,
-each step has its `tags` by dimension, and `coding_scheme` has the whole scheme with its descriptions.
+columns are named after the full dimension names, so renaming a dimension renames its column in the next export (a short name does not change the CSV column). In `steps.json`,
+each step has its `tags` by dimension, and `coding_scheme` has the whole scheme with each dimension's `short_name` and descriptions.
 
 `source_candidate_id` is an ID Stepthrough gives each step. It stays the same in every export of the same run, while
 `step_index` and `step_id` change when you accept or reject other steps, so use it to join an export with tables of your

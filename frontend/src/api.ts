@@ -454,7 +454,7 @@ export function getCodingScheme(projectId: string): Promise<CodingScheme> {
 
 export function createCodingDimension(
   projectId: string,
-  payload: { name: string; description?: string | null; multiple?: boolean; tags?: string[] },
+  payload: { name: string; short_name?: string | null; description?: string | null; multiple?: boolean; tags?: string[] },
 ): Promise<CodingScheme> {
   return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions`, jsonBody('POST', payload));
 }
@@ -464,10 +464,12 @@ export function updateCodingDimension(
   dimensionId: string,
   payload: {
     name?: string;
+    short_name?: string | null;
     description?: string | null;
     multiple?: boolean;
     position?: number;
     previous_name?: string;
+    previous_short_name?: string;
     previous_description?: string;
     previous_order?: string[];
   },

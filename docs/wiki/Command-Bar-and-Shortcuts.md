@@ -89,8 +89,8 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/filter steps` | - | `‹filter›` | filter which steps show: `all`, `pending`, `accepted`, or `rejected` (also `/filter all`, etc.) | steps |
 | `/filter runs` | - | `‹filter›` | filter which runs show in the tasks list: `all`, `active`, `completed`, or `failed` (also `/filter tasks`, `/filter active`, etc.) | analysis page |
 | `/note` | - | `‹text›` | set the annotation note on the active step (or selected box or step in the pathway) | steps or pathway |
-| `/tag` | - | `‹tag›` | give a tag to the selected steps, or to the active one (as `‹dimension›: ‹tag›` when two dimensions have a tag of that name) | steps |
-| `/untag` | - | `‹tag›` | take a tag off the selected steps, or off the active one | steps |
+| `/tag` | - | `[‹tag›]` | give a tag to the selected steps, or to the active one (prefix with the dimension's short name or full name, as `finished: yes`); omit the tag to open the tag list | steps |
+| `/untag` | - | `‹tag›` | take a tag off the selected steps, or off the active one (accepts the dimension's short name or full name as a prefix) | steps |
 | `/popup` | - | `[‹on or off›]` | mark or unmark the active or selected steps as a pop-up (omit to toggle) | steps or pathway |
 | `/stack` | - | `‹step, screen or auto›` | stack the active step with an earlier step or screen, `auto` for automatic stacking, or `together` for two or more selected boxes in the pathway | steps or pathway |
 | `/unstack` | - | `[‹all or visits›]` | give the active step a screen of its own; in the pathway also `all` (every step in the box) or `visits` (split by visit) | steps or pathway |
@@ -111,6 +111,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/open steps` | - | - | switch from the pathway to the steps view | pathway |
 | `/open pathway` | - | - | switch from the steps view to the pathway | steps |
 | `/open phases` | - | - | open the list of phases | pathway (with accepted steps) |
+| `/open scores` | - | - | show the detection scores of the active step | steps |
 | `/open run` | - | `‹number or name›` | open a run of the selected video by number or name, or `next` / `previous` | analysis page (with runs) |
 | `/open task details` | - | `[‹run›]` | show or hide the details of a run in the tasks list (also `/open details`; omit for the open run) | analysis page (with runs) |
 | `/open video` | - | `‹name›` | select a video in the project | analysis page |
@@ -162,7 +163,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/compare runs` | - | - | compare two finished runs of the selected video side by side | analysis page (2+ finished runs) |
 | `/new project` | - | `[‹name›]` | create a new project with the given name, or open the new-project dialog | everywhere |
 | `/new dimension` | - | `‹name›` | add a dimension to the coding scheme | in an open project |
-| `/new tag` | - | `‹dimension›: ‹name›` | add a tag to a dimension of the coding scheme | in an open project |
+| `/new tag` | - | `‹dimension›: ‹name›` | add a tag to a dimension of the coding scheme (prefix with the dimension's full name or short name) | in an open project |
 | `/new phase` | - | `[‹name›]` | create a phase from the selected boxes or steps, or open the phases panel | pathway (with accepted steps) |
 | `/new step` | - | - | add a manual step at the current moment of the video | while a video preview is open |
 | `/import videos` | - | - | choose video files to add to this project | in an open project |

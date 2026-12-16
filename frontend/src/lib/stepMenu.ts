@@ -19,6 +19,8 @@ export interface StepMenuActions {
   setPhase: (first: CandidateFrame, last: CandidateFrame, name: string | null) => void;
   playFromHere: (candidate: CandidateFrame) => void;
   openScreenshot: (candidate: CandidateFrame) => void;
+  /** Opens the detection scores popover for one step. */
+  openScores?: (candidate: CandidateFrame) => void;
   /** Opens or closes the notes of a card; elsewhere, where they are always open, goes to the title. */
   annotate: (candidate: CandidateFrame) => void;
   /** Opens the coding tags popover for one step or for the selected steps. */
@@ -142,6 +144,9 @@ function itemsOfOne(context: StepMenuContext): ActionItem[] {
     items.push({ label: 'tags…', hint: 'T', run: () => actions.editTags?.([step]) });
   }
   items.push({ label: 'open screenshot', run: () => actions.openScreenshot(step) });
+  if (actions.openScores) {
+    items.push({ label: 'scores…', run: () => actions.openScores?.(step) });
+  }
 
   // Where it goes in the pathway: as under stacking and phases on the step itself.
   const earlier = steps.filter((each) => each.detector_index < step.detector_index && each.status !== 'rejected').reverse();
