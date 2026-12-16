@@ -7,7 +7,7 @@ import type { CandidateFrame } from '../types';
 import { MENUBAR_HEIGHT } from './AppMenuBar';
 
 const POPOVER_WIDTH = 248;
-const POPOVER_ROOM = 280;
+const POPOVER_ROOM = 340; // the tallest list there is, with every score a step can have
 const EDGE_MARGIN = 16;
 
 export type StepScoresAnchor = HTMLElement | { x: number; y: number } | null;
@@ -36,6 +36,11 @@ function computeScoresPlace(anchor: StepScoresAnchor): CSSProperties {
   const left = Math.max(EDGE_MARGIN, Math.min(rect.left, window.innerWidth - POPOVER_WIDTH - EDGE_MARGIN));
   const below = window.innerHeight - rect.bottom;
   const above = rect.top - topFloor;
+  if (below < POPOVER_ROOM && above < POPOVER_ROOM) {
+    // A card that fills the window leaves no room under or over it: lie over the card, with every score in view.
+    const top = Math.max(topFloor, Math.min(rect.top + 6, window.innerHeight - POPOVER_ROOM - EDGE_MARGIN));
+    return { left, top, maxHeight: window.innerHeight - top - EDGE_MARGIN };
+  }
   if (below >= POPOVER_ROOM || below >= above) {
     const top = Math.max(topFloor, Math.min(rect.bottom + 6, window.innerHeight - 160));
     return { left, top, maxHeight: Math.max(140, window.innerHeight - top - EDGE_MARGIN) };
