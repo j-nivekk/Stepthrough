@@ -1801,7 +1801,7 @@ def runs_pathway(run_id: str, user: CurrentUser, detail: PathwayDetail = "screen
 @app.get("/runs/{run_id}/pathway/tables")
 def runs_pathway_tables(run_id: str, user: CurrentUser, mode: ExportMode = "accepted") -> Response:
     """A zip of screens.csv, moves.csv, phases.csv, columns.csv and README.txt; leaves the last export as it is."""
-    project, recording, run = _run_for(run_id, user, "owner")
+    project, recording, run = _run_for(run_id, user, "viewer")
     if run["status"] != "completed":
         raise HTTPException(status_code=409, detail="Only completed runs can be exported")
     candidates = list_candidates(run_id)
@@ -1816,7 +1816,13 @@ def runs_pathway_tables(run_id: str, user: CurrentUser, mode: ExportMode = "acce
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    filename = f"{slugify(recording.get('slug') or recording.get('filename') or 'recording')}-pathway-tables.zip"
+    raw_stem = Path(recording.get("filename") or "").stem.strip()
+    name_slug = slugify(raw_stem) if raw_stem else ""
+    if not raw_stem or (name_slug == "item" and raw_stem.lower() != "item"):
+        base = slugify(recording.get("slug") or "recording")
+    else:
+        base = name_slug
+    filename = f"{base}-pathway-tables.zip"
     return Response(
         content=content,
         media_type="application/zip",

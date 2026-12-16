@@ -382,6 +382,25 @@ export function tagCommandChoices(scheme: CodingScheme | undefined): CommandChoi
   return choices;
 }
 
+/** Completion choices for `/new tag ‹dimension›: ‹name›`: suggests the unambiguous short name (falling back to the
+ *  full name on clash) while still accepting the full name when typed. */
+export function newTagCommandChoices(scheme: CodingScheme | undefined): CommandChoice[] {
+  if (!scheme?.dimensions.length) return [];
+  const choices: CommandChoice[] = [];
+  for (const dimension of scheme.dimensions) {
+    const ref = dimensionRef(scheme, dimension);
+    const count = `${dimension.tags.length} ${dimension.tags.length === 1 ? 'tag' : 'tags'}`;
+    const primary = `${ref}: `;
+    const full = `${dimension.name}: `;
+    const note = ref !== dimension.name ? `${dimension.name}, ${count}` : count;
+    choices.push({ value: primary, note, runs: false });
+    if (full.toLowerCase() !== primary.toLowerCase()) {
+      choices.push({ value: full, note: count, runs: false, suggest: false });
+    }
+  }
+  return choices;
+}
+
 /** Validate a new dimension name for `/new dimension ‹name›` or the scheme dialog. */
 export function validateDimensionName(
   scheme: CodingScheme | undefined,

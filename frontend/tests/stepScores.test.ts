@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { formatSeconds, stepDetailRows, stepScoreRows } from '../src/lib/stepScores';
+import { formatSeconds, screenLinkTooltip, stepDetailRows, stepScoreRows } from '../src/lib/stepScores';
 import type { CandidateFrame } from '../src/types';
 
 function candidate(more: Partial<CandidateFrame> = {}): CandidateFrame {
@@ -155,6 +155,8 @@ test('stepDetailRows lists status, candidate and screen only where they apply', 
     screen: { index: 3, title: 'Screen 3' },
   });
   assert.equal(defaultTitle[2].linkTitle, 'screen 3 in the pathway, click to open');
+  assert.equal(screenLinkTooltip({ index: 3, title: 'Profile' }), 'screen 3, Profile in the pathway, click to open');
+  assert.equal(screenLinkTooltip({ index: 3, title: 'Screen 3' }), 'screen 3 in the pathway, click to open');
 
   // Accepted step without pathway screen or candidate index omits those rows.
   assert.deepEqual(

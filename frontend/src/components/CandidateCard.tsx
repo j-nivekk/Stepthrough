@@ -3,7 +3,7 @@ import { screenshotUrl } from '../lib/screenshots';
 import { useLive } from '../features/live/LiveProvider';
 import { candidateLabelType, transitionLabelText, type SimilarLink } from '../lib/analysis';
 import { stepEditor } from '../lib/live';
-import { formatSeconds, hasFiniteNumber } from '../lib/stepScores';
+import { formatSeconds, hasFiniteNumber, screenLinkTooltip } from '../lib/stepScores';
 import type { StepHoverState } from '../features/analysis/useHoverClips';
 import type { CandidateChanges, CandidateFrame, CandidateStatus } from '../types';
 import { PhaseChoice } from './PhaseChoice';
@@ -329,7 +329,7 @@ export interface CandidateCardProps {
   onUpdate: (payload: CandidateChanges) => void;
   /** The run and where its phases start, for choosing the phase of an accepted step. */
   phases?: { runId: string; boundaries: Array<{ start_ms: number; name: string }> | undefined };
-  /** Narrow card: scores and the notes toggle move out of the way until the card is active. */
+  /** Narrow card: the text and notes toggles move out of the way until the card is active. */
   compact?: boolean;
   hover?: StepHoverProps;
   /** How wide the card draws its screenshot, in CSS pixels, so it loads a copy that size (lib/screenshots.ts). */
@@ -469,7 +469,7 @@ export function CandidateCard({
                     showInPathway?.(candidate.id);
                   }}
                   onPointerDown={(event) => event.stopPropagation()}
-                  title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+                  title={screenLinkTooltip(pathwayScreen)}
                   type="button"
                 >
                   screen {pathwayScreen.index}
@@ -729,7 +729,7 @@ export function CandidateRow({
                 showInPathway?.(candidate.id);
               }}
               onPointerDown={stop}
-              title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+              title={screenLinkTooltip(pathwayScreen)}
               type="button"
             >
               screen {pathwayScreen.index}

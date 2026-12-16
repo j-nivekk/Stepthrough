@@ -292,7 +292,9 @@ def read_manifest(archive: zipfile.ZipFile) -> dict[str, Any]:
         raw = archive.read(MANIFEST)
     except KeyError:
         names = set(archive.namelist())
-        if {"steps.json", "manifest.json"} & names:
+        if {"steps.json", "manifest.json"} & names or (
+            "columns.csv" in names and bool({"steps.csv", "screens.csv"} & names)
+        ):
             raise ProjectFileError(
                 "This is the export of one run (its steps and screenshots, to work with elsewhere), not a project file. "
                 "A project file is made with download, on the list of projects."

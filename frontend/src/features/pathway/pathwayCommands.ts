@@ -313,7 +313,15 @@ export function pathwayCommands(context: PathwayCommandContext): CommandHandlers
     },
   };
 
-  if (run.accepted_steps.length === 0) return sharedDecisionCommands;
+  // Without an accepted step there is nothing to draw or list: say so, instead of leaving the command unknown here.
+  const noFigure = run.accepted_steps.length === 0 ? 'accept at least one step first' : 'the pathway is still loading';
+
+  if (run.accepted_steps.length === 0) {
+    return {
+      ...sharedDecisionCommands,
+      download: { check: () => noFigure, run: () => ({ problem: noFigure }) },
+    };
+  }
 
   const relativeScreen = (screens: PathwayScreen[], position: ScreenPosition): { screen: PathwayScreen } | { problem: string } => {
     if (!screens.length) return { problem: 'no screens in the pathway' };
@@ -1177,21 +1185,21 @@ export function pathwayCommands(context: PathwayCommandContext): CommandHandlers
         return clamped === null ? 'zoom: fit' : `zoom: ${Math.round(clamped * 100)}%`;
       },
     },
-    download: hasFigure
-      ? {
-          check: (value) => {
-            if (value === 'csv') return downloading || updating ? 'a download is in progress' : null;
-            return downloading || updating ? 'the figure is being made' : null;
-          },
-          run: async (value) => {
-            if (value === 'csv') {
-              const downloaded = await onDownloadTables();
-              return downloaded ? 'downloaded the pathway tables' : { problem: 'could not download the pathway tables' };
-            }
-            const downloaded = await onDownload(value === 'svg' ? 'svg' : 'png');
-            return downloaded ? `downloaded the ${value.toUpperCase()} figure` : { problem: 'could not download the figure' };
-          },
+    download: {
+      check: (value) => {
+        if (!hasFigure) return noFigure;
+        if (value === 'csv') return downloading || updating ? 'a download is in progress' : null;
+        return downloading || updating ? 'the figure is being made' : null;
+      },
+      run: async (value) => {
+        if (!hasFigure) return { problem: noFigure };
+        if (value === 'csv') {
+          const downloaded = await onDownloadTables();
+          return downloaded ? 'downloaded the pathway tables' : { problem: 'could not download the pathway tables' };
         }
-      : undefined,
+        const downloaded = await onDownload(value === 'svg' ? 'svg' : 'png');
+        return downloaded ? `downloaded the ${value.toUpperCase()} figure` : { problem: 'could not download the figure' };
+      },
+    },
   };
 }

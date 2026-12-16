@@ -151,14 +151,13 @@ test('buildExportSubmenuItems builds both tasks panel and menu bar submenus from
       ['accepted steps', false, true, 'none'],
       ['all steps', false, false, undefined],
       ['codebook', true, true, 'none'],
-      ['pathway tables', false, false, undefined],
+      ['pathway tables', false, true, 'none'],
       ['choose…', true, false, undefined],
     ],
   );
   taskMenu[1].run?.();
-  taskMenu[3].run?.();
   taskMenu[4].run?.();
-  assert.deepEqual(calls, ['run:all', 'tables', 'choose']);
+  assert.deepEqual(calls, ['run:all', 'choose']);
 
   calls.length = 0;
   const barMenu = buildExportSubmenuItems({
@@ -188,9 +187,10 @@ test('buildExportSubmenuItems builds both tasks panel and menu bar submenus from
   );
   barMenu[0].run?.();
   barMenu[2].run?.();
+  barMenu[3].run?.();
   barMenu[4].run?.();
   barMenu[5].run?.();
-  assert.deepEqual(calls, ['run:accepted', 'codebook', 'figure:png', 'figure:svg']);
+  assert.deepEqual(calls, ['run:accepted', 'codebook', 'tables', 'figure:png', 'figure:svg']);
 });
 
 test('export commands parse steps, codebook and pathway csv/svg/png forms', () => {

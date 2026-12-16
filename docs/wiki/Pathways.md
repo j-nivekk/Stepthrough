@@ -50,7 +50,7 @@ correct it.
 
 ## Correcting the pathway
 
-**When the pathway gets it wrong**, correct it on the step itself, under **steps**. Each step has a **screen**
+**When the pathway gets it wrong**, correct it on the step itself, under **steps**. Each step has a **stacking**
 choice (under **annotate** on a card, or in the **label** column on the active row of the list):
 
 - **automatic** leaves the step where the rules above put it;
@@ -62,7 +62,7 @@ choice (under **annotate** on a card, or in the **label** column on the active r
   recognised by mistake). A pop-up always starts a box of its own.
 
 Your choice comes before everything automatic and applies to both kinds of boxes. A card shows it as
-`screen: same as 3`; switch to **pathway** to see the result.
+`stacking: same as 3`; switch to **pathway** to see the result.
 
 You can make the same corrections in the pathway itself, by pointing at what you want to change. What you
 select is what changes:
@@ -157,7 +157,7 @@ step and a move with the `origin` `researcher`, which no step leads to.
 | move the notes | **display**, then **notes: under screens**, **in a key** below the chart, or **off** |
 | leave out the times, or the title and legend | **display**, then **show: times** and **title and legend**. The **display** button says what is not as it starts, such as *notes in a key, no times* |
 | change the size on the page, and how many screens fit on a row | the slider: the smaller, the more screens on a row; **fit** goes back to the width of the window at a readable size. Beyond 100% the rows stay as they are, and the chart can be moved sideways |
-| save the chart | **download: svg** or **png** |
+| save the chart or its tables | **download: svg**, **png** or **tables** |
 
 ## Saving figures (SVG and PNG)
 
@@ -178,3 +178,7 @@ At the bottom right, every figure carries a small badge: a QR code that leads to
 the date the figure was made, the version of Stepthrough that made it, and the addresses to find and cite
 it. The badge is drawn as shapes, not as text, so it looks the same on every computer. It is a group of its
 own too, which you can move or resize in a drawing program.
+
+**tables** beside **svg** and **png** downloads the pathway tables (`screens.csv`, `moves.csv`, `phases.csv`,
+`columns.csv` and `README.txt`) as a zip without replacing the run's latest export (see
+[Exports and project files](Exports-and-Project-Files.md)).

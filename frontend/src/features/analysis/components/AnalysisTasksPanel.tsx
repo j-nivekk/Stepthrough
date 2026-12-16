@@ -328,7 +328,7 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
                 void onExportRun(run.id, mode);
               },
               onDownloadCodebook,
-              onDownloadPathwayTables: () => onDownloadPathwayTables(run.id, hasAccepted ? 'accepted' : 'all'),
+              onDownloadPathwayTables: () => onDownloadPathwayTables(run.id, 'accepted'),
               onChooseExport: () => onChooseExport(recordingId, run.id),
             }),
           }

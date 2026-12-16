@@ -36,6 +36,10 @@ The shape of `steps.csv` and `steps.json` never depends on what you tick. Leavin
 columns empty (`null` in JSON) and leaves every OCR file and string out of the zip. Leaving out screenshots and text
 still leaves step titles, notes, phase names and tags in the tables, so check those before sharing an export.
 
+A spreadsheet program can take a cell that starts with `=`, `+`, `-` or `@` for a formula (for example, a note starting
+with `-` or screen text starting with `@`). Import the CSV with those columns set to text rather than opening it
+directly, and do that too for an export you got from someone else.
+
 ### Columns and joining the tables
 
 The steps are numbered as in the pathway (`step_index`): 0 for the opening screen, which is where they start, then 1,

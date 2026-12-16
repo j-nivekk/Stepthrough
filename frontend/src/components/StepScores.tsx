@@ -62,7 +62,7 @@ function computeScoresPlace(anchor: StepScoresAnchor, measuredHeight: number): C
 export function StepScores({ candidate, stepName, anchor, returnFocusTo, onClose }: StepScoresProps) {
   const [place, setPlace] = useState<CSSProperties>({});
   const popoverRef = useRef<HTMLDivElement | null>(null);
-  const navigatingRef = useRef(false);
+  const skipFocusRestoreRef = useRef(false);
   const called = useStepNumbers()(candidate);
   const { screenOf, showInPathway } = useStepPathway();
   const pathwayScreen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
@@ -78,11 +78,13 @@ export function StepScores({ candidate, stepName, anchor, returnFocusTo, onClose
     setPlace(computeScoresPlace(anchor, measured));
   }, [anchor, candidate.id, detailRows.length, scoreRows.length]);
 
-  // Focus the popover while open, and return focus when closing if focus is still inside it.
-  useEffect(() => {
-    popoverRef.current?.focus({ preventScroll: true });
+  // Focus the popover while open, and return focus in a layout cleanup (while the node is still in the DOM)
+  // unless an outside click or pathway jump is taking focus elsewhere.
+  useLayoutEffect(() => {
+    const node = popoverRef.current;
+    node?.focus({ preventScroll: true });
     return () => {
-      if (!navigatingRef.current && popoverRef.current && popoverRef.current.contains(document.activeElement)) {
+      if (!skipFocusRestoreRef.current && node && node.contains(document.activeElement)) {
         if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true });
       }
     };
@@ -91,14 +93,16 @@ export function StepScores({ candidate, stepName, anchor, returnFocusTo, onClose
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
       const target = event.target as Node | null;
-      if (!target || !popoverRef.current?.contains(target)) onClose();
+      if (!target || !popoverRef.current?.contains(target)) {
+        skipFocusRestoreRef.current = true;
+        onClose();
+      }
     }
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || isCommandBarInput(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();
-      if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true });
     }
     function closeOnScroll(event: Event) {
       if (!(event.target instanceof Node) || !popoverRef.current?.contains(event.target)) onClose();
@@ -113,7 +117,7 @@ export function StepScores({ candidate, stepName, anchor, returnFocusTo, onClose
       window.removeEventListener('scroll', closeOnScroll, true);
       window.removeEventListener('resize', onClose);
     };
-  }, [onClose, returnFocusTo]);
+  }, [onClose]);
 
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
 
@@ -142,7 +146,7 @@ export function StepScores({ candidate, stepName, anchor, returnFocusTo, onClose
                   aria-label={`open screen ${row.value} in pathway`}
                   className="inline-link-button step-details-link"
                   onClick={() => {
-                    navigatingRef.current = true;
+                    skipFocusRestoreRef.current = true;
                     onClose();
                     showInPathway(candidate.id);
                   }}
@@ -165,7 +169,7 @@ export function StepScores({ candidate, stepName, anchor, returnFocusTo, onClose
             <dt className="step-scores-name" title={row.title}>
               {row.label}
             </dt>
-            <dd className={`step-scores-value ${row.tone ? `${row.tone}-text` : ''}`}>{row.value}</dd>
+            <dd className="step-scores-value">{row.value}</dd>
           </div>
         ))}
       </dl>

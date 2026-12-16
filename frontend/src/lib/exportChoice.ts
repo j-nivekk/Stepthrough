@@ -234,7 +234,8 @@ export function buildExportSubmenuItems({
     },
     {
       label: 'pathway tables',
-      disabled: !canExportAll,
+      disabled: !canExportAccepted,
+      hint: !canExportAccepted ? 'none' : undefined,
       run: () => onDownloadPathwayTables(),
     },
   ];

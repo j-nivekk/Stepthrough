@@ -523,18 +523,21 @@ def test_standalone_downloads_do_not_replace_last_export_and_enforce_access(
     monkeypatch.setattr(account_routes, "login_limiter", accounts.LoginLimiter())
 
     create_account("team", tags=["shared"], password=PASSWORD)
+    viewer_account, _ = create_account("viewer", tags=[], password=PASSWORD)
     create_account("outsider", tags=[], password=PASSWORD)
 
     browser_a = client
     _ok(browser_a.post("/auth/login", json={"name": "team", "password": PASSWORD}))
 
-    with TestClient(main.app) as browser_b, TestClient(main.app) as outsider:
+    with TestClient(main.app) as browser_b, TestClient(main.app) as viewer, TestClient(main.app) as outsider:
         _ok(browser_b.post("/auth/login", json={"name": "team", "password": PASSWORD}))
+        _ok(viewer.post("/auth/login", json={"name": "viewer", "password": PASSWORD}))
         _ok(outsider.post("/auth/login", json={"name": "outsider", "password": PASSWORD}))
 
         seeded = _seed_full_run(browser_a, video_factory, fake_reader, wait_for_text)
         project_id = seeded["project"]["id"]
         run_id = seeded["run"]["id"]
+        repository.set_project_member(project_id, viewer_account["id"], "viewer")
 
         # Create an initial export bundle and record its id.
         first_bundle = _ok(browser_a.post(f"/runs/{run_id}/export", json={"mode": "accepted"}))
@@ -572,6 +575,13 @@ def test_standalone_downloads_do_not_replace_last_export_and_enforce_access(
         # Neither standalone download replaced the run's last export!
         assert _ok(browser_a.get(f"/runs/{run_id}/summary"))["export_bundle_id"] == first_bundle["id"]
 
+        # A project viewer can download both standalone read-only exports.
+        assert viewer.get(f"/projects/{project_id}/coding-scheme.csv").status_code == 200
+        viewer_pt = viewer.get(f"/runs/{run_id}/pathway/tables?mode=accepted")
+        assert viewer_pt.status_code == 200
+        with _open_zip(viewer_pt.content) as archive:
+            assert _zip_files(archive) == {"screens.csv", "moves.csv", "phases.csv", "columns.csv", "README.txt"}
+
         # Outsider gets 404 for both downloads.
         assert outsider.get(f"/projects/{project_id}/coding-scheme.csv").status_code == 404
         assert outsider.get(f"/runs/{run_id}/pathway/tables?mode=accepted").status_code == 404
@@ -600,6 +610,35 @@ def test_codebook_filename_uses_current_project_name_with_slug_fallback(client: 
     fallback = client.get(f"/projects/{project['id']}/coding-scheme.csv")
     assert fallback.status_code == 200
     assert fallback.headers["content-disposition"] == 'attachment; filename="original-name-coding-scheme.csv"'
+
+
+def test_pathway_tables_filename_uses_current_recording_name_with_slug_fallback(
+    client: TestClient, video_factory
+) -> None:
+    project = _ok(client.post("/projects", json={"name": "Study"}))
+    video = video_factory("IMG_4821.mp4", ["red", "blue"])
+    recording = _ok(
+        client.post(
+            "/recordings/import",
+            data={"project_id": project["id"]},
+            files={"file": (video.name, video.read_bytes(), "video/mp4")},
+        )
+    )
+    run = _ok(client.post(f"/recordings/{recording['id']}/runs/manual"))
+    step = _ok(client.post(f"/runs/{run['id']}/candidates/manual", json={"timestamp_ms": 400}))
+    _ok(client.patch(f"/candidates/{step['id']}", json={"status": "accepted"}))
+
+    # Renaming the recording updates the downloaded pathway tables zip name.
+    _ok(client.patch(f"/recordings/{recording['id']}", json={"filename": "participant-03.mp4"}))
+    resp = client.get(f"/runs/{run['id']}/pathway/tables?mode=accepted")
+    assert resp.status_code == 200
+    assert resp.headers["content-disposition"] == 'attachment; filename="participant-03-pathway-tables.zip"'
+
+    # A purely non-ASCII filename falls back to the stored recording slug.
+    repository.update_recording_filename(recording["id"], "日本語.mp4")
+    fallback = client.get(f"/runs/{run['id']}/pathway/tables?mode=accepted")
+    assert fallback.status_code == 200
+    assert fallback.headers["content-disposition"] == 'attachment; filename="img-4821-pathway-tables.zip"'
 
 
 def test_every_engine_column_has_a_meaning_and_undocumented_column_fails() -> None:

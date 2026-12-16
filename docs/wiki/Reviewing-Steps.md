@@ -75,7 +75,7 @@ Click **coding scheme** above the steps to make or change it:
 - **Dimensions** have a name, an optional **short name** (up to 24 characters), a description if you like, and the choice between **several tags per step** and **one tag
   per step**. With one tag per step, choosing another tag replaces the first. A dimension with a short name shows it before its tags in one chip on steps (for example `finished yes`, or `gesture tap, swipe`), which helps when the full name is a question or when two dimensions share tag names such as `yes` and `no`. A dimension without a short name shows only its tags, one chip each.
 - **Tags** belong to one dimension. Type a name and press `Enter`, and the field is ready for the next. With **describe**
-  you write down what a tag means and when to use it; it shows when the pointer rests on the tag, and `steps.json` has it.
+  you write down what a tag means and when to use it; it shows when the pointer rests on the tag, and `coding_scheme.csv` and `steps.json` have it.
 - **Order:** drag a dimension or a tag by the dots at its left. It is also the order of the columns, and of the tags within a
   cell. A tag stays in its own dimension. Without a mouse, press `Tab` until the dots have the focus, then `↑` or `↓`.
 - Renaming a dimension or a tag keeps it on the steps that have it. Deleting one takes it off them, in every run of the
@@ -122,7 +122,7 @@ runs of the other videos are folded away until you open them or select another v
 run preloads it; click a run's name to open it below. **compare** sets two runs of a recording
 side by side (see [Comparing runs](#comparing-runs)), and **select** lets you delete or export several runs at once.
 
-**⋯** next to a run, or a right click on it, has **details**, **rename**, **duplicate** and **delete**. **details**
+**⋯** next to a run, or a right click on it, has **details**, **rename**, **duplicate**, **export** and **delete**. **details**
 shows under the run the settings it used and who changed it last and when. **duplicate** copies a
 finished run, with its steps, your decisions, titles and notes, tags, screen choices and phases, as a new run of the
 same recording named after it ("first try copy"). Try another way of correcting it there, and keep the original

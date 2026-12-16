@@ -14,6 +14,7 @@ import { ApiError, createCodingDimension, createCodingTag, downloadCodebook, get
 import {
   EMPTY_CODING_SCHEME,
   isSchemeRefusal,
+  newTagCommandChoices,
   parseNewTagArg,
   patchCandidateTags,
   validateDimensionName,
@@ -417,12 +418,7 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
         },
       },
       newtag: {
-        choices: () =>
-          scheme.dimensions.map((dimension) => ({
-            value: `${dimension.name}: `,
-            note: `${dimension.tags.length} ${dimension.tags.length === 1 ? 'tag' : 'tags'}`,
-            runs: false,
-          })),
+        choices: () => newTagCommandChoices(scheme),
         check: (arg: string) => {
           const parsed = parseNewTagArg(scheme, arg);
           return 'problem' in parsed ? parsed.problem : null;

@@ -15,6 +15,7 @@ import {
   isSchemeRefusal,
   moveDimensionInScheme,
   moveTagInScheme,
+  newTagCommandChoices,
   parseNewTagArg,
   patchCandidateTags,
   reconcileSavedDraft,
@@ -30,7 +31,7 @@ import {
   withCandidateTags,
   type RowBox,
 } from '../src/lib/coding';
-import { isEditableElement } from '../src/lib/utils';
+import { isEditableElement, isInsideDialog } from '../src/lib/utils';
 import type { CandidateFrame, CodingDimension, CodingScheme, RunDetail } from '../src/types';
 
 const dim = (
@@ -501,6 +502,37 @@ test('isEditableElement treats text inputs, textareas, selects and contentEditab
   assert.equal(isEditableElement(el({ tagName: 'DIV', isContentEditable: true })), true);
   assert.equal(isEditableElement(el({ tagName: 'BUTTON' })), false);
   assert.equal(isEditableElement(null), false);
+});
+
+test('isInsideDialog detects targets inside [role="dialog"] and ignores targets outside or non-elements', () => {
+  const withClosest = (matches: boolean) =>
+    ({ closest: (selector: string) => (matches && selector === '[role="dialog"]' ? {} : null) }) as unknown as EventTarget;
+  assert.equal(isInsideDialog(withClosest(true)), true);
+  assert.equal(isInsideDialog(withClosest(false)), false);
+  assert.equal(isInsideDialog({} as unknown as EventTarget), false);
+  assert.equal(isInsideDialog(null), false);
+});
+
+test('newTagCommandChoices suggests unambiguous short names and keeps full names accepted', () => {
+  const scheme: CodingScheme = {
+    dimensions: [
+      dim('d1', 'Platform feature', true, [{ id: 't1', name: 'button' }], { short_name: 'ui' }),
+      dim('d2', 'Type of post', true, [], { short_name: null }),
+      dim('d3', 'First question', false, [{ id: 't2', name: 'yes' }, { id: 't3', name: 'no' }], { short_name: 'q' }),
+      dim('d4', 'Second question', false, [], { short_name: 'q' }),
+    ],
+  };
+  const choices = newTagCommandChoices(scheme);
+  const suggested = choices.filter((choice) => choice.suggest !== false).map((choice) => [choice.value, choice.note, choice.runs]);
+  assert.deepEqual(suggested, [
+    ['ui: ', 'Platform feature, 1 tag', false],
+    ['Type of post: ', '0 tags', false],
+    ['First question: ', '2 tags', false],
+    ['Second question: ', '0 tags', false],
+  ]);
+  const hidden = choices.filter((choice) => choice.suggest === false).map((choice) => [choice.value, choice.runs]);
+  assert.deepEqual(hidden, [['Platform feature: ', false]]);
+  assert.deepEqual(newTagCommandChoices(undefined), []);
 });
 
 test('dragTargetIndex and dragChangesOrder handle first, last, up, down, past ends, single item and gaps', () => {

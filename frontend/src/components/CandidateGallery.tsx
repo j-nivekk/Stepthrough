@@ -4,7 +4,7 @@ import type { SimilarLink } from '../lib/analysis';
 import { formatPathwayTime } from '../lib/pathwayFigure';
 import type { GalleryLayoutSizing } from '../lib/stepLayout';
 import { START } from '../lib/stepNumbers';
-import { formatSeconds, hasFiniteNumber } from '../lib/stepScores';
+import { formatSeconds, hasFiniteNumber, screenLinkTooltip } from '../lib/stepScores';
 import { isCommandBarInput } from '../lib/utils';
 import type { CandidateChanges, CandidateFrame, CandidateStatus, StepTextDetail } from '../types';
 import {
@@ -605,7 +605,7 @@ function GalleryInspector({
               <button
                 className="inline-link-button candidate-screen-link"
                 onClick={() => showInPathway?.(candidate.id)}
-                title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+                title={screenLinkTooltip(pathwayScreen)}
                 type="button"
               >
                 screen {pathwayScreen.index}

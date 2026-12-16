@@ -61,12 +61,14 @@ export function ExportMenu({
   const [mode, setMode] = useState<ExportMode>(() => (canExportAccepted ? 'accepted' : 'all'));
   const [errorMessage, setErrorMessage] = useState('');
   const wasOpenRef = useRef(false);
+  const restoreTriggerFocusRef = useRef(false);
 
   // Reset default step choice, clear old errors, focus without jumping, and scroll just enough to show the whole menu.
   useEffect(() => {
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
     if (!justOpened) return;
+    restoreTriggerFocusRef.current = false;
     setMode(canExportAccepted ? 'accepted' : 'all');
     setErrorMessage('');
     const frame = window.requestAnimationFrame(() => {
@@ -99,6 +101,16 @@ export function ExportMenu({
     }
   }, [canExportAccepted, mode, open]);
 
+  // Return focus to the export button after a successful export once it is enabled again, unless focus moved elsewhere.
+  useEffect(() => {
+    if (!restoreTriggerFocusRef.current || open || exportRunPending) return;
+    restoreTriggerFocusRef.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body || menuRef.current?.contains(active)) {
+      triggerRef.current?.focus();
+    }
+  }, [exportRunPending, menuRef, open]);
+
   // Escape closes the menu and returns focus to the export button.
   useEffect(() => {
     if (!open) return;
@@ -128,6 +140,10 @@ export function ExportMenu({
     setErrorMessage('');
     try {
       await onExport(mode);
+      const active = document.activeElement;
+      if (!active || active === document.body || menuRef.current?.contains(active)) {
+        restoreTriggerFocusRef.current = true;
+      }
       onClose();
     } catch (error) {
       const detail = error instanceof Error ? lowerOutsideQuotes(error.message) : 'could not export the run.';

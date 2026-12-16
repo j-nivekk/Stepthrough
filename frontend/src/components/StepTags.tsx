@@ -37,13 +37,19 @@ function StepTagChips({ groups }: { groups: readonly GroupedStepTags[] }) {
           >
             <span className="step-tag-dim" title={dimensionTooltip(dimension)}>
               {dimension.short_name}
+              <span className="sr-only">: </span>
             </span>
             {tags.map((tag, index) => (
               <span className="step-tag-item" key={tag.id}>
                 <span className="step-tag-value" title={tagTooltip(dimension, tag)}>
                   {tag.name}
                 </span>
-                {index < tags.length - 1 ? <span aria-hidden="true">,</span> : null}
+                {index < tags.length - 1 ? (
+                  <>
+                    <span>,</span>
+                    <span className="sr-only"> </span>
+                  </>
+                ) : null}
               </span>
             ))}
           </span>

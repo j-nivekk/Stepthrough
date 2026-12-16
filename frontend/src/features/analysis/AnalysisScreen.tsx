@@ -65,6 +65,7 @@ import {
   formatPlaybackTimestamp,
   isCommandBarInput,
   isEditableElement,
+  isInsideDialog,
   joinFilename,
   jumpToAnchor,
   splitFilename,
@@ -909,13 +910,22 @@ export function AnalysisScreen({
     setBulkCandidatePending(false);
   }, [canReviewCandidates, selectedRun?.summary.id]);
 
+  // Forget a pending export menu if the user switches projects or selects another run before it loads.
   useEffect(() => {
-    setOpenPopover((current) =>
-      current === 'export' && pendingExportMenuRunId !== selectedRun?.summary.id ? null : current,
-    );
-  }, [pendingExportMenuRunId, selectedRun?.summary.id]);
+    setPendingExportMenuRunId(null);
+  }, [activeProject?.id]);
 
-  // Open the export menu once a task chosen via "choose…" finishes loading.
+  useEffect(() => {
+    setPendingExportMenuRunId((current) => (current && current !== selectedRunId ? null : current));
+  }, [selectedRunId]);
+
+  // The export menu belongs to the run it was opened for. Only a change of run closes it: were the pending run among the
+  // dependencies, the menu that the next effect opens would close again at once.
+  useEffect(() => {
+    setOpenPopover((current) => (current === 'export' ? null : current));
+  }, [selectedRun?.summary.id]);
+
+  // Open the export menu once a task chosen via "choose…" finishes loading (or forget it if it cannot be exported).
   useEffect(() => {
     if (!pendingExportMenuRunId || !selectedRun || selectedRunStale) return;
     if (selectedRun.summary.id !== pendingExportMenuRunId) return;
@@ -1208,7 +1218,7 @@ export function AnalysisScreen({
     }
 
     function handleReviewKeydown(event: KeyboardEvent) {
-      if (isEditableElement(event.target)) {
+      if (isEditableElement(event.target) || isInsideDialog(event.target) || openPopover === 'export' || scoresPopover !== null) {
         return;
       }
       // the steps of the run left a moment ago, while the next one loads
@@ -1287,7 +1297,7 @@ export function AnalysisScreen({
 
     window.addEventListener('keydown', handleReviewKeydown);
     return () => window.removeEventListener('keydown', handleReviewKeydown);
-  }, [activeCandidate, canReviewCandidates, coding, filteredCandidates, previewMatchesSelectedRun, selectedCandidateIds.length, selectedRun?.summary.id, selectedRunStale, selectedShownCandidateIds, showPathway, stepAnchorElement]);
+  }, [activeCandidate, canReviewCandidates, coding, filteredCandidates, openPopover, previewMatchesSelectedRun, scoresPopover, selectedCandidateIds.length, selectedRun?.summary.id, selectedRunStale, selectedShownCandidateIds, showPathway, stepAnchorElement]);
 
   useEffect(() => {
     if (!previewVideoUrl) {
@@ -1295,7 +1305,16 @@ export function AnalysisScreen({
     }
 
     function handleManualTagKeydown(event: KeyboardEvent) {
-      if (isEditableElement(event.target) || event.metaKey || event.ctrlKey || event.altKey || event.repeat) {
+      if (
+        isEditableElement(event.target) ||
+        isInsideDialog(event.target) ||
+        openPopover === 'export' ||
+        scoresPopover !== null ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.repeat
+      ) {
         return;
       }
       if (event.key.toLowerCase() !== 'k') {
@@ -1307,7 +1326,7 @@ export function AnalysisScreen({
 
     window.addEventListener('keydown', handleManualTagKeydown);
     return () => window.removeEventListener('keydown', handleManualTagKeydown);
-  }, [canAddManualCandidate, previewVideoUrl, previewPlaybackMs, selectedRun?.summary.id]);
+  }, [canAddManualCandidate, openPopover, previewVideoUrl, previewPlaybackMs, scoresPopover, selectedRun?.summary.id]);
 
   useEffect(() => {
     if (!previewVideoUrl) return;
@@ -1524,6 +1543,7 @@ export function AnalysisScreen({
   }
 
   function handleChooseExportForTask(recordingId: string, runId: string) {
+    setComparison(null);
     if (selectedRun?.summary.id === runId && !selectedRunStale && selectedRun.summary.status === 'completed') {
       openExportMenuForOpenRun();
       return;
@@ -1868,6 +1888,9 @@ export function AnalysisScreen({
     clipStart: hoverClips.start,
     clipLeave: hoverClips.leave,
     playFromHere: handlePlayFromHere,
+  });
+  const stepPathwayActions = useStable({
+    showInPathway: (candidateId: string) => handleShowInPathway(candidateId, 'step'),
   });
   const selectedShown = new Set(selectedShownCandidateIds);
   const taskActions = useStable({
@@ -3081,17 +3104,23 @@ export function AnalysisScreen({
         }
       },
     } : undefined,
-    download: canExportAll && !selectedRunStale && !comparison && selectedRun ? {
+    download: canExportAll && !selectedRunStale && !comparison && selectedRun && !showPathway ? {
       choices: () => [
-        { value: 'csv', note: 'screens, moves and phases' },
+        { value: 'csv', note: canExportAccepted ? 'screens, moves and phases' : 'accept at least one step first' },
         { value: 'png', note: 'open the pathway first', suggest: false },
         { value: 'svg', note: 'open the pathway first', suggest: false },
       ],
-      check: (value) => (value === 'csv' ? null : 'open the pathway to export its figure'),
+      check: (value) =>
+        value === 'csv'
+          ? canExportAccepted
+            ? null
+            : 'accept at least one step first'
+          : 'open the pathway to export its figure',
       run: async (value) => {
         if (value !== 'csv') return { problem: 'open the pathway to export its figure' };
+        if (!canExportAccepted) return { problem: 'accept at least one step first' };
         try {
-          await downloadPathwayTables(selectedRun.summary.id, canExportAccepted ? 'accepted' : 'all');
+          await downloadPathwayTables(selectedRun.summary.id, 'accepted');
           return 'downloaded the pathway tables';
         } catch (error) {
           return {
@@ -3879,7 +3908,7 @@ export function AnalysisScreen({
                 void onDownloadCodebook();
               },
               onDownloadPathwayTables: () => {
-                if (selectedRun) void onDownloadPathwayTables(selectedRun.summary.id, canExportAccepted ? 'accepted' : 'all');
+                if (selectedRun && canExportAccepted) void onDownloadPathwayTables(selectedRun.summary.id, 'accepted');
               },
               onChooseExport: openExportMenuForOpenRun,
               canDownloadPathway: Boolean(showPathway && !selectedRunStale && !comparison && pathway && pathway.screens.length > 0),
@@ -4383,6 +4412,7 @@ export function AnalysisScreen({
                   />
                   {/* Export sits right-aligned under the run finish time, reachable from both steps and pathway views. */}
                   <ExportMenu
+                    key={selectedRun.summary.id}
                     canExportAccepted={canExportAccepted}
                     canExportAll={canExportAll}
                     exportNameDraft={exportNameDraft}
@@ -4431,7 +4461,7 @@ export function AnalysisScreen({
             {canReviewCandidates && !showPathway ? (
               <StepNumbersProvider
                 numbers={stepNumbers}
-                onShowInPathway={(candidateId) => handleShowInPathway(candidateId, 'step')}
+                onShowInPathway={stepPathwayActions.showInPathway}
                 screens={screenByCandidateId}
               >
                 {selectedRun.accepted_steps.length > 0 && (

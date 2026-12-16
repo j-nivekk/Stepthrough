@@ -159,6 +159,18 @@ export function isEditableElement(target: EventTarget | null): boolean {
   return false;
 }
 
+/** Whether a keyboard event's target is inside an open dialog or popover (`[role="dialog"]`). */
+export function isInsideDialog(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') {
+    return false;
+  }
+  if (typeof Element !== 'undefined' && !(target instanceof Element)) {
+    return false;
+  }
+  const element = target as { closest?: (selector: string) => unknown };
+  return typeof element.closest === 'function' && Boolean(element.closest('[role="dialog"]'));
+}
+
 /** Non-modal popovers let Escape reach the command field when it has focus. */
 export function isCommandBarInput(target: EventTarget | null): boolean {
   return target instanceof Element && target.hasAttribute('data-command-input');

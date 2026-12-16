@@ -184,8 +184,18 @@ function useDimensionTextField({
     }
   }
 
+  function cancel(): boolean {
+    if (draftRef.current === savedValue) return false;
+    typingRef.current = false;
+    baseRef.current = savedValue;
+    draftRef.current = savedValue;
+    setDraft(savedValue);
+    if (error) setError('');
+    return true;
+  }
+
   const dirty = clean(draft) !== clean(savedValue);
-  return { draft, saving, error, dirty, onChange, commit };
+  return { draft, saving, error, dirty, onChange, commit, cancel };
 }
 
 /** Six-dot grip: dragged with the pointer, or moved with the arrow keys when it has the focus. It is never
@@ -883,6 +893,10 @@ function DimensionSection({
                 if (event.key === 'Enter') {
                   event.preventDefault();
                   event.currentTarget.blur();
+                } else if (event.key === 'Escape' && shortNameField.cancel()) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.currentTarget.blur();
                 }
               }}
               placeholder="short name"
@@ -928,6 +942,10 @@ function DimensionSection({
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
+                  event.currentTarget.blur();
+                } else if (event.key === 'Escape' && descField.cancel()) {
+                  event.preventDefault();
+                  event.stopPropagation();
                   event.currentTarget.blur();
                 }
               }}
