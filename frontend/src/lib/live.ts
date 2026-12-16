@@ -1,7 +1,16 @@
 // Shared accounts: what a change from another browser means for this one (see backend/app/live.py and
 // features/live/LiveProvider.tsx, which applies it). Pure functions, so they can be tested without a browser.
 
-import type { CandidateChanges, CandidateFrame, LiveBusy, LiveEvent, LivePresence, RunDetail, SessionUser } from '../types';
+import type {
+  CandidateChanges,
+  CandidateFrame,
+  LiveBusy,
+  LiveEvent,
+  LivePresence,
+  LivePresenceTarget,
+  RunDetail,
+  SessionUser,
+} from '../types';
 
 /** Whether many people may be signed in to this account at once: the `shared` tag, or `visitor` (a shared account
  *  with limits); never an administrator. */
@@ -41,6 +50,11 @@ export function staleQueries(event: LiveEvent): QueryKeyPrefix[] {
       keys.push(['projects']);
       if (recordingId) keys.push(['recording', recordingId]);
       if (runId) keys.push(['run', runId], ['pathway', runId]);
+      break;
+    case 'coding_scheme':
+      if (projectId) keys.push(['coding-scheme', projectId]);
+      // Deleted dimensions or tags leave stale tag ids on cached steps until runs reload.
+      if (event.removed) keys.push(['run']);
       break;
     case 'settings':
       keys.push(['saved-run-settings']);
@@ -83,13 +97,13 @@ export function patchCandidate(detail: RunDetail | undefined, candidate: Candida
   return { ...detail, candidates: detail.candidates.map((item) => (item.id === candidate.id ? candidate : item)) };
 }
 
-/** The browser whose claim on a step's title and notes holds: the first to begin editing it (ties go by name, so
- *  every browser comes to the same answer). Null when nobody is editing it. */
-export function stepEditor(presence: LivePresence[], runId: string, candidateId: string): string | null {
+/** The browser whose claim holds among matching presence targets: the first to begin (ties go by name, so
+ *  every browser comes to the same answer). Null when nobody holds a matching claim. */
+function firstHolder(presence: LivePresence[], matches: (target: LivePresenceTarget) => boolean): string | null {
   let holder: { client: string; since: number } | null = null;
   for (const entry of presence) {
     for (const target of entry.targets) {
-      if (target.kind !== 'editing' || target.run_id !== runId || target.candidate_id !== candidateId) continue;
+      if (!matches(target)) continue;
       const since = target.since ?? Number.POSITIVE_INFINITY;
       if (!holder || since < holder.since || (since === holder.since && entry.client < holder.client)) {
         holder = { client: entry.client, since };
@@ -97,6 +111,24 @@ export function stepEditor(presence: LivePresence[], runId: string, candidateId:
     }
   }
   return holder?.client ?? null;
+}
+
+/** The browser whose claim on a step's title and notes holds: the first to begin editing it (ties go by name, so
+ *  every browser comes to the same answer). Null when nobody is editing it. */
+export function stepEditor(presence: LivePresence[], runId: string, candidateId: string): string | null {
+  return firstHolder(
+    presence,
+    (target) => target.kind === 'editing' && target.run_id === runId && target.candidate_id === candidateId,
+  );
+}
+
+/** The browser whose claim on a coding scheme dimension or tag holds: the first to begin editing it. Null when
+ *  nobody is editing it. */
+export function schemeItemEditor(presence: LivePresence[], projectId: string, itemId: string): string | null {
+  return firstHolder(
+    presence,
+    (target) => target.kind === 'editing_scheme' && target.project_id === projectId && target.item_id === itemId,
+  );
 }
 
 export interface UploadElsewhere {

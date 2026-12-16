@@ -514,6 +514,8 @@ class CandidateFrameResponse(BaseModel):
     returns_to: str | None = None
     # Whether the text of its screenshot has been read (app/text_reading.py); None: not asked for.
     text_state: TextState | None = None
+    # Tag ids from the project's coding scheme, ordered by dimension position then tag position.
+    tags: list[str] = []
     created_at: str
     updated_at: str
 
@@ -768,6 +770,75 @@ class ReviewCarryOverResult(BaseModel):
     unmatched: int
     # whether the phases of the earlier run were brought over (only to a run that has none)
     phases: bool = False
+    # how many steps were given tags from the earlier run
+    tags: int = 0
+
+
+class TagResponse(BaseModel):
+    id: str
+    name: str
+    description: str | None = None
+    step_count: int = 0
+
+
+class TagDimensionResponse(BaseModel):
+    id: str
+    name: str
+    description: str | None = None
+    multiple: bool = True
+    column: str
+    tags: list[TagResponse] = []
+
+
+class CodingSchemeResponse(BaseModel):
+    dimensions: list[TagDimensionResponse] = []
+
+
+class TagDimensionCreate(BaseModel):
+    name: str
+    description: str | None = None
+    multiple: bool = True
+    tags: list[str] = Field(default_factory=list)
+
+
+class TagDimensionUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    multiple: bool | None = None
+    position: int | None = None
+    # In a shared account: what this browser showed before the edit, so someone else's text is not overwritten.
+    previous_name: str | None = None
+    previous_description: str | None = None
+    # The dimension ids in the order this browser showed before a move, to place the item reliably alongside edits.
+    previous_order: list[str] | None = Field(default=None, max_length=1_000)
+
+
+class TagCreate(BaseModel):
+    name: str
+    description: str | None = None
+
+
+class TagUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    position: int | None = None
+    # In a shared account: what this browser showed before the edit, so someone else's text is not overwritten.
+    previous_name: str | None = None
+    previous_description: str | None = None
+    # The tag ids in the order this browser showed before a move, to place the item reliably alongside edits.
+    previous_order: list[str] | None = Field(default=None, max_length=1_000)
+
+
+class StepTagsUpdate(BaseModel):
+    """Add or remove tags on one or more steps of a run; changes are merged rather than replaced."""
+
+    candidate_ids: list[str] = Field(min_length=1, max_length=5_000)
+    add: list[str] = Field(default_factory=list)
+    remove: list[str] = Field(default_factory=list)
+
+
+class StepTagsResponse(BaseModel):
+    tags: dict[str, list[str]]
 
 
 class ManualCandidateCreate(BaseModel):

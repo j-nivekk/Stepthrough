@@ -134,14 +134,29 @@ export async function downloadExportBundle(bundle: ExportBundle, downloadName?: 
   triggerDownload(bundleUrl);
 }
 
+/** Input types that take no typed text and do not use arrow keys (so review shortcuts keep working when focused). */
+const NON_TEXT_INPUT_TYPES = new Set(['checkbox', 'button', 'submit', 'reset']);
+
 export function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
+  if (!target || typeof target !== 'object') {
     return false;
   }
-  if (target.isContentEditable) {
+  if (typeof HTMLElement !== 'undefined' && !(target instanceof HTMLElement)) {
+    return false;
+  }
+  const element = target as { isContentEditable?: boolean; tagName?: string; type?: string };
+  if (element.isContentEditable) {
     return true;
   }
-  return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+  const tag = typeof element.tagName === 'string' ? element.tagName.toUpperCase() : '';
+  if (tag === 'TEXTAREA' || tag === 'SELECT') {
+    return true;
+  }
+  if (tag === 'INPUT') {
+    const type = typeof element.type === 'string' ? element.type.toLowerCase() : 'text';
+    return !NON_TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
 }
 
 /** Non-modal popovers let Escape reach the command field when it has focus. */

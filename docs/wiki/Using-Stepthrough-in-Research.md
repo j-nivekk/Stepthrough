@@ -24,6 +24,9 @@ and the DOI to cite.
   accepted steps and their notes as the basis for describing the walkthrough.
 - **Usability tests:** one project per study and one recording per participant. Compare where participants
   paused or went back (revisits show returns to earlier screens, and the pathway draws them).
+- **Content analysis:** give the project a [coding scheme](Reviewing-Steps.md#coding-steps) and tag every step on the same
+  dimensions, such as type of post or who it is from. Each dimension is a column in `steps.csv`, ready to count and
+  cross-tabulate, and `steps.json` has the scheme with its descriptions for the appendix.
 - **Comparing platforms:** one project per app or version, with the same task recorded in each and the same
   settings. Compare the `steps.csv` files side by side.
 - **Changes over time:** record the same task at different dates and compare the exported steps.

@@ -99,7 +99,7 @@ function downloads(report: Report, filter: ReportFilter) {
           `stepthrough-usage-accounts-${stamp}.csv`,
           toCsv([
             ['account', 'shared', 'visitor', 'browsers', 'minutes in the app', 'minutes making changes', 'days with changes', 'logins',
-              'projects', 'uploads', 'minutes uploaded', 'analyses', 'analyses failed', 'accepted', 'rejected', 'titles and notes',
+              'projects', 'uploads', 'minutes uploaded', 'analyses', 'analyses failed', 'accepted', 'rejected', 'titles, notes and tags',
               'steps added', 'reviews carried over', 'runs duplicated', 'projects downloaded', 'projects imported', 'screens merged', 'pathway corrections', 'comparisons', 'exports', 'figures',
               'tutorial browsers', 'tutorial finished', ...STAGES.map((stage) => `minutes: ${STAGE_NAMES[stage]}`)],
             ...report.accounts.map((row) => [
@@ -386,7 +386,7 @@ export function UsageReport({ filter, onFilterChange, tags }: ReportProps) {
                 <th>analyses</th>
                 <th>accepted</th>
                 <th>rejected</th>
-                <th>titles and notes</th>
+                <th>titles, notes and tags</th>
                 <th>pathway corrections</th>
                 <th>importing</th>
                 <th>analysing and reviewing</th>

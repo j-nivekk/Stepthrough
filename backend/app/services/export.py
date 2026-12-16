@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .. import __version__
+from ..coding import column_names
 from ..models import ExportMode
 from ..storage import absolute_data_path, asset_url, relative_data_path, run_exports_dir
 from ..utils import utc_now
@@ -75,6 +76,15 @@ _COMMON_NOTES = {
     "timestamp_ms": "time of the screenshot, in ms from the start of the recording",
     "image_path": "the screenshot, inside this bundle",
     "status, title, notes": "the reviewer's decision and annotations",
+    "tags": (
+        "the tags given to the step, grouped by dimension name in scheme order (in steps.csv, one tags_… column per "
+        "dimension right after notes, with several tags joined by \"; \"); empty means no tag was given (not coded yet, "
+        "or none fits)"
+    ),
+    "coding_scheme": (
+        "the project's coding scheme at export time: its dimensions and tags in order, whether each dimension allows "
+        "several tags (multiple), and its column name in steps.csv (tags_…)"
+    ),
     "phase": "the phase of the walkthrough the step is in, as the reviewer named it in the pathway; empty outside every phase",
     "step_index": (
         "the step's number, as in the pathway: 0 for the opening screen, which is where the walkthrough starts and no "
@@ -337,6 +347,15 @@ def build_export_rows(recording_slug: str, candidates: list[dict], mode: ExportM
     return accepted_steps
 
 
+def _step_tags(candidate: dict, coding_scheme: Sequence[dict]) -> dict[str, list[str]]:
+    """The tags given to one step, keyed by dimension name with both dimensions and tags in scheme order."""
+    applied = set(candidate.get("tags") or ())
+    return {
+        dim["name"]: [tag["name"] for tag in dim.get("tags", ()) if tag["id"] in applied]
+        for dim in coding_scheme
+    }
+
+
 def create_export_bundle(
     *,
     bundle_id: str,
@@ -346,8 +365,10 @@ def create_export_bundle(
     candidates: list[dict],
     mode: ExportMode = "accepted",
     phases: Sequence[tuple[int, str]] = (),
+    coding_scheme: Sequence[dict] = (),
 ) -> tuple[str, str, int]:
     export_rows = build_export_rows(recording["slug"], candidates, mode)
+    tag_columns = column_names(coding_scheme)
 
     exports_root = run_exports_dir(
         project["slug"],
@@ -382,6 +403,7 @@ def create_export_bundle(
             "path_step": way[row["step_id"]]["path_step"],
             "detour": way[row["step_id"]]["detour"],
             "returns_to_step_id": first_step_of.get(way[row["step_id"]]["returns_to"]),
+            "tags": _step_tags(stored[row["source_candidate_id"]], coding_scheme),
             **_timing_columns(row),
             **_text_columns(stored[row["source_candidate_id"]]),
             "text_page_xml": _write_page_xml(stored[row["source_candidate_id"]], row, images_dir, created),
@@ -418,6 +440,19 @@ def create_export_bundle(
                 any(row["text_page_xml"] for row in exported_manifest_rows),
             ),
         },
+        "coding_scheme": [
+            {
+                "name": dim["name"],
+                "description": dim.get("description"),
+                "multiple": bool(dim.get("multiple", True)),
+                "column": col,
+                "tags": [
+                    {"name": tag["name"], "description": tag.get("description")}
+                    for tag in dim.get("tags", ())
+                ],
+            }
+            for dim, col in zip(coding_scheme, tag_columns)
+        ],
         "field_notes": _field_notes(run.get("analysis_engine")),
         "steps": exported_manifest_rows,
     }
@@ -442,6 +477,7 @@ def create_export_bundle(
                 "phase",
                 "title",
                 "notes",
+                *tag_columns,
                 "scene_score",
                 "transition_type",
                 "change_started_ms",
@@ -459,7 +495,14 @@ def create_export_bundle(
             extrasaction="ignore",
         )
         writer.writeheader()
-        writer.writerows({**row, "detour": "true" if row["detour"] else "false"} for row in exported_manifest_rows)
+        writer.writerows(
+            {
+                **row,
+                "detour": "true" if row["detour"] else "false",
+                **{col: "; ".join(row["tags"][dim["name"]]) for dim, col in zip(coding_scheme, tag_columns)},
+            }
+            for row in exported_manifest_rows
+        )
 
     for step in pathway["steps"]:
         step["image_path"] = f"images/{step.pop('export_filename')}"

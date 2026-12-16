@@ -89,6 +89,8 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/filter steps` | - | `‹filter›` | filter which steps show: `all`, `pending`, `accepted`, or `rejected` (also `/filter all`, etc.) | steps |
 | `/filter runs` | - | `‹filter›` | filter which runs show in the tasks list: `all`, `active`, `completed`, or `failed` (also `/filter tasks`, `/filter active`, etc.) | analysis page |
 | `/note` | - | `‹text›` | set the annotation note on the active step (or selected box or step in the pathway) | steps or pathway |
+| `/tag` | - | `‹tag›` | give a tag to the selected steps, or to the active one (as `‹dimension›: ‹tag›` when two dimensions have a tag of that name) | steps |
+| `/untag` | - | `‹tag›` | take a tag off the selected steps, or off the active one | steps |
 | `/popup` | - | `[‹on or off›]` | mark or unmark the active or selected steps as a pop-up (omit to toggle) | steps or pathway |
 | `/stack` | - | `‹step, screen or auto›` | stack the active step with an earlier step or screen, `auto` for automatic stacking, or `together` for two or more selected boxes in the pathway | steps or pathway |
 | `/unstack` | - | `[‹all or visits›]` | give the active step a screen of its own; in the pathway also `all` (every step in the box) or `visits` (split by visit) | steps or pathway |
@@ -117,6 +119,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/open review` | - | - | switch to review mode (fold videos, parameters and tasks away) | with a finished run open |
 | `/open workspace` | - | - | switch to workspace mode (show videos, parameters and tasks) | with a finished run open |
 | `/open ignore areas` | - | - | open the ignore-area drawing tool on the parameters panel (also `/open areas`) | analysis page |
+| `/open coding scheme` | - | - | make or change the dimensions and tags of this project (also `/open scheme`) | in an open project |
 | `/open project` | - | `‹name›` | open a project by name | everywhere (with projects) |
 | `/open projects` | - | - | open the list of projects | everywhere |
 | `/open import` | - | - | open the import page for this project | in an open project |
@@ -158,6 +161,8 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/read text` | - | - | start reading the screen text of this run (asks first) | steps |
 | `/compare runs` | - | - | compare two finished runs of the selected video side by side | analysis page (2+ finished runs) |
 | `/new project` | - | `[‹name›]` | create a new project with the given name, or open the new-project dialog | everywhere |
+| `/new dimension` | - | `‹name›` | add a dimension to the coding scheme | in an open project |
+| `/new tag` | - | `‹dimension›: ‹name›` | add a tag to a dimension of the coding scheme | in an open project |
 | `/new phase` | - | `[‹name›]` | create a phase from the selected boxes or steps, or open the phases panel | pathway (with accepted steps) |
 | `/new step` | - | - | add a manual step at the current moment of the video | while a video preview is open |
 | `/import videos` | - | - | choose video files to add to this project | in an open project |
@@ -261,6 +266,7 @@ Old command names from earlier versions still work: typing one expands it to its
 | `←` `→` in `/set` | change the highlighted setting |
 | `Esc` in the bar | put a preview back and close |
 | `a`, `r`, `u` | accept, reject, or reset the active step |
+| `t` | tag the selected steps, or the active one |
 | `x`, `Shift+x` | select the active step, or a range |
 | `←` `→` | the step before or after |
 | `p` | play the video from the active step |

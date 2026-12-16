@@ -177,7 +177,7 @@ export function RunComparison({
           {isReviewed(candidate) ? (
             <span className="run-compare-reviewed">
               {' · '}
-              {candidate.status !== 'pending' ? candidate.status : 'annotated'}
+              {candidate.status !== 'pending' ? candidate.status : candidate.title || candidate.notes ? 'annotated' : 'tagged'}
               {candidate.title ? `: ${candidate.title}` : ''}
             </span>
           ) : null}

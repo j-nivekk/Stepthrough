@@ -244,8 +244,35 @@ export interface CandidateFrame {
   returns_to?: string | null;
   /** Whether the text of its screenshot has been read; empty: not asked for. */
   text_state?: TextState | null;
+  /** Tag ids from the project's coding scheme; ids removed from the scheme are skipped when shown. */
+  tags?: string[];
   created_at: string;
   updated_at: string;
+}
+
+/** One tag within a dimension of a project's coding scheme. */
+export interface CodingTag {
+  id: string;
+  name: string;
+  description: string | null;
+  /** How many steps across the whole project carry this tag. */
+  step_count: number;
+}
+
+/** One dimension of a project's coding scheme; becomes a column in the CSV export. */
+export interface CodingDimension {
+  id: string;
+  name: string;
+  description: string | null;
+  multiple: boolean;
+  /** Export column name, e.g. `tags_type_of_post`. */
+  column: string;
+  tags: CodingTag[];
+}
+
+/** A project's ordered coding scheme: dimensions, each with ordered tags. */
+export interface CodingScheme {
+  dimensions: CodingDimension[];
 }
 
 /** How far the reading of a run's text is, in steps, and why it was not read when it could not be. */
@@ -306,18 +333,21 @@ export interface CandidateChanges {
 /** A change in a shared account, from the live feed (backend/app/live.py). `by` is the browser that made it. */
 export interface LiveEvent {
   seq: number;
-  kind: 'projects' | 'project' | 'project_deleted' | 'recording' | 'run' | 'candidate' | 'settings' | 'state';
+  kind: 'projects' | 'project' | 'project_deleted' | 'recording' | 'run' | 'candidate' | 'coding_scheme' | 'settings' | 'state';
   project_id: string | null;
   recording_id: string | null;
   run_id: string | null;
   by: string | null;
   candidate?: CandidateFrame;
+  /** Set on a `coding_scheme` event when a dimension or tag was deleted, so steps reload without stale ids. */
+  removed?: boolean;
 }
 
-/** What a browser of the account is doing: editing a step's title and notes, or uploading a video. `since` (in
- *  seconds, the server's clock) settles who came first. */
+/** What a browser of the account is doing: editing a step's title and notes, editing a coding scheme item,
+ *  or uploading a video. `since` (in seconds, the server's clock) settles who came first. */
 export type LivePresenceTarget =
   | { kind: 'editing'; run_id: string; candidate_id: string; since?: number }
+  | { kind: 'editing_scheme'; project_id: string; item_id: string; since?: number }
   | { kind: 'uploading'; project_id: string; name: string; progress: number | null; since?: number }
   | { kind: 'importing_project'; name: string; progress: number | null; since?: number };
 

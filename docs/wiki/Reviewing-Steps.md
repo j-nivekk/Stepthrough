@@ -31,6 +31,7 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | see the clip that led to a step | rest the pointer on its screenshot for a moment |
 | play the video from a step | **play from here** on the screenshot, or `p` for the selected step |
 | add a title and notes | **annotate** on a card, or type directly in the list or gallery view |
+| tag a step, or several | **tags** on a step, or `t` for the selected steps or the one in focus, once the project has a [coding scheme](#coding-steps) |
 | show only some steps | **all**, **pending**, **accepted** or **rejected** above the steps |
 | show the strip of accepted steps | it starts folded away: click **accepted steps** above the timeline to show it, and again to fold it |
 | hide steps with a certain label | click the label in the legend above the timeline; click again to show them |
@@ -46,7 +47,7 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | say which screen a step shows in the pathway | **stacking** under **annotate** on a card, in the **label, screen** column of the list, or in the gallery inspector |
 
 The menu of one step decides on it, plays it, opens its screenshot or its notes, and says where it goes in the pathway:
-**stacking**, **a pop-up**, **phase**, **return to**. The menu of several selected steps (it says how many) has the same for all of them
+**stacking**, **a pop-up**, **phase**, **return to**. **tags...** opens its tags. The menu of several selected steps (it says how many) has the same for all of them
 at once. **accept 3 of 5** changes the three that are not accepted yet. **stacking** makes them **all the same** screen as
 the first of them, **each a new screen**, or **automatic** again. **phase** takes in every step from the first accepted one
 to the last, also those in between that are not selected, and **return to** is about the last accepted one. A right click
@@ -56,6 +57,37 @@ An accepted step has the number it has in the pathway and the export, **step 5**
 is a **candidate**, numbered in the order it was found. So rejecting a candidate leaves no gap: the steps after it
 count on. The opening screen is **start**.
 
+## Coding steps
+
+Notes are free text. To describe every step on the same points, such as the type of post, the relation to whoever posted
+it, or a gesture that keeps coming back, give the project a **coding scheme**. It has **dimensions** (the points), and
+each dimension has **tags** (what a step can be on that point). In the export, every dimension is a column of its own.
+
+Click **coding scheme** above the steps to make or change it:
+
+- **Dimensions** have a name, a description if you like, and the choice between **several tags per step** and **one tag
+  per step**. With one tag per step, choosing another tag replaces the first.
+- **Tags** belong to one dimension. Type a name and press `Enter`, and the field is ready for the next. With **describe**
+  you write down what a tag means and when to use it; it shows when the pointer rests on the tag, and `steps.json` has it.
+- **Order:** drag a dimension or a tag by the dots at its left. It is also the order of the columns, and of the tags within a
+  cell. A tag stays in its own dimension. Without a mouse, press `Tab` until the dots have the focus, then `↑` or `↓`.
+- Renaming a dimension or a tag keeps it on the steps that have it. Deleting one takes it off them, in every run of the
+  project, and asks first when any step has it.
+
+The scheme belongs to the project: every video and run in it uses the same one. Without one, the steps look as they did
+before.
+
+To tag a step, click **tags** on it, or press `t` for the step in focus. Type a few letters to find a tag, and press `Enter`
+to give it or take it away; the list stays open for the next. A tag that does not exist yet can be added from there
+too, to the dimension you choose. To tag many steps at once, select them and press `t` or click **tags...** beside
+**reset**. A tag that only some of them have is marked as such: one click gives it to all of them, another takes it off all.
+
+Tagging leaves the decision on a step as it is, and you can tag steps that are not accepted. The export has the accepted
+steps unless you choose **export all**.
+
+A coding scheme often changes while you work. Try it on part of the material first, write down in the descriptions what
+you decide, and go over the earlier steps again when a tag comes to mean something else.
+
 ## Comparing runs
 
 Changed a setting and ran the analysis again? When a recording has two or more finished runs, **compare** next
@@ -64,7 +96,7 @@ steps, and the screenshots of the steps only one of the runs found (or found at 
 the newest run and the earlier one with the most accepted steps; pick other runs with the two lists at the top.
 
 To go on with the newer run without reviewing it from scratch, press **review run #2 with the review of
-run #1** (with your run numbers) at the bottom of the window. Your decisions, titles, notes and screen and row
+run #1** (with your run numbers) at the bottom of the window. Your decisions, titles, notes, tags and screen and row
 choices go to the steps both runs found, and steps you added by hand are added again at the same moment. The phases
 come along too, when the newer run has none yet. Only what is still
 empty in the newer run is filled in, so nothing you already did there is lost; the review of steps only the
@@ -84,7 +116,7 @@ side by side (see [Comparing runs](#comparing-runs)), and **select** lets you de
 
 **⋯** next to a run, or a right click on it, has **details**, **rename**, **duplicate** and **delete**. **details**
 shows under the run the settings it used and who changed it last and when. **duplicate** copies a
-finished run, with its steps, your decisions, titles and notes, screen choices and phases, as a new run of the
+finished run, with its steps, your decisions, titles and notes, tags, screen choices and phases, as a new run of the
 same recording named after it ("first try copy"). Try another way of correcting it there, and keep the original
 as it was; the copy keeps when the analysis ran, but not the export.
 

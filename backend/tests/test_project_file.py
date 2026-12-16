@@ -68,7 +68,8 @@ def test_a_project_comes_back_as_it_was(client, video_factory):
 
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         manifest = json.loads(archive.read("project.json"))
-        assert manifest["format"] == "stepthrough-project" and manifest["format_version"] == project_file.FORMAT_VERSION
+        # Projects without a coding scheme stay format_version 1 so older servers can read them.
+        assert manifest["format"] == "stepthrough-project" and manifest["format_version"] == 1
         assert set(manifest["files"]) == {name for name in archive.namelist() if name != "project.json"}
         assert sum(name.startswith("videos/") for name in archive.namelist()) == 1
         assert sum(name.startswith("frames/") for name in archive.namelist()) == 3

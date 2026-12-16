@@ -5,6 +5,7 @@ import type {
   CandidateChanges,
   CandidateFrame,
   CandidateStatus,
+  CodingScheme,
   ExportBundle,
   ExportMode,
   HealthResponse,
@@ -330,6 +331,7 @@ export interface ReviewCarryOverResult {
   decisions: number;
   titles: number;
   notes: number;
+  tags: number;
   screen_choices: number;
   added_manual: number;
   unmatched: number;
@@ -443,6 +445,83 @@ export function updateCandidate(
 /** Accept, reject or reset several steps of one task in one go. */
 export function setCandidateStatuses(runId: string, candidateIds: string[], status: CandidateStatus): Promise<void> {
   return request<void>(`/runs/${runId}/candidates/status`, jsonBody('POST', { candidate_ids: candidateIds, status }));
+}
+
+/** A project's coding scheme: ordered dimensions and their ordered tags. */
+export function getCodingScheme(projectId: string): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme`);
+}
+
+export function createCodingDimension(
+  projectId: string,
+  payload: { name: string; description?: string | null; multiple?: boolean; tags?: string[] },
+): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions`, jsonBody('POST', payload));
+}
+
+export function updateCodingDimension(
+  projectId: string,
+  dimensionId: string,
+  payload: {
+    name?: string;
+    description?: string | null;
+    multiple?: boolean;
+    position?: number;
+    previous_name?: string;
+    previous_description?: string;
+    previous_order?: string[];
+  },
+): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}`, jsonBody('PATCH', payload));
+}
+
+export function deleteCodingDimension(
+  projectId: string,
+  dimensionId: string,
+  seen?: { seen_uses: number; seen_tags: number },
+): Promise<CodingScheme> {
+  const query = seen ? `?seen_uses=${seen.seen_uses}&seen_tags=${seen.seen_tags}` : '';
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}${query}`, { method: 'DELETE' });
+}
+
+export function createCodingTag(
+  projectId: string,
+  dimensionId: string,
+  payload: { name: string; description?: string | null },
+): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}/tags`, jsonBody('POST', payload));
+}
+
+export function updateCodingTag(
+  projectId: string,
+  tagId: string,
+  payload: {
+    name?: string;
+    description?: string | null;
+    position?: number;
+    previous_name?: string;
+    previous_description?: string;
+    previous_order?: string[];
+  },
+): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/tags/${tagId}`, jsonBody('PATCH', payload));
+}
+
+export function deleteCodingTag(
+  projectId: string,
+  tagId: string,
+  seen?: { seen_uses: number },
+): Promise<CodingScheme> {
+  const query = seen ? `?seen_uses=${seen.seen_uses}` : '';
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/tags/${tagId}${query}`, { method: 'DELETE' });
+}
+
+/** Add or remove tags on one or more steps of a run; answers with the resulting tag ids per step. */
+export function tagRunCandidates(
+  runId: string,
+  payload: { candidate_ids: string[]; add: string[]; remove: string[] },
+): Promise<{ tags: Record<string, string[]> }> {
+  return request<{ tags: Record<string, string[]> }>(`/runs/${runId}/tags`, jsonBody('POST', payload));
 }
 
 export function createManualCandidate(runId: string, timestampMs: number): Promise<CandidateFrame> {

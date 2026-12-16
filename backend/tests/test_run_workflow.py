@@ -425,6 +425,7 @@ def test_review_carries_over_to_a_new_run_of_the_same_recording(client: TestClie
     assert response.status_code == 200, response.text
     assert response.json() == {
         'decisions': 4, 'titles': 2, 'notes': 1, 'screen_choices': 3, 'added_manual': 1, 'unmatched': 0, 'phases': True,
+        'tags': 0,
     }
 
     after = sorted(client.get(f"/runs/{second['summary']['id']}").json()['candidates'], key=lambda c: c['timestamp_ms'])

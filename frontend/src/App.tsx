@@ -45,6 +45,7 @@ import {
 import { AppSettings } from './components/AppSettings';
 import { AppMenuProvider, type AppGuide, type AppMenuActions } from './components/AppMenuBar';
 import { AppWatermark, type CornerPanel } from './components/AppWatermark';
+import { CodingProvider } from './components/CodingProvider';
 import { VisitorNotice } from './components/VisitorNotice';
 import { useConfirm } from './components/ConfirmDialog';
 import { AccountPanel } from './features/account/AccountPanel';
@@ -813,6 +814,7 @@ function App({ session, onSessionChange }: AppProps) {
         `${result.decisions} ${result.decisions === 1 ? 'decision' : 'decisions'}`,
         `${result.titles} ${result.titles === 1 ? 'title' : 'titles'}`,
         `${result.notes} ${result.notes === 1 ? 'note' : 'notes'}`,
+        result.tags ? `tags on ${result.tags} ${result.tags === 1 ? 'step' : 'steps'}` : '',
         result.screen_choices ? `${result.screen_choices} screen ${result.screen_choices === 1 ? 'choice' : 'choices'}` : '',
         result.added_manual ? `${result.added_manual} ${result.added_manual === 1 ? 'step' : 'steps'} added by hand again` : '',
       ].filter(Boolean);
@@ -881,6 +883,7 @@ function App({ session, onSessionChange }: AppProps) {
       }
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       queryClient.removeQueries({ queryKey: ['project', variables.projectId] });
+      queryClient.removeQueries({ queryKey: ['coding-scheme', variables.projectId] });
       if (isVisitor(accountUser)) refreshSession();
     },
     onError: (error: Error) => setAppError(error.message),
@@ -920,6 +923,9 @@ function App({ session, onSessionChange }: AppProps) {
     },
     onSuccess: (recordings, variables) => {
       setImportQueue((current) => markProjectFileUploaded(current, variables.localId, recordings));
+      if (isProjectFile(variables.file.name)) {
+        queryClient.invalidateQueries({ queryKey: ['coding-scheme', variables.projectId] });
+      }
       const [recording] = recordings;
       if (!recording) return;
       // The first video of a project becomes the selection; later ones do not take it from what is being worked on.
@@ -2472,24 +2478,26 @@ function App({ session, onSessionChange }: AppProps) {
   if (workflowStage === 'import') {
     return (
       <AppMenuProvider actions={menuActions}>
-        <ImportScreen
-          appError={appError}
-          canComplete={canCompleteImport}
-          healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
-          isDeleting={deleteRecordingMutation.isPending}
-          isUploadBlocked={Boolean(healthWarning)}
-          ocrStatusMessage={ocrProblem}
-          onDeleteRow={handleDeleteImportItem}
-          onDone={() => void handleNavigateToAnalysis(false)}
-          onFilesSelected={handleImportFileSelection}
-          onNavigateStage={setProjectStage}
-          onRenameProject={handleRenameProject}
-          onRenameRow={handleRenameImportItem}
-          onRetryRow={handleRetryImportItem}
-          project={activeProject}
-          rows={projectImportRows}
-          selectionFeedback={importSelectionFeedback}
-        />
+        <CodingProvider onError={setAppError} projectId={selectedProjectId} run={null}>
+          <ImportScreen
+            appError={appError}
+            canComplete={canCompleteImport}
+            healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
+            isDeleting={deleteRecordingMutation.isPending}
+            isUploadBlocked={Boolean(healthWarning)}
+            ocrStatusMessage={ocrProblem}
+            onDeleteRow={handleDeleteImportItem}
+            onDone={() => void handleNavigateToAnalysis(false)}
+            onFilesSelected={handleImportFileSelection}
+            onNavigateStage={setProjectStage}
+            onRenameProject={handleRenameProject}
+            onRenameRow={handleRenameImportItem}
+            onRetryRow={handleRetryImportItem}
+            project={activeProject}
+            rows={projectImportRows}
+            selectionFeedback={importSelectionFeedback}
+          />
+        </CodingProvider>
         {chrome}
       </AppMenuProvider>
     );
@@ -2497,83 +2505,85 @@ function App({ session, onSessionChange }: AppProps) {
 
   return (
     <AppMenuProvider actions={menuActions}>
-      <AnalysisScreen
-        acceptedStepSimilarityLinks={acceptedStepSimilarityLinks}
-        analysisMetadata={analysisMetadata}
-        abortRunPending={abortRunMutation.isPending}
-        activeProject={activeProject}
-        analysisActionMessage={analysisActionMessage}
-        analysisTaskItems={analysisTaskItems}
-        appError={appError}
-        bulkDeletePending={bulkDeletePending}
-        bulkExportPending={bulkExportPending}
-        candidateSimilarityLinks={candidateSimilarityLinks}
-        createManualCandidatePending={createManualCandidateMutation.isPending}
-        createManualRunPending={createManualRunMutation.isPending}
-        createRunPending={createRunMutation.isPending}
-        duplicateRunPending={duplicateRunMutation.isPending}
-        exportRunPending={exportRunMutation.isPending}
-        healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
-        healthWarning={Boolean(healthWarning)}
-        liveMessage={liveMessage}
-        onAbortRun={(runId) => abortRunMutation.mutate(runId)}
-        onApplyImportedPreset={handleApplyImportedPreset}
-        onBulkUpdateCandidates={handleBulkUpdateCandidates}
-        onCreateManualCandidate={handleCreateManualRunCandidate}
-        onCreateManualRun={handleCreateManualRun}
-        onDeleteRecording={confirmDeleteRecording}
-        onDropFiles={handleQuickImportDrop}
-        onCancelUpload={handleDeleteImportItem}
-        uploads={projectImportsInFlight}
-        onDeleteSelectedRuns={handleDeleteSelectedRuns}
-        onDuplicateRun={handleDuplicateRun}
-        onExportRun={handleExportRun}
-        onExportTaskRuns={handleExportTaskRuns}
-        onNavigateStage={setProjectStage}
-        onPreviewRecording={handlePreviewRecording}
-        onOpenPreview={setPreviewRecordingId}
-        onRenameProject={handleRenameProject}
-        onRenameRecording={handleRenameRecording}
-        onRenameRun={handleRenameRun}
-        onResetToProjectDefaults={handleResetToProjectDefaults}
-        onResetToUniversalDefaults={handleResetToUniversalDefaults}
-        onRestoreFactorySettings={handleRestoreFactorySettings}
-        onOpenAbout={() => setCornerPanel('about')}
-        onCarryOverReview={handleCarryOverReview}
-        carryOverPending={carryOverReviewMutation.isPending}
-        onSaveProjectPreset={handleSaveProjectDefault}
-        onSaveUniversalPreset={handleSaveUniversalDefault}
-        onSelectRecording={handleSelectRecording}
-        onSelectRun={handleSelectTaskRun}
-        onGoToLeftStep={handleGoToLeftStep}
-        onStartRun={handleStartAnalysisRun}
-        onUpdateCandidate={(candidateId, payload) => updateCandidateMutation.mutate({ candidateId, payload })}
-        returnedTo={returnedTo}
-        onUpdateCandidates={handleUpdateCandidates}
-        ocrAvailable={ocrAvailable}
-        ocrProblem={ocrProblem}
-        onReadText={(runId) => readTextMutation.mutate({ runId, stop: false })}
-        onStopReadingText={(runId) => readTextMutation.mutate({ runId, stop: true })}
-        textPending={readTextMutation.isPending}
-        ocrStatusMessage={ocrStatusMessage}
-        previewRecording={previewRecording}
-        projectDefaultSettings={effectiveProjectDefaultSettings}
-        recordings={projectRecordings}
-        recordingsLoading={analysisRecordingsLoading}
-        tasksLoading={analysisTasksLoading}
-        runSettings={runSettings}
-        selectedRecording={selectedRecording}
-        selectedRecordingId={selectedRecordingId}
-        videoListFocus={videoListFocus}
-        selectedRunId={selectedRunId}
-        selectedRecordingSummary={selectedRecordingSummary}
-        selectedRun={selectedRun}
-        selectedRunLoading={runDetailQuery.isLoading || runDetailQuery.isFetching}
-        selectedRunStale={runDetailQuery.isPlaceholderData}
-        setRunSettings={setRunSettings}
-        settingsFeedback={settingsFeedback}
-        showPresetText={presetText}
-      />
+      <CodingProvider onError={setAppError} projectId={selectedProjectId} run={selectedRun}>
+        <AnalysisScreen
+          acceptedStepSimilarityLinks={acceptedStepSimilarityLinks}
+          analysisMetadata={analysisMetadata}
+          abortRunPending={abortRunMutation.isPending}
+          activeProject={activeProject}
+          analysisActionMessage={analysisActionMessage}
+          analysisTaskItems={analysisTaskItems}
+          appError={appError}
+          bulkDeletePending={bulkDeletePending}
+          bulkExportPending={bulkExportPending}
+          candidateSimilarityLinks={candidateSimilarityLinks}
+          createManualCandidatePending={createManualCandidateMutation.isPending}
+          createManualRunPending={createManualRunMutation.isPending}
+          createRunPending={createRunMutation.isPending}
+          duplicateRunPending={duplicateRunMutation.isPending}
+          exportRunPending={exportRunMutation.isPending}
+          healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
+          healthWarning={Boolean(healthWarning)}
+          liveMessage={liveMessage}
+          onAbortRun={(runId) => abortRunMutation.mutate(runId)}
+          onApplyImportedPreset={handleApplyImportedPreset}
+          onBulkUpdateCandidates={handleBulkUpdateCandidates}
+          onCreateManualCandidate={handleCreateManualRunCandidate}
+          onCreateManualRun={handleCreateManualRun}
+          onDeleteRecording={confirmDeleteRecording}
+          onDropFiles={handleQuickImportDrop}
+          onCancelUpload={handleDeleteImportItem}
+          uploads={projectImportsInFlight}
+          onDeleteSelectedRuns={handleDeleteSelectedRuns}
+          onDuplicateRun={handleDuplicateRun}
+          onExportRun={handleExportRun}
+          onExportTaskRuns={handleExportTaskRuns}
+          onNavigateStage={setProjectStage}
+          onPreviewRecording={handlePreviewRecording}
+          onOpenPreview={setPreviewRecordingId}
+          onRenameProject={handleRenameProject}
+          onRenameRecording={handleRenameRecording}
+          onRenameRun={handleRenameRun}
+          onResetToProjectDefaults={handleResetToProjectDefaults}
+          onResetToUniversalDefaults={handleResetToUniversalDefaults}
+          onRestoreFactorySettings={handleRestoreFactorySettings}
+          onOpenAbout={() => setCornerPanel('about')}
+          onCarryOverReview={handleCarryOverReview}
+          carryOverPending={carryOverReviewMutation.isPending}
+          onSaveProjectPreset={handleSaveProjectDefault}
+          onSaveUniversalPreset={handleSaveUniversalDefault}
+          onSelectRecording={handleSelectRecording}
+          onSelectRun={handleSelectTaskRun}
+          onGoToLeftStep={handleGoToLeftStep}
+          onStartRun={handleStartAnalysisRun}
+          onUpdateCandidate={(candidateId, payload) => updateCandidateMutation.mutate({ candidateId, payload })}
+          returnedTo={returnedTo}
+          onUpdateCandidates={handleUpdateCandidates}
+          ocrAvailable={ocrAvailable}
+          ocrProblem={ocrProblem}
+          onReadText={(runId) => readTextMutation.mutate({ runId, stop: false })}
+          onStopReadingText={(runId) => readTextMutation.mutate({ runId, stop: true })}
+          textPending={readTextMutation.isPending}
+          ocrStatusMessage={ocrStatusMessage}
+          previewRecording={previewRecording}
+          projectDefaultSettings={effectiveProjectDefaultSettings}
+          recordings={projectRecordings}
+          recordingsLoading={analysisRecordingsLoading}
+          tasksLoading={analysisTasksLoading}
+          runSettings={runSettings}
+          selectedRecording={selectedRecording}
+          selectedRecordingId={selectedRecordingId}
+          videoListFocus={videoListFocus}
+          selectedRunId={selectedRunId}
+          selectedRecordingSummary={selectedRecordingSummary}
+          selectedRun={selectedRun}
+          selectedRunLoading={runDetailQuery.isLoading || runDetailQuery.isFetching}
+          selectedRunStale={runDetailQuery.isPlaceholderData}
+          setRunSettings={setRunSettings}
+          settingsFeedback={settingsFeedback}
+          showPresetText={presetText}
+        />
+      </CodingProvider>
       {chrome}
     </AppMenuProvider>
   );

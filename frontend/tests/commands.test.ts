@@ -33,6 +33,8 @@ import {
   type CommandHandler,
 } from '../src/lib/commands';
 
+import { buildTagCommandHandler } from '../src/lib/codingCommands';
+import type { CandidateFrame, CodingScheme } from '../src/types';
 const run = () => undefined;
 /** The commands usable "here", as the registry would give them. */
 function here(handlers: Record<string, CommandHandler>) {
@@ -845,6 +847,11 @@ test('every conditional command states its real place', () => {
     ['note', 'in the steps or pathway of a finished run'],
     ['popup', 'in the steps or pathway of a finished run'],
     ['playfrom', 'in the steps or pathway of a finished run'],
+    ['codingscheme', 'in an open project'],
+    ['newdimension', 'in an open project'],
+    ['newtag', 'in an open project'],
+    ['tag', 'in the steps of a finished run'],
+    ['untag', 'in the steps of a finished run'],
   ];
 
   for (const [id, expected] of conditionalPlaces) {
@@ -954,8 +961,116 @@ test('KEYS documents the bar shortcuts and keys that open it', () => {
   assert.ok(joined.includes('tab'));
   assert.ok(joined.includes('/set'));
   assert.ok(joined.includes('preview'));
+  assert.ok(joined.includes('tag'));
   for (const [key, note] of KEYS) {
     assert.ok(!key.includes('·') && !note.includes('·'));
     assert.ok(!key.includes('—') && !note.includes('—'));
   }
+});
+
+test('coding scheme commands parse, complete tags and dimensions, preview steps and explain unknown tags', async () => {
+  assert.equal(parseLine('/open coding scheme').spec?.id, 'codingscheme');
+  assert.equal(parseLine('/open scheme').spec?.id, 'codingscheme');
+  assert.equal(parseLine('/new dimension Type of post').spec?.id, 'newdimension');
+  assert.equal(parseLine('/new dimension Type of post').arg, 'Type of post');
+  assert.equal(parseLine('/new tag Type of post: Reel').spec?.id, 'newtag');
+  assert.equal(parseLine('/new tag Type of post: Reel').arg, 'Type of post: Reel');
+  assert.equal(parseLine('/tag reel').spec?.id, 'tag');
+  assert.equal(parseLine('/tag reel').arg, 'reel');
+  assert.equal(parseLine('/untag type of post: other').spec?.id, 'untag');
+  assert.equal(parseLine('/untag type of post: other').arg, 'type of post: other');
+
+  const scheme: CodingScheme = {
+    dimensions: [
+      {
+        id: 'd1',
+        name: 'type of post',
+        description: null,
+        multiple: false,
+        column: 'tags_type_of_post',
+        tags: [
+          { id: 't1', name: 'reel', description: null, step_count: 2 },
+          { id: 't2', name: 'other', description: null, step_count: 1 },
+        ],
+      },
+      {
+        id: 'd2',
+        name: 'gesture',
+        description: null,
+        multiple: true,
+        column: 'tags_gesture',
+        tags: [{ id: 't3', name: 'other', description: null, step_count: 0 }],
+      },
+    ],
+  };
+
+  const s1 = { id: 'c1', detector_index: 1, status: 'accepted', image_url: '/1.png' } as CandidateFrame;
+  const s2 = { id: 'c2', detector_index: 2, status: 'accepted', image_url: '/2.png' } as CandidateFrame;
+  const calls: Array<{ ids: string[]; add: string[]; remove: string[]; reportError?: string }> = [];
+  const ctx = {
+    scheme,
+    selected: [s1, s2],
+    active: s1,
+    stepName: (step: CandidateFrame) => `step ${step.detector_index}`,
+    preview: (steps: CandidateFrame[], heading?: string) => ({
+      total: steps.length,
+      heading,
+      items: steps.map((step) => ({ imageUrl: step.image_url, label: `step ${step.detector_index}` })),
+    }),
+    tagSteps: async (ids: string[], delta: { add: string[]; remove: string[] }, options?: { reportError?: string }) => {
+      calls.push({ ids, ...delta, reportError: options?.reportError });
+    },
+  };
+
+  const lookup = here({
+    tag: buildTagCommandHandler('add', ctx),
+    untag: buildTagCommandHandler('remove', ctx),
+    newtag: {
+      run,
+      choices: () => scheme.dimensions.map((d) => ({ value: `${d.name}: `, note: `${d.tags.length} tags`, runs: false })),
+    },
+  });
+
+  // Completions from scheme, disambiguating shared names
+  const tagList = barState('/tag ', lookup);
+  assert.deepEqual(
+    tagList.items.map((item) => item.label),
+    ['reel', 'type of post: other', 'gesture: other'],
+  );
+
+  // Ready with preview of selected steps
+  const tagReel = barState('/tag reel', lookup);
+  assert.equal(tagReel.ready, true);
+  assert.equal(tagReel.preview?.total, 2);
+  assert.equal(tagReel.preview?.heading, '2 selected steps');
+
+  // Ambiguous tag reports which dimensions have it
+  const tagAmbig = barState('/tag other', lookup);
+  assert.equal(tagAmbig.ready, false);
+  assert.ok(tagAmbig.problem?.includes('type of post') && tagAmbig.problem?.includes('gesture'));
+
+  // Unknown tag explains how to make it
+  const tagUnknown = barState('/tag carousel', lookup);
+  assert.equal(tagUnknown.ready, false);
+  assert.ok(tagUnknown.problem?.includes('/new tag'));
+
+  // /new tag dimension completions do not run immediately on Enter (runs: false)
+  const newTagList = barState('/new tag ', lookup);
+  assert.deepEqual(
+    newTagList.items.map((item) => [item.label, item.runs]),
+    [
+      ['type of post: ', false],
+      ['gesture: ', false],
+    ],
+  );
+
+  // Executing /tag and /untag passes the right deltas and handles refusals inside the command bar
+  const added = await lookup('tag')?.run('reel');
+  assert.equal(added, 'tagged the 2 selected steps with reel');
+  const removed = await lookup('untag')?.run('gesture: other');
+  assert.equal(removed, 'removed other from the 2 selected steps');
+  assert.deepEqual(calls, [
+    { ids: ['c1', 'c2'], add: ['t1'], remove: [], reportError: 'handled' },
+    { ids: ['c1', 'c2'], add: [], remove: ['t3'], reportError: 'handled' },
+  ]);
 });

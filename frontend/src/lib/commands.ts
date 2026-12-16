@@ -78,6 +78,8 @@ export const VERBS: readonly VerbSpec[] = [
   { name: 'find', aliases: ['search'], group: 'review', summary: 'steps with this text on the screen' },
   { name: 'filter', group: 'review', summary: 'which steps or runs show' },
   { name: 'note', aliases: ['annotate'], group: 'review', summary: 'annotate a step' },
+  { name: 'tag', group: 'review', summary: 'add a tag to steps' },
+  { name: 'untag', group: 'review', summary: 'remove a tag from steps' },
   { name: 'popup', group: 'review', summary: 'a pop-up, or not' },
   { name: 'stack', group: 'review', summary: 'the same screen as an earlier step' },
   { name: 'unstack', group: 'review', summary: 'a screen of its own' },
@@ -100,7 +102,7 @@ export const VERBS: readonly VerbSpec[] = [
   { name: 'stop', aliases: ['cancel', 'abort'], group: 'work', summary: 'stop a run, or reading text' },
   { name: 'read', group: 'work', summary: 'read the text on the screens' },
   { name: 'compare', group: 'work', summary: 'compare the runs of a video' },
-  { name: 'new', aliases: ['add', 'create'], group: 'work', summary: 'a project, a phase, or a step at this moment' },
+  { name: 'new', aliases: ['add', 'create'], group: 'work', summary: 'a project, dimension, tag, phase, or a step at this moment' },
   { name: 'import', group: 'work', summary: 'add videos, or a project file' },
   { name: 'export', aliases: ['write'], group: 'work', summary: 'steps, runs, a project or the pathway figure' },
   { name: 'rename', group: 'work', summary: 'a step, phase, run, video or project' },
@@ -169,6 +171,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'unfold', verb: 'open', object: 'workspace', former: ['unfold', 'workspace'], group: 'analysis', place: 'with a finished run open', summary: 'workspace mode', keywords: ['show', 'setup', 'layout'] },
   { id: 'areas', verb: 'open', object: 'ignore areas', also: ['areas'], group: 'parameters', summary: 'draw the areas to ignore', keywords: ['draw', 'mask'] },
   { id: 'project', verb: 'open', object: 'project', former: ['project'], group: 'everywhere', place: 'once there is a project', summary: 'a project', arg: { label: 'name', kind: 'choice' } },
+  { id: 'codingscheme', verb: 'open', object: 'coding scheme', also: ['scheme'], group: 'everywhere', place: 'in an open project', summary: 'the coding scheme of this project', keywords: ['tags', 'dimensions', 'coding'] },
   { id: 'projects', verb: 'open', object: 'projects', former: ['projects'], group: 'everywhere', summary: 'the list of projects' },
   { id: 'import', verb: 'open', object: 'import', group: 'everywhere', summary: 'the import page' },
   { id: 'analysis', verb: 'open', object: 'analysis', former: ['analysis'], group: 'everywhere', place: 'in an open project with videos', summary: 'the analysis page' },
@@ -200,6 +203,8 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'filter', verb: 'filter', object: 'steps', bare: true, group: 'steps', summary: 'which steps show', arg: oneOf('filter', 'all', 'pending', 'accepted', 'rejected') },
   { id: 'tasks', verb: 'filter', object: 'runs', also: ['tasks'], bare: true, former: ['tasks'], group: 'analysis', place: 'on the analysis page', summary: 'which runs show in the tasks list', arg: oneOf('filter', 'all', 'active', 'completed', 'failed') },
   { id: 'note', verb: 'note', group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'annotate the active step', arg: { label: 'text', kind: 'text' } },
+  { id: 'tag', verb: 'tag', group: 'steps', place: 'in the steps of a finished run', summary: 'add a tag to the active or selected steps', keywords: ['coding', 'dimension'], arg: { label: 'tag', kind: 'text' } },
+  { id: 'untag', verb: 'untag', group: 'steps', place: 'in the steps of a finished run', summary: 'remove a tag from the active or selected steps', keywords: ['coding', 'dimension'], arg: { label: 'tag', kind: 'text' } },
   { id: 'popup', verb: 'popup', group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the active or selected steps as a pop-up', keywords: ['modal', 'overlay', 'dialog'], arg: onOff() },
   { id: 'same', verb: 'stack', lead: ['onto', 'on'], former: ['same'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the active step with an earlier one, or auto', keywords: ['screen', 'automatic', 'onto'], arg: { label: 'step, screen or auto', kind: 'steps', choices: ['auto'] } },
   { id: 'newscreen', verb: 'unstack', former: ['newscreen'], group: 'steps', place: 'in the steps or pathway of a finished run', summary: 'the active step as a screen of its own', keywords: ['new screen'], arg: { ...oneOf('all or visits', 'all', 'visits'), optional: true } },
@@ -224,6 +229,8 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'readtext', verb: 'read', object: 'text', former: ['readtext'], group: 'steps', summary: 'the text of this run (asks first)', keywords: ['ocr'] },
   { id: 'compare', verb: 'compare', object: 'runs', group: 'analysis', place: 'with two finished runs of a video', summary: 'two runs of the video side by side' },
   { id: 'newproject', verb: 'new', object: 'project', group: 'everywhere', summary: 'a project', arg: { label: 'name', kind: 'text', optional: true } },
+  { id: 'newdimension', verb: 'new', object: 'dimension', group: 'everywhere', place: 'in an open project', summary: 'a dimension in the coding scheme', keywords: ['coding', 'scheme'], arg: { label: 'name', kind: 'text' } },
+  { id: 'newtag', verb: 'new', object: 'tag', group: 'everywhere', place: 'in an open project', summary: 'a tag in a dimension of the coding scheme', keywords: ['coding', 'scheme'], arg: { label: '‹dimension›: ‹name›', kind: 'text' } },
   { id: 'newphase', verb: 'new', object: 'phase', group: 'pathway', place: 'in a pathway with accepted steps', summary: 'a phase from the selected boxes or steps', arg: { label: 'name', kind: 'text', optional: true } },
   { id: 'mark', verb: 'new', object: 'step', former: ['mark'], group: 'playback', summary: 'a step at this moment of the video', keywords: ['mark', 'manual'] },
   { id: 'importvideos', verb: 'import', object: 'videos', group: 'everywhere', summary: 'choose videos to add to this project', keywords: ['upload', 'recording'] },
@@ -338,6 +345,8 @@ export interface CommandChoice {
   note?: string;
   /** false: understood when typed, but not listed. */
   suggest?: boolean;
+  /** false: picking it fills the bar so the user can keep typing (e.g. a dimension prefix before a tag name). */
+  runs?: boolean;
 }
 
 export type CommandOutcome = string | void | { problem: string };
@@ -1127,7 +1136,7 @@ function argumentState(line: string, parsed: ParsedLine, lookup: HandlerLookup):
     const fitting = suggested.length || !value ? suggested : rank(choices.filter((choice) => choice.suggest === false));
     items = fitting.slice(0, value ? SUGGESTIONS : 60).map(({ choice, at }) => ({
       line: `${head} ${choice.value}`,
-      runs: true,
+      runs: choice.runs ?? true,
       label: choice.value,
       note: choice.note ?? '',
       current: current !== null && choice.value === current,
@@ -1210,6 +1219,7 @@ export const KEYS: ReadonlyArray<[string, string]> = [
   ['← → in /set', 'change the highlighted setting'],
   ['esc in the bar', 'put a preview back and close'],
   ['a, r, u', 'accept, reject, or reset the active step'],
+  ['t', 'tag the selected steps, or the active one'],
   ['x, shift+x', 'select the active step, or a range'],
   ['← →', 'the step before or after'],
   ['p', 'play the video from the active step'],

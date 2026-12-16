@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareRunSettings, compareRuns, defaultComparisonPair } from '../src/lib/runComparison';
+import { compareRunSettings, compareRuns, defaultComparisonPair, isReviewed } from '../src/lib/runComparison';
 import { formatChangedAgo, formatLastChange, formatProjectSummary, formatRunNumber, formatRunTitle } from '../src/lib/formatters';
 import type { CandidateFrame, Project, RunSummary } from '../src/types';
 
@@ -60,4 +60,18 @@ test('the last change says when, and who where it is known', () => {
     modified_at: new Date(Date.now() - 30_000).toISOString(), modified_by_name: 'bo',
   } as Project;
   assert.equal(formatProjectSummary(project), '1 video and 3 runs, changed just now by bo');
+});
+
+test('isReviewed counts a pending step with tags, and compareRuns includes it in carryOver', () => {
+  assert.equal(isReviewed(step('a', 0)), false);
+  assert.equal(isReviewed(step('a', 0, { tags: [] })), false);
+  assert.equal(isReviewed(step('a', 0, { tags: ['t1'] })), true);
+
+  const left = [
+    step('l1', 0, { status: 'pending', tags: ['t1'] }),
+    step('l2', 6000, { status: 'pending', tags: ['t2'] }),
+  ];
+  const right = [step('r1', 100)];
+  const result = compareRuns(left, right);
+  assert.deepEqual(result.carryOver, { reviewed: 1, manual: 0, lost: 1 });
 });

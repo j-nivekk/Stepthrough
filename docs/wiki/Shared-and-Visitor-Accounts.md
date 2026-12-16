@@ -9,8 +9,8 @@ about 30 people at once, each in their own browser. Administrator accounts canno
 create projects, import videos, run analyses and review at the same time, and nothing has to be reserved first.
 
 What one person does shows in everyone else's browser within a moment, without reloading: new projects and
-videos, analyses starting and finishing, steps accepted, rejected, titled or annotated, and changes to the
-pathway.
+videos, analyses starting and finishing, steps accepted, rejected, titled, annotated or tagged, and changes to
+the coding scheme and the pathway.
 
 Where two people could get in each other's way, Stepthrough shows it in orange with moving stripes:
 
@@ -19,6 +19,9 @@ Where two people could get in each other's way, Stepthrough shows it in orange w
   person leaves the field. Accepting and rejecting the step still work. If two people do save different text at
   the same moment, the first is kept, and the second person sees a message with their own text in it, so
   nothing is lost.
+- **a dimension or tag someone is renaming or describing.** In the [coding scheme](Reviewing-Steps.md#coding-steps), the
+  others see "being edited in another browser" on that line, and cannot rename, describe or delete it until that
+  person is done. Adding tags, sorting and tagging steps go on as usual.
 - **a task being changed as a whole.** Adding a step by hand (which renumbers the steps), bringing a review over
   from another run, merging two screens of the pathway and exporting take a moment. Meanwhile the others see a
   **busy** banner on the task and a **busy** mark next to it under **tasks**; their own changes to the task wait
@@ -27,6 +30,13 @@ Where two people could get in each other's way, Stepthrough shows it in orange w
   with how far it is, and joins the list when it is in.
 
 A rename made from a name that someone else changed meanwhile is refused, with the new name in the message.
+
+Several people can code the same task at once. Tags are added and taken off one by one, so two people tagging the same
+step both keep their tags; in a dimension with one tag per step, the last choice counts. If two people add the same tag
+at the same moment, it is made once and both can use it. A tag or dimension that others began to use after you looked is
+not deleted: Stepthrough says so, and you can decide again. If two people sort the same list at the same moment, the
+first order is kept.
+
 Every export of a shared account stays downloadable for ten minutes, even when someone exports the same task
 again, so two people exporting it at the same time each get their own. A browser that loses its connection
 catches up when it is back.

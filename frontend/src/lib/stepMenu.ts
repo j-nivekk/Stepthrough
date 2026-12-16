@@ -21,6 +21,8 @@ export interface StepMenuActions {
   openScreenshot: (candidate: CandidateFrame) => void;
   /** Opens or closes the notes of a card; elsewhere, where they are always open, goes to the title. */
   annotate: (candidate: CandidateFrame) => void;
+  /** Opens the coding tags popover for one step or for the selected steps. */
+  editTags?: (candidates: CandidateFrame[]) => void;
   jumpTo: (targetId: string) => void;
   toggleSelection: (candidateId: string, shift: boolean) => void;
   invertSelection: () => void;
@@ -136,6 +138,9 @@ function itemsOfOne(context: StepMenuContext): ActionItem[] {
     label: view !== 'grid' ? 'edit title' : annotating ? 'hide notes' : step.title || step.notes ? 'edit notes' : 'annotate',
     run: () => actions.annotate(step),
   });
+  if (actions.editTags) {
+    items.push({ label: 'tags…', hint: 'T', run: () => actions.editTags?.([step]) });
+  }
   items.push({ label: 'open screenshot', run: () => actions.openScreenshot(step) });
 
   // Where it goes in the pathway: as under stacking and phases on the step itself.
@@ -193,6 +198,10 @@ function itemsOfSeveral(context: StepMenuContext): ActionItem[] {
       run: () => actions.setStatusOfSelected(status),
     };
   });
+
+  if (actions.editTags) {
+    items.push({ label: 'tags…', hint: 'T', divider: true, run: () => actions.editTags?.(selected) });
+  }
 
   /** A change to those of them that are not so yet; ticked when there are none. */
   const change = (label: string, changes: (step: CandidateFrame) => CandidateChanges | null): ActionItem => {

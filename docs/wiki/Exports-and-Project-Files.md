@@ -23,12 +23,23 @@ when you compare steps by number. **export all** numbers the candidates in the s
 
 For each step, the export has its time, the screenshot's file name, its status, title and notes, whether
 Stepthrough found it or you added it by hand (`origin`: `detected` or `manual`), the phase you put it in
-(`phase`), and its label (`transition_type`). It also has when the change started (`change_started_ms`), when the screen came to rest
+(`phase`), and its label (`transition_type`, which Stepthrough gives by itself and nobody has to fill in). It also has when the change started (`change_started_ms`), when the screen came to rest
 (`settled_ms`), how long it stayed on screen (`time_on_screen_ms`), how many typing states were grouped
 together (`grouped_states`), links to earlier visits of the same screen, the areas that changed and, if it was
 read, the text on the screenshot (`ocr_text`). `text_state` says whether it was read; in `steps.json`,
 `text_lines` has each line with its place on the screenshot, and `text_page_xml` the file in `images/page` that has
 the same as PAGE XML.
+
+If the project has a [coding scheme](Reviewing-Steps.md#coding-steps), `steps.csv` has one column for each of its
+dimensions, right after the notes: `tags_type_of_post` for a dimension called *type of post*. Several tags of one
+dimension are separated by a semicolon and a space (`reel; advert`). An empty cell means the step has no tag of that
+dimension: not coded yet, or nothing fitted, so make a tag such as *none* if your study needs to tell those apart. The
+columns are named after the dimensions, so renaming a dimension renames its column in the next export. In `steps.json`,
+each step has its `tags` by dimension, and `coding_scheme` has the whole scheme with its descriptions.
+
+`source_candidate_id` is an ID Stepthrough gives each step. It stays the same in every export of the same run, while
+`step_index` and `step_id` change when you accept or reject other steps, so use it to join an export with tables of your
+own. A new analysis, a duplicated run and an imported project have IDs of their own.
 
 `steps.json` also records the size and frame rate of the recording, the settings as you chose them and as
 they were actually used, what was measured (such as the flicker level), and `field_notes` explaining every
@@ -46,7 +57,7 @@ An export holds the results of one run, to work with elsewhere. To keep a whole 
 Stepthrough server, or bring it back after it was deleted, use **download** next to the project in the list of
 projects. It saves the project as one file (`name.stepthrough.zip`) with its videos as they were uploaded, and
 every run with its settings, its name and number, its steps with your decisions, titles and notes, your screen,
-pop-up and row choices, and its phases. Exports of runs and the log of each analysis are not in it, and runs that
+pop-up and row choices, its tags, and its phases, together with the project's coding scheme. Exports of runs and the log of each analysis are not in it, and runs that
 are still analysing are left out. With long videos the file is large; it downloads as it is made.
 
 To bring the work back, choose **or import a project...** on the list of projects and drop the file there (or
@@ -55,12 +66,16 @@ when it is in: you can carry on reviewing, or analyse again with other settings.
 more than once. To add the videos of a project file to a project you are working in instead, drop the file on
 that project's import page, as you would a video.
 
+When the project you add them to has a coding scheme too, dimensions and tags with the same name become one, and the
+others are added to it.
+
 A server takes project files up to a size its administrators chose (4 GB unless they chose otherwise). When a
 project's file would be larger, **download** says so first: you can still keep the file, but not bring it back on
 that server.
 
 A file made with an earlier version of Stepthrough always opens in a later one. A file made with a newer version
-than the server is refused with a message, rather than read halfway: update the server first. A damaged or
+than the server is refused with a message, rather than read halfway: update the server first. That also goes for a
+project with a coding scheme on a server older than 1.5.7; a project without one still opens there. A damaged or
 incomplete file is noticed and refused, and nothing of it is kept.
 
 Like the export, the project file holds screenshots of what was on screen, and the videos themselves: keep it as

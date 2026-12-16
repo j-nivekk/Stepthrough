@@ -8,6 +8,7 @@ import type { CandidateChanges, CandidateFrame, CandidateStatus } from '../types
 import { PhaseChoice } from './PhaseChoice';
 import { ScreenChoice, screenChoiceSummary } from './ScreenChoice';
 import { useStepNumbers, useStepPathway } from './StepNumbers';
+import { StepCardTags, StepRowTags } from './StepTags';
 import { StepTextDetails } from './StepText';
 
 /** Hover intent on a step's screenshot: wait, then the clip plays and "play from here" appears. */
@@ -602,6 +603,8 @@ export function CandidateCard({
           </div>
         ) : null}
 
+        <StepCardTags candidate={candidate} />
+
         {showAnnotation && (
           <div className="candidate-annotation-panel">
             <label className="candidate-field-group">
@@ -826,6 +829,7 @@ export function CandidateRow({
         {phases && candidate.status === 'accepted' ? (
           <PhaseChoice candidate={candidate} phases={phases.boundaries} prefix="phase: " runId={phases.runId} />
         ) : null}
+        <StepRowTags candidate={candidate} />
       </div>
       <div className="candidate-row-duration" role="cell">
         {hasFiniteNumber(onScreenMs) ? formatSeconds(onScreenMs) : '–'}

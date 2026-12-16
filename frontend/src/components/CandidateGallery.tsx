@@ -24,6 +24,7 @@ import {
 import { PhaseChoice, phaseInfoAt, type PhaseSpanInfo } from './PhaseChoice';
 import { ScreenChoice } from './ScreenChoice';
 import { useStepNumbers, useStepPathway } from './StepNumbers';
+import { StepGalleryTags } from './StepTags';
 import { CopyTextButton, StepTextBody, StepTextLayer, useStepText } from './StepText';
 
 export interface CandidateGalleryProps {
@@ -704,6 +705,8 @@ function GalleryInspector({
               value={notes}
             />
           </label>
+
+          <StepGalleryTags candidate={candidate} />
         </div>
 
         {textOpen ? (

@@ -132,6 +132,8 @@ import { PhaseNamePopover } from '../../components/PhaseNamePopover';
 import { isPopupStep, popupChange } from '../../components/ScreenChoice';
 import { ReviewCard, ReviewRow } from '../../components/ReviewSteps';
 import { StepNumbersProvider } from '../../components/StepNumbers';
+import { useCoding } from '../../components/CodingProvider';
+import { buildTagCommandHandler } from '../../lib/codingCommands';
 import type { StepMenuContext } from '../../lib/stepMenu';
 import { candidateNumber, returnLinks, reviewNumbers, START } from '../../lib/stepNumbers';
 import { useStable } from '../../lib/useStable';
@@ -369,6 +371,7 @@ export function AnalysisScreen({
   settingsFeedback,
   showPresetText,
 }: AnalysisScreenProps) {
+  const coding = useCoding();
   const [expandedTaskRunId, setExpandedTaskRunId] = useState<string | null>(null);
   const [selectedTaskRunIds, setSelectedTaskRunIds] = useState<string[]>([]);
   const [taskFilter, setTaskFilter] = useState<AnalysisTaskFilter>('all');
@@ -1217,12 +1220,24 @@ export function AnalysisScreen({
       } else if (lowerKey === 'p') {
         event.preventDefault();
         handlePlayFromHere(activeCandidate);
+      } else if (lowerKey === 't' && !event.repeat) {
+        event.preventDefault();
+        const targetIds = selectedShownCandidateIds.length > 0 ? selectedShownCandidateIds : [activeCandidate.id];
+        const anchor =
+          selectedShownCandidateIds.length > 0
+            ? document.querySelector<HTMLElement>('[data-bulk-tags]')
+            : stepLayout.view === 'gallery'
+              ? document.querySelector<HTMLElement>('.candidate-gallery-inspector [data-tag-trigger]') ??
+                document.querySelector<HTMLElement>('.candidate-gallery-inspector')
+              : document.querySelector<HTMLElement>(`#candidate-${CSS.escape(activeCandidate.id)} [data-tag-trigger]`) ??
+                document.getElementById(`candidate-${activeCandidate.id}`);
+        coding.openTagPopover(targetIds, anchor);
       }
     }
 
     window.addEventListener('keydown', handleReviewKeydown);
     return () => window.removeEventListener('keydown', handleReviewKeydown);
-  }, [activeCandidate, canReviewCandidates, filteredCandidates, previewMatchesSelectedRun, selectedCandidateIds.length, selectedRun?.summary.id, selectedRunStale, selectedShownCandidateIds, showPathway, stepLayout.view]);
+  }, [activeCandidate, canReviewCandidates, coding, filteredCandidates, previewMatchesSelectedRun, selectedCandidateIds.length, selectedRun?.summary.id, selectedRunStale, selectedShownCandidateIds, showPathway, stepLayout.view]);
 
   useEffect(() => {
     if (!previewVideoUrl) {
@@ -1251,6 +1266,13 @@ export function AnalysisScreen({
       if (isEditableElement(event.target)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === ' ') {
+        // Let Space toggle a focused checkbox or activate a focused button/disclosure instead of play/pausing video.
+        if (
+          event.target instanceof Element &&
+          event.target.closest('button, input[type="checkbox"], input[type="radio"], summary, [role="checkbox"], [role="switch"]')
+        ) {
+          return;
+        }
         event.preventDefault();
         const video = previewVideoRef.current;
         if (video) {
@@ -1875,6 +1897,7 @@ export function AnalysisScreen({
             window.setTimeout(() => document.querySelector<HTMLElement>(field)?.focus(), 0);
           }
         },
+        editTags: (candidates) => coding.openTagPopover(candidates.map((candidate) => candidate.id), at),
         jumpTo: (targetId) => activateCandidate(targetId.slice('candidate-'.length), { reveal: true }),
         toggleSelection: toggleCandidateSelection,
         invertSelection: () => setSelectedCandidateIds(invertSelection(selectedCandidateIds, shownCandidateIds)),
@@ -3494,6 +3517,24 @@ export function AnalysisScreen({
                 return `annotated ${stepName(step)}`;
               }),
           },
+          ...(() => {
+            const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
+            const selected = selectedShownCandidateIds
+              .map((id) => byId.get(id))
+              .filter((step): step is CandidateFrame => Boolean(step));
+            const tagCtx = {
+              scheme: coding.scheme,
+              selected,
+              active: activeCandidate,
+              stepName,
+              preview: previewCommandSteps,
+              tagSteps: coding.tagSteps,
+            };
+            return {
+              tag: buildTagCommandHandler('add', tagCtx),
+              untag: buildTagCommandHandler('remove', tagCtx),
+            };
+          })(),
           popup: {
             current: () => (activeCandidate && isPopupStep(activeCandidate) ? 'on' : 'off'),
             preview: () => {
@@ -4616,7 +4657,7 @@ export function AnalysisScreen({
                     </div>
                     {canReviewCandidates && (
                       <span
-                        aria-label="keyboard shortcuts: slash for commands, a to accept, r to reject, u to reset to undecided, x to select (shift+x for a range), p to play from the step, arrow keys to step, shift+F10 for a menu of every action"
+                        aria-label="keyboard shortcuts: slash for commands, a to accept, r to reject, u to reset to undecided, t to tag, x to select (shift+x for a range), p to play from the step, arrow keys to step, shift+F10 for a menu of every action"
                         className="candidate-review-key-hint"
                         title="right-click a step for a menu of every action, or one of several selected steps for all of them"
                       >
@@ -4624,6 +4665,7 @@ export function AnalysisScreen({
                         <span><span className="candidate-key-badge">a</span> accept</span>
                         <span><span className="candidate-key-badge">r</span> reject</span>
                         <span><span className="candidate-key-badge">u</span> reset</span>
+                        <span><span className="candidate-key-badge">t</span> tag</span>
                         <span><span className="candidate-key-badge">x</span> select</span>
                         <span><span className="candidate-key-badge">p</span> play</span>
                         <span><span className="candidate-key-badge">← →</span> step</span>
@@ -4710,6 +4752,16 @@ export function AnalysisScreen({
                               </span>
                               reset
                             </button>
+                            <button
+                              className="candidate-bulk-decision tags"
+                              data-bulk-tags=""
+                              disabled={bulkCandidatePending}
+                              onClick={(event) => coding.openTagPopover(selectedShownCandidateIds, event.currentTarget)}
+                              title="tag the selected steps (t)"
+                              type="button"
+                            >
+                              tags…
+                            </button>
                           </div>
                         ) : null}
                       </div>
@@ -4747,6 +4799,14 @@ export function AnalysisScreen({
                   </div>
 
                   <div className="candidate-view-controls">
+                    <button
+                      className="analysis-task-link subtle coding-scheme-toolbar-btn"
+                      onClick={coding.openSchemeDialog}
+                      title="edit the project's coding scheme"
+                      type="button"
+                    >
+                      coding scheme
+                    </button>
                     <div aria-label="step layout" className="candidate-view-switch" role="group">
                       {(['grid', 'list', 'gallery'] as const).map((view) => (
                         <button
