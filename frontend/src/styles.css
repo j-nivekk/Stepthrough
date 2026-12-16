@@ -6892,6 +6892,19 @@ button:disabled {
   height: 30px;
 }
 
+/* On the export button when the kept choice leaves something of this run out; its tooltip says what. Not beyond the
+   button's right edge, where the page ends and would cut it off. */
+.export-left-out-sign {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
 .candidate-review-nav-group {
   display: flex;
   align-items: center;

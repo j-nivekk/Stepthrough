@@ -13,6 +13,7 @@ import {
   formatLeftOut,
   isEverythingSelected,
   isTablesOnlySelected,
+  leftOutOfRun,
   leftOutParts,
   loadExportParts,
   runHasReadableText,
@@ -49,6 +50,17 @@ test('defaults, presets and include payload rules', () => {
   const none = { codebook: false, pathway: false, images: false, text: false, json: false };
   assert.deepEqual(exportIncludeForRequest(none), []);
   assert.deepEqual(leftOutParts(none), [...EXPORT_PARTS]);
+});
+
+test('leftOutOfRun names only what the run could have had', () => {
+  const bare = { hasDimensions: false, hasText: false };
+  const full = { hasDimensions: true, hasText: true };
+  assert.equal(leftOutOfRun(defaultExportParts(), full), '');
+  assert.equal(leftOutOfRun(tablesOnlyExportParts(), full), 'without screenshots, text and json');
+  assert.equal(leftOutOfRun(tablesOnlyExportParts(), bare), 'without screenshots and json');
+  const noCodebookOrText = { ...defaultExportParts(), codebook: false, text: false };
+  assert.equal(leftOutOfRun(noCodebookOrText, full), 'without codebook and text');
+  assert.equal(leftOutOfRun(noCodebookOrText, bare), '');
 });
 
 test('formatExportMessage reports left-out parts in plain British English', () => {

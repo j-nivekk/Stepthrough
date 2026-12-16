@@ -8,8 +8,9 @@ complete project files (for backup and moving projects between computers or serv
 and **tables only** switch the list quickly), and press **export zip**.
 
 Your ticks are kept in this browser and used wherever you export a run: the export menu, a task's **export**
-submenu, the menu bar, `/export`, and bulk exports under **tasks** (**select**). Whenever you leave anything out,
-the message after an export says so (for example, `exported accepted steps, without screenshots and text.`). An
+submenu, the menu bar, `/export`, and bulk exports under **tasks** (**select**). While they leave something of the
+open run out, the **export** button has a small dot, and pointing at it tells what. The message after an export says so
+too (for example, `exported accepted steps, without screenshots and text.`). An
 export is made from the task as it stands, so Stepthrough keeps only the latest of each task.
 
 You can also download two single files on request without replacing a run's latest export:

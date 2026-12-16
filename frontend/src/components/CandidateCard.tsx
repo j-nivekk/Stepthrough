@@ -4,6 +4,7 @@ import { useLive } from '../features/live/LiveProvider';
 import { candidateLabelType, transitionLabelText, type SimilarLink } from '../lib/analysis';
 import { stepEditor } from '../lib/live';
 import { formatSeconds, hasFiniteNumber, screenLinkTooltip } from '../lib/stepScores';
+import { usePressActivation } from '../lib/usePressActivation';
 import type { StepHoverState } from '../features/analysis/useHoverClips';
 import type { CandidateChanges, CandidateFrame, CandidateStatus } from '../types';
 import { PhaseChoice } from './PhaseChoice';
@@ -365,6 +366,7 @@ export function CandidateCard({
 }: CandidateCardProps) {
   const liveSlotRef = useRef<HTMLDivElement | null>(null);
   const paintedDownRef = useRef(false);
+  const pressActivation = usePressActivation(onActivate);
   const editing = useStepEditing(candidate);
   const { title, setTitle, notes, setNotes, commit: commitTextField } = useAnnotationDrafts(candidate, onUpdate, editing.lockedElsewhere);
   // The title and notes fields open only on request, so a selected card can still be just a screenshot.
@@ -393,7 +395,7 @@ export function CandidateCard({
       className={`candidate-card ${candidate.status} ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${isCrossHovered ? 'is-cross-hovered' : ''} ${compact ? 'compact' : ''} ${showAnnotation ? 'annotating' : ''}`}
       id={`candidate-${candidate.id}`}
       onClick={onActivate}
-      onFocus={onActivate}
+      {...pressActivation}
       onMouseEnter={() => onHoverChange?.(true)}
       onMouseLeave={() => onHoverChange?.(false)}
       onPointerEnter={() => onPaintEnter?.()}
@@ -641,6 +643,7 @@ export function CandidateRow({
 }: CandidateRowProps) {
   const noSlot = useRef<HTMLElement | null>(null);
   const paintedDownRef = useRef(false);
+  const pressActivation = usePressActivation(onActivate);
   const [screenChoiceOpen, setScreenChoiceOpen] = useState(false);
   const [phaseChoiceOpen, setPhaseChoiceOpen] = useState(false);
   const editing = useStepEditing(candidate);
@@ -667,7 +670,7 @@ export function CandidateRow({
       className={`candidate-row ${candidate.status} ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${isCrossHovered ? 'is-cross-hovered' : ''} ${locked ? 'edited-elsewhere' : ''}`}
       id={`candidate-${candidate.id}`}
       onClick={onActivate}
-      onFocus={onActivate}
+      {...pressActivation}
       onMouseEnter={() => onHoverChange?.(true)}
       onMouseLeave={() => onHoverChange?.(false)}
       onPointerEnter={() => onPaintEnter?.()}

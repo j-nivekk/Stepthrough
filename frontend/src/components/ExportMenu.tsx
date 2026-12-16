@@ -7,6 +7,7 @@ import {
   exportMenuScrollDelta,
   isEverythingSelected,
   isTablesOnlySelected,
+  leftOutOfRun,
   runHasReadableText,
   tablesOnlyExportParts,
   type ExportPartsSelection,
@@ -127,6 +128,7 @@ export function ExportMenu({
 
   const hasText = runHasReadableText(runText);
   const resolvedPreview = normalizeZipFilename(exportNameDraft);
+  const leftOut = leftOutOfRun(exportParts, { hasDimensions, hasText });
   const everythingSelected = isEverythingSelected(exportParts);
   const tablesOnlySelected = isTablesOnlySelected(exportParts);
   const canSubmit = !exportRunPending && (mode === 'accepted' ? canExportAccepted : canExportAll);
@@ -167,9 +169,16 @@ export function ExportMenu({
         disabled={!canExportAll || exportRunPending}
         onClick={onToggle}
         ref={triggerRef}
+        title={leftOut ? `exports ${leftOut}` : undefined}
         type="button"
       >
         {exportRunPending ? 'exporting…' : 'export'}
+        {leftOut ? (
+          <>
+            <span className="sr-only">, {leftOut}</span>
+            <span aria-hidden="true" className="export-left-out-sign" />
+          </>
+        ) : null}
       </button>
       {open ? (
         <div aria-label="export run" className="candidate-export-popover" ref={popoverRef} role="dialog">

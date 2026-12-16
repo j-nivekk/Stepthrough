@@ -154,6 +154,15 @@ export function formatLeftOut(parts: ExportPartsSelection): string {
   return `without ${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}`;
 }
 
+/** The left-out parts that this run could have had, in plain words, for the sign on the export button: an unticked
+ *  codebook or text leaves nothing out of a run without a coding scheme or without screen text. */
+export function leftOutOfRun(
+  parts: ExportPartsSelection,
+  { hasDimensions, hasText }: { hasDimensions: boolean; hasText: boolean },
+): string {
+  return formatLeftOut({ ...parts, codebook: parts.codebook || !hasDimensions, text: parts.text || !hasText });
+}
+
 export function formatExportMessage(base: string, parts: ExportPartsSelection): string {
   const leftOut = formatLeftOut(parts);
   return leftOut ? `${base}, ${leftOut}` : base;
