@@ -20,7 +20,6 @@ import {
   reconcileSavedDraft,
   splitDimensionPrefix,
   stepTagsInOrder,
-  stepTagsSummary,
   tagCommandChoices,
   tagLabel,
   tagPresence,
@@ -114,7 +113,7 @@ test('tagTooltip and dimensionTooltip include full names, tags and descriptions'
   assert.equal(tagTooltip(questionDim, questionDim.tags[0]), 'did the user finish watching the video?: yes');
 });
 
-test('tagLabel and stepTagsSummary format short names, clashes and plain dimensions', () => {
+test('tagLabel formats short names, clashes and plain dimensions', () => {
   const mixed: CodingScheme = {
     dimensions: [
       dim('d1', 'did the user finish watching the whole video?', false, [{ id: 't1', name: 'yes' }], {
@@ -156,14 +155,6 @@ test('tagLabel and stepTagsSummary format short names, clashes and plain dimensi
   assert.equal(tagLabel(clashingShort, clashingShort.dimensions[1], clashingShort.dimensions[1].tags[0]), 'was sound on?: yes');
   // A short name matching another dimension's full name also falls back to full name.
   assert.equal(tagLabel(clashingShort, clashingShort.dimensions[3], clashingShort.dimensions[3].tags[0]), 'was the post promoted?: ad');
-
-  // stepTagsSummary keeps 1.5.7 format when no dimension has a short name, and uses "; " with short names.
-  assert.equal(stepTagsSummary([]), 'none');
-  assert.equal(stepTagsSummary(groupStepTags(scheme, ['t1', 't4'])), 'reel, tap');
-  assert.equal(
-    stepTagsSummary(groupStepTags(mixed, ['t1', 't2', 't4', 't5'])),
-    'finished: yes; reel; gesture: tap, swipe',
-  );
   assert.equal(SHORT_NAME_MAX, 24);
 });
 

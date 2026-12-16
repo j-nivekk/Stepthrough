@@ -3,7 +3,6 @@ import { Fragment } from 'react';
 import {
   dimensionTooltip,
   groupStepTags,
-  stepTagsSummary,
   tagTooltip,
   type GroupedStepTags,
 } from '../lib/coding';
@@ -55,8 +54,39 @@ function StepTagChips({ groups }: { groups: readonly GroupedStepTags[] }) {
 }
 
 /**
- * Quiet tag chips and a trigger on a step card. Renders nothing at all until the project has at
- * least one dimension, so cards stay identical for researchers who do not use a coding scheme.
+ * Quiet inline "tags" trigger shown beside the step type when the project has dimensions and
+ * the step has no tags yet. Keeps cards and rows compact without an extra empty tag line.
+ */
+export function StepEmptyTagTrigger({ candidate }: { candidate: CandidateFrame }) {
+  const { scheme, hasDimensions, openTagPopover } = useCoding();
+  const called = useStepNumbers()(candidate);
+  if (!hasDimensions) return null;
+  if (groupStepTags(scheme, candidate.tags).length > 0) return null;
+
+  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
+
+  return (
+    <button
+      aria-haspopup="dialog"
+      aria-label={`add tags to ${called.name}`}
+      className="inline-link-button step-tag-trigger"
+      data-tag-trigger=""
+      onClick={(event) => {
+        stop(event);
+        openTagPopover([candidate.id], event.currentTarget);
+      }}
+      onPointerDown={stop}
+      title="add tags (t)"
+      type="button"
+    >
+      tags
+    </button>
+  );
+}
+
+/**
+ * Tag chips and "+" trigger on a step card or list row. Renders nothing until the step has tags
+ * (tagless steps use StepEmptyTagTrigger on the type line instead).
  */
 export function StepCardTags({ candidate }: { candidate: CandidateFrame }) {
   const { scheme, hasDimensions, openTagPopover } = useCoding();
@@ -64,66 +94,26 @@ export function StepCardTags({ candidate }: { candidate: CandidateFrame }) {
   if (!hasDimensions) return null;
 
   const groups = groupStepTags(scheme, candidate.tags);
-  const hasTags = groups.length > 0;
+  if (groups.length === 0) return null;
+
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
 
   return (
-    <div className={`step-card-tags ${hasTags ? 'has-tags' : 'is-empty'}`} onClick={stop} onPointerDown={stop}>
+    <div className="step-card-tags" onClick={stop} onPointerDown={stop}>
       <StepTagChips groups={groups} />
       <button
         aria-haspopup="dialog"
-        aria-label={hasTags ? `edit tags for ${called.name}` : `add tags to ${called.name}`}
-        className={`inline-link-button step-tag-trigger ${hasTags ? 'is-compact' : ''}`}
+        aria-label={`edit tags for ${called.name}`}
+        className="inline-link-button step-tag-trigger is-compact"
         data-tag-trigger=""
         onClick={(event) => {
           stop(event);
           openTagPopover([candidate.id], event.currentTarget);
         }}
-        title={hasTags ? 'edit tags (t)' : 'add tags (t)'}
+        title="edit tags (t)"
         type="button"
       >
-        {hasTags ? '+' : 'tags'}
-      </button>
-    </div>
-  );
-}
-
-/**
- * Tag trigger and chips in a list row, sitting beside stacking and phase.
- * Renders nothing until the project has at least one dimension.
- */
-export function StepRowTags({ candidate }: { candidate: CandidateFrame }) {
-  const { scheme, hasDimensions, openTagPopover } = useCoding();
-  const called = useStepNumbers()(candidate);
-  if (!hasDimensions) return null;
-
-  const groups = groupStepTags(scheme, candidate.tags);
-  const hasTags = groups.length > 0;
-  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
-  const summary = stepTagsSummary(groups);
-
-  return (
-    <div className="step-row-tags" onClick={stop} onPointerDown={stop}>
-      <button
-        aria-haspopup="dialog"
-        aria-label={`tags for ${called.name}: ${summary}`}
-        className={`inline-link-button screen-choice-trigger step-row-tags-trigger ${hasTags ? 'chosen has-tags' : ''}`}
-        data-tag-trigger=""
-        onClick={(event) => {
-          stop(event);
-          openTagPopover([candidate.id], event.currentTarget);
-        }}
-        title={hasTags ? `tags: ${summary} (t)` : 'add tags (t)'}
-        type="button"
-      >
-        <span className="screen-choice-prefix">tags:</span>
-        {hasTags ? (
-          <span className="step-row-tag-chips">
-            <StepTagChips groups={groups} />
-          </span>
-        ) : (
-          <span className="screen-choice-value">none</span>
-        )}
+        +
       </button>
     </div>
   );

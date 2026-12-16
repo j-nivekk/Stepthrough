@@ -1,7 +1,58 @@
-// Pure formatting for a step's detection scores (shown in components/StepScores.tsx).
+// Pure formatting for a step's details and detection scores (shown in components/StepScores.tsx).
 // Descriptions follow _ENGINE_NOTES in backend/app/services/export.py and the detection code.
 
-import type { CandidateFrame } from '../types';
+import type { CandidateFrame, PathwayScreen } from '../types';
+
+export interface StepDetailRow {
+  label: string;
+  value: string;
+  title: string;
+  /** Tooltip for the clickable screen value when it opens the pathway. */
+  linkTitle?: string;
+  /** True when the value opens the step's screen in the pathway. */
+  opensPathway?: boolean;
+  tone?: 'accepted' | 'rejected';
+}
+
+export interface StepDetailContext {
+  /** Immutable detector number when the step is accepted (from reviewNumbers). */
+  candidateIndex?: number;
+  /** Pathway screen this accepted step belongs to, if the pathway is ready. */
+  screen?: Pick<PathwayScreen, 'index' | 'title'>;
+}
+
+/** Identity rows shown above the detection scores in the step details popover. */
+export function stepDetailRows(
+  candidate: Pick<CandidateFrame, 'status'>,
+  context: StepDetailContext = {},
+): StepDetailRow[] {
+  const rows: StepDetailRow[] = [
+    {
+      label: 'status',
+      value: candidate.status,
+      title: 'review decision for this step',
+      ...(candidate.status === 'accepted' || candidate.status === 'rejected' ? { tone: candidate.status } : {}),
+    },
+  ];
+  if (candidate.status === 'accepted' && context.candidateIndex !== undefined) {
+    rows.push({
+      label: 'candidate',
+      value: String(context.candidateIndex),
+      title: 'fixed detector number that stays the same when other steps are rejected',
+    });
+  }
+  if (candidate.status === 'accepted' && context.screen) {
+    const extra = context.screen.title !== `Screen ${context.screen.index}` ? `, ${context.screen.title}` : '';
+    rows.push({
+      label: 'screen',
+      value: String(context.screen.index),
+      title: 'screen in the pathway, click to open',
+      linkTitle: `screen ${context.screen.index}${extra} in the pathway, click to open`,
+      opensPathway: true,
+    });
+  }
+  return rows;
+}
 
 export interface StepScoreRow {
   label: string;

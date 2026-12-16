@@ -603,7 +603,7 @@ function GalleryInspector({
             <strong className="candidate-title">{name}</strong>
             {pathwayScreen ? (
               <button
-                className="candidate-screen-badge"
+                className="inline-link-button candidate-screen-link"
                 onClick={() => showInPathway?.(candidate.id)}
                 title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
                 type="button"
@@ -613,7 +613,7 @@ function GalleryInspector({
             ) : null}
             {candidateLabel ? (
               <span
-                className="candidate-code-badge"
+                className="candidate-code-text"
                 title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
               >
                 {candidateLabel}

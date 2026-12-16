@@ -162,7 +162,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'steps', verb: 'open', object: 'steps', former: ['steps'], group: 'pathway', summary: 'the steps of this run' },
   { id: 'pathway', verb: 'open', object: 'pathway', former: ['pathway'], group: 'steps', summary: 'the pathway of this run' },
   { id: 'phases', verb: 'open', object: 'phases', former: ['phases'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'the list of phases' },
-  { id: 'scores', verb: 'open', object: 'scores', group: 'steps', place: 'in the steps of a finished run', summary: 'the detection scores of the active step' },
+  { id: 'scores', verb: 'open', object: 'step details', also: ['scores'], group: 'steps', place: 'in the steps of a finished run', summary: 'the details and detection scores of the active step' },
   { id: 'run', verb: 'open', object: 'run', former: ['run'], group: 'analysis', place: 'with a run of the video', summary: 'a run of the video', arg: { label: 'number or name', kind: 'choice', choices: ['next', 'previous'] } },
   { id: 'details', verb: 'open', object: 'task details', also: ['details'], group: 'analysis', place: 'with a run of the video', summary: 'the details of a run in the tasks list', arg: { label: 'run', kind: 'choice', optional: true } },
   { id: 'video', verb: 'open', object: 'video', former: ['video'], group: 'analysis', summary: 'a video of the project', arg: { label: 'name', kind: 'choice' } },

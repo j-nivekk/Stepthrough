@@ -117,21 +117,6 @@ export function tagLabel(
   return shared ? `${dimension.name}: ${tag.name}` : tag.name;
 }
 
-/** Plain-text summary of a step's grouped tags for aria-label and title (e.g. `finished: yes; reel; gesture: tap, swipe`). */
-export function stepTagsSummary(groups: readonly GroupedStepTags[]): string {
-  if (!groups.length) return 'none';
-  const anyShort = groups.some(({ dimension }) => Boolean(dimension.short_name));
-  if (!anyShort) {
-    return groups.flatMap(({ tags }) => tags.map((tag) => tag.name)).join(', ');
-  }
-  return groups
-    .map(({ dimension, tags }) => {
-      const names = tags.map((tag) => tag.name).join(', ');
-      return dimension.short_name ? `${dimension.short_name}: ${names}` : names;
-    })
-    .join('; ');
-}
-
 /** Whether a tag is on all, some, or none of the given steps. */
 export function tagPresence(
   steps: ReadonlyArray<Pick<CandidateFrame, 'tags'>>,

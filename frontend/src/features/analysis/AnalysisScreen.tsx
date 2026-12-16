@@ -3636,7 +3636,7 @@ export function AnalysisScreen({
               untag: buildTagCommandHandler('remove', tagCtx),
               scores: {
                 check: () => (activeCandidate ? null : 'no step is active'),
-                describe: () => (activeCandidate ? `scores of ${stepName(activeCandidate)}` : null),
+                describe: () => (activeCandidate ? `details of ${stepName(activeCandidate)}` : null),
                 preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
                 run: () =>
                   withActive((step) => {
@@ -5011,7 +5011,7 @@ export function AnalysisScreen({
                         <span className="sr-only">screenshot</span>
                       </span>
                       <span className="candidate-row-step" role="columnheader">step</span>
-                      <span className="candidate-row-label" role="columnheader">label, screen</span>
+                      <span className="candidate-row-label" role="columnheader">{coding.hasDimensions ? 'label, tags' : 'label'}</span>
                       <span className="candidate-row-duration" role="columnheader">on screen</span>
                       <span className="candidate-row-title" role="columnheader">title</span>
                       <span className="candidate-row-notes" role="columnheader">notes</span>

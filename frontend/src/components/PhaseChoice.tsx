@@ -33,6 +33,7 @@ export function PhaseChoice({
   phases,
   prefix,
   icon,
+  onOpenChange,
 }: {
   candidate: CandidateFrame;
   runId: string;
@@ -41,6 +42,8 @@ export function PhaseChoice({
   prefix?: string;
   /** Compact icon shown in narrow cards when the text heading collapses. */
   icon?: ReactNode;
+  /** Called when the choice popover opens or closes (keeps host row controls mounted while open). */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const numberOf = useStepNumbers();
@@ -55,6 +58,15 @@ export function PhaseChoice({
   const shellRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+    return () => {
+      if (open) onOpenChangeRef.current?.(false);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

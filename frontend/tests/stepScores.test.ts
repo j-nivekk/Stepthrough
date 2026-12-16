@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { formatSeconds, stepScoreRows } from '../src/lib/stepScores';
+import { formatSeconds, stepDetailRows, stepScoreRows } from '../src/lib/stepScores';
 import type { CandidateFrame } from '../src/types';
 
 function candidate(more: Partial<CandidateFrame> = {}): CandidateFrame {
@@ -132,4 +132,63 @@ test('stepScoreRows omits text when not read, omits grouped when 1, and uses dwe
   );
   assert.ok(singleGrouped.some((row) => row.label === 'on screen' && row.value === '2.5 s'));
   assert.ok(!singleGrouped.some((row) => row.label === 'grouped'));
+});
+
+test('stepDetailRows lists status, candidate and screen only where they apply', () => {
+  const acceptedFull = stepDetailRows(candidate({ status: 'accepted' }), {
+    candidateIndex: 2,
+    screen: { index: 3, title: 'Home' },
+  });
+  assert.deepEqual(
+    acceptedFull.map(({ label, value, opensPathway, tone }) => ({ label, value, opensPathway, tone })),
+    [
+      { label: 'status', value: 'accepted', opensPathway: undefined, tone: 'accepted' },
+      { label: 'candidate', value: '2', opensPathway: undefined, tone: undefined },
+      { label: 'screen', value: '3', opensPathway: true, tone: undefined },
+    ],
+  );
+  assert.equal(acceptedFull[2].linkTitle, 'screen 3, Home in the pathway, click to open');
+
+  // Default screen title does not repeat "Screen 3".
+  const defaultTitle = stepDetailRows(candidate({ status: 'accepted' }), {
+    candidateIndex: 5,
+    screen: { index: 3, title: 'Screen 3' },
+  });
+  assert.equal(defaultTitle[2].linkTitle, 'screen 3 in the pathway, click to open');
+
+  // Accepted step without pathway screen or candidate index omits those rows.
+  assert.deepEqual(
+    stepDetailRows(candidate({ status: 'accepted' }), { candidateIndex: 4 }).map(({ label, value }) => [label, value]),
+    [
+      ['status', 'accepted'],
+      ['candidate', '4'],
+    ],
+  );
+  assert.deepEqual(
+    stepDetailRows(candidate({ status: 'accepted' })).map(({ label, value }) => [label, value]),
+    [['status', 'accepted']],
+  );
+
+  // Pending and rejected steps never show candidate or screen rows, even if context is passed.
+  const rejected = stepDetailRows(candidate({ status: 'rejected' }), {
+    candidateIndex: 9,
+    screen: { index: 1, title: 'Screen 1' },
+  });
+  assert.deepEqual(
+    rejected.map(({ label, value, tone }) => ({ label, value, tone })),
+    [{ label: 'status', value: 'rejected', tone: 'rejected' }],
+  );
+
+  const pending = stepDetailRows(candidate({ status: 'pending' }), { candidateIndex: 9 });
+  assert.deepEqual(
+    pending.map(({ label, value, tone }) => ({ label, value, tone })),
+    [{ label: 'status', value: 'pending', tone: undefined }],
+  );
+
+  for (const row of [...acceptedFull, ...rejected, ...pending]) {
+    assert.ok(row.title.length > 0, `missing title for ${row.label}`);
+    assert.equal(row.title, row.title.toLowerCase(), `title should be lowercase: ${row.title}`);
+    assert.ok(!row.title.includes('—'), `no em dashes in ${row.title}`);
+    assert.ok(!row.title.includes('·'), `no middle dots in ${row.title}`);
+  }
 });

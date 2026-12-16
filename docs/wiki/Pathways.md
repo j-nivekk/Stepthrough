@@ -51,7 +51,7 @@ correct it.
 ## Correcting the pathway
 
 **When the pathway gets it wrong**, correct it on the step itself, under **steps**. Each step has a **screen**
-choice (under **annotate** on a card, or in the **label, screen** column of the list):
+choice (under **annotate** on a card, or in the **label** column on the active row of the list):
 
 - **automatic** leaves the step where the rules above put it;
 - **a new screen** gives the step a box of its own, for two pages that look alike and were taken for one;
@@ -116,7 +116,7 @@ boxes or the step a phase starts with and choose **phase…**, or click **phases
 opens beside it with the phases named so far: **add a phase** asks for a name and the steps it runs from and to,
 and clicking a phase (in that panel, or its bracket in the chart) lets you change or remove it. Phase changes are
 taken back with **⌘Z** like the others, unless someone else has changed the phases since. In the step list, every accepted step has a **phase** choice
-too (under **annotate** on a card, or in the **label, screen** column of the list): one of the phases named so
+too (under **annotate** on a card, or in the **label** column on the active row of the list): one of the phases named so
 far, a new one, or none. A header above the first step of each phase gives its name, its stretch of the recording and
 how many accepted steps it holds; a dashed one marks where the steps go on outside every phase. A step can be in one phase at most: a phase that takes steps from another says so before
 you add it. The figure draws each phase as a bracket over the screens it reaches first, with its name, how many

@@ -9047,11 +9047,11 @@ button:disabled {
      heading row, whose cells are mostly empty, divides the width the same way as the rows below it. */
   display: grid;
   grid-template-columns:
-    18px var(--candidate-thumb-width) 76px minmax(110px, 0.8fr) 64px
-    minmax(140px, 1.3fr) minmax(140px, 1.3fr) calc(3 * 28px + 2 * 6px);
+    18px var(--candidate-thumb-width) 84px minmax(190px, 1.3fr) 58px
+    minmax(130px, 1.1fr) minmax(130px, 1.3fr) calc(3 * 28px + 2 * 6px);
   grid-template-areas: 'select thumb step label duration title notes actions';
   align-items: center;
-  column-gap: 14px;
+  column-gap: 12px;
   padding: 6px 10px;
   background: var(--analysis-surface-soft);
   min-width: 0;
@@ -9137,15 +9137,21 @@ button:disabled {
 
 .candidate-row-step-head {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: baseline;
+  flex-wrap: nowrap;
   gap: 5px;
+  min-width: 0;
 }
 
 .candidate-row-step strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ink);
   font-size: 14px;
   font-weight: 400;
+  line-height: 1.2;
 }
 
 /* A candidate that is no step (yet), where accepted steps are shown by their number alone. */
@@ -9166,6 +9172,28 @@ button:disabled {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+  min-width: 0;
+}
+
+.candidate-row-label-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 3px;
+  min-width: 0;
+}
+
+.candidate-row-label-head:empty {
+  display: none;
+}
+
+.candidate-row-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  row-gap: 4px;
   min-width: 0;
 }
 
@@ -9199,9 +9227,13 @@ button:disabled {
   gap: 6px;
 }
 
-.candidate-row.accepted .candidate-row-actions,
-.candidate-row.rejected .candidate-row-actions {
-  opacity: 0.7;
+@media (max-width: 1060px) {
+  .candidate-row {
+    grid-template-columns:
+      18px var(--candidate-thumb-width) 82px minmax(140px, 1.3fr) 58px
+      minmax(100px, 1.1fr) minmax(100px, 1.3fr) calc(3 * 28px + 2 * 6px);
+    column-gap: 10px;
+  }
 }
 
 @media (max-width: 900px) {
@@ -9353,7 +9385,8 @@ button:disabled {
   .hover-waiting > .candidate-hover-progress,
   .candidate-live-video,
   .candidate-card,
-  .candidate-row {
+  .candidate-row,
+  .candidate-decision-button {
     transition: none;
   }
 
@@ -9411,11 +9444,6 @@ button:disabled {
   border-radius: 0;
 }
 
-.candidate-card.accepted .candidate-overlay-actions,
-.candidate-card.rejected .candidate-overlay-actions {
-  opacity: 0.7;
-}
-
 .candidate-timecode {
   display: inline-flex;
   align-items: center;
@@ -9461,6 +9489,8 @@ button:disabled {
 }
 
 .candidate-heading-copy {
+  flex: 1 1 auto;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -9470,16 +9500,30 @@ button:disabled {
 .candidate-heading-meta {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  column-gap: 8px;
+  row-gap: 3px;
   flex-wrap: wrap;
+}
+
+.candidate-heading-meta:empty {
+  display: none;
+}
+
+.candidate-card .candidate-heading-meta {
+  justify-content: space-between;
 }
 
 .candidate-title-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+}
+
+.candidate-card .candidate-title-row {
+  justify-content: space-between;
+  flex-wrap: nowrap;
 }
 
 .candidate-title {
@@ -9489,45 +9533,54 @@ button:disabled {
   line-height: 1.2;
 }
 
-.candidate-screen-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  border: 1px solid rgba(var(--ink-rgb), 0.22);
-  border-radius: 999px;
-  background: rgba(var(--ink-rgb), 0.04);
-  color: rgba(var(--ink-rgb), 0.78);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1;
+.candidate-card .candidate-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-link-button.candidate-screen-link {
+  flex: none;
+  color: rgba(var(--ink-rgb), 0.6);
+  font-size: 11px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--motion-fast) var(--ease-out),
-    border-color var(--motion-fast) var(--ease-out),
-    color var(--motion-fast) var(--ease-out);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-.candidate-screen-badge:hover,
-.candidate-screen-badge:focus-visible {
-  background: rgba(var(--ink-rgb), 0.11);
-  border-color: rgba(var(--ink-rgb), 0.45);
+.inline-link-button.candidate-screen-link:hover,
+.inline-link-button.candidate-screen-link:focus-visible {
   color: var(--ink);
-  outline: none;
 }
 
-.candidate-code-badge {
+.candidate-card .candidate-screen-link,
+.candidate-row .candidate-screen-link {
+  display: none;
+}
+
+.candidate-card:hover .candidate-screen-link,
+.candidate-card:focus-within .candidate-screen-link,
+.candidate-card.active .candidate-screen-link,
+.candidate-row:hover .candidate-screen-link,
+.candidate-row:focus-within .candidate-screen-link,
+.candidate-row.active .candidate-screen-link {
   display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 3px;
-  background: rgba(var(--ink-rgb), 0.07);
-  color: rgba(var(--ink-rgb), 0.68);
-  font-size: 10.5px;
-  line-height: 1;
+}
+
+@media (hover: none) {
+  .candidate-card:hover:not(.active):not(:focus-within) .candidate-screen-link,
+  .candidate-row:hover:not(.active):not(:focus-within) .candidate-screen-link {
+    display: none;
+  }
+}
+
+.candidate-code-text {
+  color: rgba(var(--ink-rgb), 0.6);
+  font-size: 11px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -9567,10 +9620,33 @@ button:disabled {
   color: #fff;
   opacity: 0.82;
   cursor: pointer;
+  transition: opacity var(--motion-fast) var(--ease-out);
 }
 
 .candidate-decision-button.active {
   opacity: 1;
+}
+
+.candidate-card.accepted .candidate-decision-button:not(.active),
+.candidate-card.rejected .candidate-decision-button:not(.active),
+.candidate-row.accepted .candidate-decision-button:not(.active),
+.candidate-row.rejected .candidate-decision-button:not(.active) {
+  opacity: 0.35;
+}
+
+.candidate-card.accepted:hover .candidate-decision-button:not(.active),
+.candidate-card.accepted:focus-within .candidate-decision-button:not(.active),
+.candidate-card.accepted.active .candidate-decision-button:not(.active),
+.candidate-card.rejected:hover .candidate-decision-button:not(.active),
+.candidate-card.rejected:focus-within .candidate-decision-button:not(.active),
+.candidate-card.rejected.active .candidate-decision-button:not(.active),
+.candidate-row.accepted:hover .candidate-decision-button:not(.active),
+.candidate-row.accepted:focus-within .candidate-decision-button:not(.active),
+.candidate-row.accepted.active .candidate-decision-button:not(.active),
+.candidate-row.rejected:hover .candidate-decision-button:not(.active),
+.candidate-row.rejected:focus-within .candidate-decision-button:not(.active),
+.candidate-row.rejected.active .candidate-decision-button:not(.active) {
+  opacity: 0.82;
 }
 
 .candidate-decision-button.accepted {
@@ -14597,6 +14673,10 @@ button:disabled {
 }
 
 .inline-link-button.step-tag-trigger.is-compact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
   padding: 0 5px;
   border-radius: 3px;
   text-decoration: none;
@@ -14619,49 +14699,9 @@ button:disabled {
   line-height: 1.4;
 }
 
-.candidate-card.compact:not(.active):not(:hover):not(:focus-within) .step-card-tags.is-empty {
-  opacity: 0.55;
-}
-
-.step-row-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-}
-
-.inline-link-button.step-row-tags-trigger {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  text-align: left;
-  border-radius: 3px;
-  padding: 2px 5px;
-  margin: -2px -5px;
-  max-width: calc(100% + 10px); /* as much as the margins take, or "tags: none" breaks in two */
-  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
-}
-
-.inline-link-button.step-row-tags-trigger.has-tags:hover,
-.inline-link-button.step-row-tags-trigger.has-tags:focus-visible {
-  background: rgba(var(--ink-rgb), 0.06);
-  color: var(--ink);
-}
-
-.inline-link-button.step-row-tags-trigger.has-tags:hover .step-tag-chip,
-.inline-link-button.step-row-tags-trigger.has-tags:focus-visible .step-tag-chip {
-  background: rgba(var(--ink-rgb), 0.13);
-  color: var(--ink);
-}
-
-.inline-link-button.step-row-tags-trigger.has-tags:hover .step-tag-dim,
-.inline-link-button.step-row-tags-trigger.has-tags:focus-visible .step-tag-dim {
-  color: rgba(var(--ink-rgb), 0.72);
-}
-
-/* The chips follow "tags:" on its own line and wrap one by one. */
-.step-row-tag-chips {
-  display: contents;
+.candidate-card.compact .inline-link-button.step-tag-trigger.is-compact {
+  min-width: 16px;
+  padding: 0 4px;
 }
 
 .candidate-gallery-tags-group {
@@ -14734,6 +14774,31 @@ button:disabled {
   font-variant-numeric: tabular-nums;
   text-align: right;
   color: var(--ink);
+}
+
+.step-scores-value.candidate-status-copy {
+  line-height: 1.35;
+}
+
+.step-scores-divider {
+  border: none;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.12);
+  margin: 2px 0;
+}
+
+.inline-link-button.step-details-link {
+  font-weight: 600;
+  font-size: inherit;
+  line-height: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.inline-link-button.step-details-link:hover,
+.inline-link-button.step-details-link:focus-visible {
+  color: var(--accent-strong);
 }
 
 /* TagChoice floating popover (extends .screen-choice-popover). */
@@ -15488,20 +15553,8 @@ button:disabled {
   color: rgba(242, 240, 236, 0.68);
 }
 
-[data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:hover,
-[data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-[data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:hover .step-tag-chip,
-[data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:focus-visible .step-tag-chip {
-  background: rgba(255, 255, 255, 0.16);
-  color: var(--ink);
-}
-
-[data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:hover .step-tag-dim,
-[data-theme="dark"] .inline-link-button.step-row-tags-trigger.has-tags:focus-visible .step-tag-dim {
-  color: rgba(242, 240, 236, 0.78);
+[data-theme="dark"] .step-scores-divider {
+  border-top-color: rgba(255, 255, 255, 0.12);
 }
 
 [data-theme="dark"] .candidate-gallery-tags-box {

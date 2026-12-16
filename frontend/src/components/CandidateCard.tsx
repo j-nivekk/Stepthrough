@@ -9,7 +9,7 @@ import type { CandidateChanges, CandidateFrame, CandidateStatus } from '../types
 import { PhaseChoice } from './PhaseChoice';
 import { ScreenChoice, screenChoiceSummary } from './ScreenChoice';
 import { useStepNumbers, useStepPathway } from './StepNumbers';
-import { StepCardTags, StepRowTags } from './StepTags';
+import { StepCardTags, StepEmptyTagTrigger } from './StepTags';
 import { StepTextDetails } from './StepText';
 
 /** Hover intent on a step's screenshot: wait, then the clip plays and "play from here" appears. */
@@ -79,6 +79,19 @@ export function hoverHandlers(hover: StepHoverProps | undefined, slot: { current
     },
     onMouseLeave: () => hover.onLeave(),
   };
+}
+
+/** Plain tooltip for a step's name on cards and rows: name, status, and (when present) candidate and screen. */
+function stepHeadingTitle(
+  name: string,
+  status: CandidateStatus,
+  candidateIndex: number | undefined,
+  screenIndex: number | undefined,
+): string {
+  const parts = [name, status];
+  if (candidateIndex !== undefined) parts.push(`candidate ${candidateIndex}`);
+  if (screenIndex !== undefined) parts.push(`screen ${screenIndex}`);
+  return parts.join(', ');
 }
 
 /** The step's label with its legend colour, plus how many screens a typing step grouped. */
@@ -363,10 +376,13 @@ export function CandidateCard({
   const { screenOf, showInPathway } = useStepPathway();
   const called = numberOf(candidate);
   const pathwayScreen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
-  const candidateLabel =
-    candidate.status === 'accepted' && (isActive || isSelected) && called.candidateIndex !== undefined
-      ? `candidate ${called.candidateIndex}`
-      : null;
+  const fullName = `${candidate.candidate_origin === 'manual' ? 'manual ' : ''}${called.name}`;
+  const headingTitle = stepHeadingTitle(
+    fullName,
+    candidate.status,
+    candidate.status === 'accepted' ? called.candidateIndex : undefined,
+    pathwayScreen?.index,
+  );
   const screenSummary = screenChoiceSummary(candidate, steps, numberOf);
 
   const imageAspectRatio =
@@ -441,36 +457,28 @@ export function CandidateCard({
         <div className="candidate-headline">
           <div className="candidate-heading-copy">
             <div className="candidate-title-row">
-              <strong className="candidate-title">
-                {candidate.candidate_origin === 'manual' ? 'manual ' : ''}
-                {called.name}
+              <strong className="candidate-title" title={headingTitle}>
+                {fullName}
               </strong>
+              <span className="sr-only">{candidate.status}</span>
               {pathwayScreen ? (
                 <button
-                  className="candidate-screen-badge"
+                  className="inline-link-button candidate-screen-link"
                   onClick={(event) => {
                     event.stopPropagation();
                     showInPathway?.(candidate.id);
                   }}
+                  onPointerDown={(event) => event.stopPropagation()}
                   title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
                   type="button"
                 >
                   screen {pathwayScreen.index}
                 </button>
               ) : null}
-              {candidateLabel ? (
-                <span
-                  className="candidate-code-badge"
-                  title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
-                >
-                  {candidateLabel}
-                </span>
-              ) : null}
             </div>
             <div className="candidate-heading-meta">
-              <span className={`candidate-status-copy ${candidate.status}`}>{candidate.status}</span>
-              {candidate.candidate_origin === 'manual' ? <span className="candidate-origin-copy">manual</span> : null}
               <CandidateLabel candidate={candidate} />
+              <StepEmptyTagTrigger candidate={candidate} />
             </div>
           </div>
         </div>
@@ -633,14 +641,22 @@ export function CandidateRow({
 }: CandidateRowProps) {
   const noSlot = useRef<HTMLElement | null>(null);
   const paintedDownRef = useRef(false);
+  const [screenChoiceOpen, setScreenChoiceOpen] = useState(false);
+  const [phaseChoiceOpen, setPhaseChoiceOpen] = useState(false);
   const editing = useStepEditing(candidate);
-  const called = useStepNumbers()(candidate);
+  const numberOf = useStepNumbers();
+  const called = numberOf(candidate);
   const { screenOf, showInPathway } = useStepPathway();
   const pathwayScreen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
-  const candidateLabel =
-    candidate.status === 'accepted' && (isActive || isSelected) && called.candidateIndex !== undefined
-      ? `candidate ${called.candidateIndex}`
-      : null;
+  const fullName = `${candidate.candidate_origin === 'manual' ? 'manual ' : ''}${called.name}`;
+  const headingTitle = stepHeadingTitle(
+    fullName,
+    candidate.status,
+    candidate.status === 'accepted' ? called.candidateIndex : undefined,
+    pathwayScreen?.index,
+  );
+  const screenSummary = screenChoiceSummary(candidate, steps, numberOf);
+  const showChoices = isActive || screenChoiceOpen || phaseChoiceOpen;
   const locked = editing.lockedElsewhere;
   const { title, setTitle, notes, setNotes, commit } = useAnnotationDrafts(candidate, onUpdate, locked);
   const onScreenMs = candidate.score_breakdown?.dwell_after_ms;
@@ -700,36 +716,33 @@ export function CandidateRow({
       </div>
       <div className="candidate-row-step" role="cell">
         <div className="candidate-row-step-head">
-          <strong className={candidate.status === 'accepted' ? '' : 'is-candidate'} title={called.name}>
+          <strong className={candidate.status === 'accepted' ? '' : 'is-candidate'} title={headingTitle}>
             {candidate.candidate_origin === 'manual' ? 'manual ' : ''}
             {candidate.status === 'accepted' ? called.number : called.name}
           </strong>
+          <span className="sr-only">{candidate.status}</span>
           {pathwayScreen ? (
             <button
-              className="candidate-screen-badge"
+              className="inline-link-button candidate-screen-link"
               onClick={(event) => {
                 stop(event);
                 showInPathway?.(candidate.id);
               }}
+              onPointerDown={stop}
               title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
               type="button"
             >
               screen {pathwayScreen.index}
             </button>
           ) : null}
-          {candidateLabel ? (
-            <span
-              className="candidate-code-badge"
-              title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
-            >
-              {candidateLabel}
-            </span>
-          ) : null}
         </div>
         <span>{candidate.timestamp_tc}</span>
       </div>
       <div className="candidate-row-label" role="cell">
-        <CandidateLabel candidate={candidate} />
+        <div className="candidate-row-label-head">
+          <CandidateLabel candidate={candidate} />
+          <StepEmptyTagTrigger candidate={candidate} />
+        </div>
         {similarLink && onJumpToSimilar ? (
           <button
             className="inline-link-button candidate-similarity-link"
@@ -744,11 +757,31 @@ export function CandidateRow({
           </button>
         ) : null}
         {backLink && onJumpBack ? <BackLink link={backLink} onJump={onJumpBack} /> : null}
-        <ScreenChoice candidate={candidate} onUpdate={onUpdate} prefix="stacking: " steps={steps} />
-        {phases && candidate.status === 'accepted' ? (
-          <PhaseChoice candidate={candidate} phases={phases.boundaries} prefix="phase: " runId={phases.runId} />
+        <StepCardTags candidate={candidate} />
+        {showChoices ? (
+          <div className="candidate-row-choices">
+            <ScreenChoice
+              candidate={candidate}
+              onOpenChange={setScreenChoiceOpen}
+              onUpdate={onUpdate}
+              prefix="stacking: "
+              steps={steps}
+            />
+            {phases && candidate.status === 'accepted' ? (
+              <PhaseChoice
+                candidate={candidate}
+                onOpenChange={setPhaseChoiceOpen}
+                phases={phases.boundaries}
+                prefix="phase: "
+                runId={phases.runId}
+              />
+            ) : null}
+          </div>
+        ) : screenSummary ? (
+          <div className="candidate-secondary-row candidate-screen-summary" title="your choice for the pathway">
+            stacking: {screenSummary}
+          </div>
         ) : null}
-        <StepRowTags candidate={candidate} />
       </div>
       <div className="candidate-row-duration" role="cell">
         {hasFiniteNumber(onScreenMs) ? formatSeconds(onScreenMs) : '–'}

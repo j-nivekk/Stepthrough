@@ -286,18 +286,18 @@ test('tags… appears in the menu for one step and for several selected steps', 
   assert.deepEqual(choose(severalItems, 'tags…'), [['editTags', [steps[0], steps[1]]]]);
 });
 
-test('scores… appears right after open screenshot for one step, and never for several', () => {
+test('details… appears right after open screenshot for one step, and never for several', () => {
   const steps = [step(1), step(2), step(3)];
   const oneCtx = context(steps, 'c2', [], {
     actions: { ...context(steps, 'c2').actions, openScores: note('openScores') },
   });
   const oneItems = stepMenuItems(oneCtx);
   const oneLabels = labels(oneItems);
-  assert.equal(oneLabels[oneLabels.indexOf('open screenshot') + 1], 'scores…');
-  assert.deepEqual(choose(oneItems, 'scores…'), [['openScores', 'c2']]);
+  assert.equal(oneLabels[oneLabels.indexOf('open screenshot') + 1], 'details…');
+  assert.deepEqual(choose(oneItems, 'details…'), [['openScores', 'c2']]);
 
   const severalCtx = context(steps, 'c2', ['c1', 'c2'], {
     actions: { ...context(steps, 'c2', ['c1', 'c2']).actions, openScores: note('openScores') },
   });
-  assert.ok(!labels(stepMenuItems(severalCtx)).includes('scores…'));
+  assert.ok(!labels(stepMenuItems(severalCtx)).includes('details…'));
 });

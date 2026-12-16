@@ -111,7 +111,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/open steps` | - | - | switch from the pathway to the steps view | pathway |
 | `/open pathway` | - | - | switch from the steps view to the pathway | steps |
 | `/open phases` | - | - | open the list of phases | pathway (with accepted steps) |
-| `/open scores` | - | - | show the detection scores of the active step | steps |
+| `/open step details` | - | - | show the details and detection scores of the active step (also `/open scores`) | steps |
 | `/open run` | - | `‹number or name›` | open a run of the selected video by number or name, or `next` / `previous` | analysis page (with runs) |
 | `/open task details` | - | `[‹run›]` | show or hide the details of a run in the tasks list (also `/open details`; omit for the open run) | analysis page (with runs) |
 | `/open video` | - | `‹name›` | select a video in the project | analysis page |

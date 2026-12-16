@@ -39,15 +39,15 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | select several steps | tick or drag across their boxes; shift-click a box (or shift/⌘/ctrl-click thumbnails in gallery view) to select a range or toggle items. **select all**, **clear** and **invert** above the steps act on the steps shown, as does the box above the list; `x` (and `shift+x`) does the same for the step in focus |
 | accept, reject or reset many steps at once | select them, then **accept**, **reject** or **reset** next to how many are selected. Steps that are so already are left as they are, and the selection stays, so a mistaken choice can be put right at once |
 | do any of this from a menu | right-click a step, in any of the three views (or `shift+F10` for the step in focus). On one of several selected steps, the menu is for all of them |
-| see the detection scores of a step | right-click the step and choose **scores...**, or run `/open scores` in the command bar |
+| see the details and detection scores of a step | right-click the step and choose **details...**, or run `/open step details` (or `/open scores`) in the command bar |
 | read the text on a screen | **text** on a card or beside the screenshot in the gallery view, once it has been read (see [Text recognition (OCR)](Text-Recognition.md)) |
 | show only the steps with certain words on the screen | **find text**, beside **export** |
 | go to an earlier visit of the same screen | **similar to step N** (the same picture) or **same screen as step N** (scrolled, or with something changed) |
 | go to the screen someone went back to | **then back to step N**, on a step you said so of |
 | say that someone went back to an earlier screen where no step shows it | right-click the step they went back after, **return to** (see [Pathways](Pathways.md)) |
-| say which screen a step shows in the pathway | **stacking** under **annotate** on a card, in the **label, screen** column of the list, or in the gallery inspector |
+| say which screen a step shows in the pathway | **stacking** under **annotate** on a card, on the active step in the list, or in the gallery inspector |
 
-The menu of one step decides on it, plays it, opens its screenshot, its detection scores (**scores...**) or its notes, and says where it goes in the pathway:
+The menu of one step decides on it, plays it, opens its screenshot, its details and detection scores (**details...**) or its notes, and says where it goes in the pathway:
 **stacking**, **a pop-up**, **phase**, **return to**. **tags...** opens its tags. The menu of several selected steps (it says how many) has the same for all of them
 at once. **accept 3 of 5** changes the three that are not accepted yet. **stacking** makes them **all the same** screen as
 the first of them, **each a new screen**, or **automatic** again. **phase** takes in every step from the first accepted one
@@ -57,6 +57,12 @@ on a step outside the selection is about that step only, and the selection stays
 An accepted step has the number it has in the pathway and the export, **step 5**; a screenshot you have not accepted
 is a **candidate**, numbered in the order it was found. So rejecting a candidate leaves no gap: the steps after it
 count on. The opening screen is **start**.
+
+At rest, a card shows the screenshot, the step's name, its type, any notes and its tags; the decision buttons and card
+colour mark whether it is accepted, rejected or pending. Pointing at or selecting a step reveals its **screen N** link
+to the pathway (and, in the list, its **stacking** and **phase** controls on the active step; a stacking set by hand
+always stays visible). The step's status, candidate number, pathway screen and detection scores are together in
+**details...**, and written out in full in the gallery inspector.
 
 ## Coding steps
 

@@ -316,6 +316,8 @@ test('phrases, singular/plural objects, verb aliases, bare objects and single-co
   // New commands
   assert.equal(parseLine('/open task details 2').spec?.id, 'details');
   assert.equal(parseLine('/open details 2').spec?.id, 'details');
+  assert.equal(parseLine('/open step details').spec?.id, 'scores');
+  assert.equal(parseLine('/open scores').spec?.id, 'scores');
   assert.equal(parseLine('/show in steps').spec?.id, 'showsteps');
   assert.equal(parseLine('/show in pathway').spec?.id, 'showpathway');
   assert.equal(parseLine('/edit steps').spec?.id, 'editsteps');
@@ -981,6 +983,7 @@ test('coding scheme commands parse, complete tags and dimensions, preview steps 
   assert.equal(parseLine('/tag reel').arg, 'reel');
   assert.equal(parseLine('/tag').spec?.id, 'tag');
   assert.equal(parseLine('/tag').arg, '');
+  assert.equal(parseLine('/open step details').spec?.id, 'scores');
   assert.equal(parseLine('/open scores').spec?.id, 'scores');
   assert.equal(parseLine('/untag type of post: other').spec?.id, 'untag');
   assert.equal(parseLine('/untag type of post: other').arg, 'type of post: other');
