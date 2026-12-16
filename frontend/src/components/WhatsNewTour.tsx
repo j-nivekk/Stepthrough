@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom';
 
 /** The version whose changes the tour shows: it opens once per browser for each. */
-export const WHATS_NEW_VERSION = '1.5.7';
+export const WHATS_NEW_VERSION = '1.5.8';
 const SEEN_KEY = 'stepthrough.whats-new';
 
 /** Whether to open the tour by itself: for someone who saw the tour of an earlier version, so knew the app before.
@@ -42,17 +42,40 @@ const first = (...selectors: string[]) => {
   return [];
 };
 
-// The tour of 1.5.1 was the last before this one, so these stops cover 1.5.2 to 1.5.7, the newest first.
+// 1.5.7 came out the same day as 1.5.8, so few people saw its tour: its stops stay, behind those of 1.5.8 (the first
+// three). Together they cover what changed since 1.5.1.
 const STOPS: Stop[] = [
   {
     title: 'code steps with your own tags',
     text: (
       <>
-        give a project a <b>coding scheme</b>: dimensions, such as type of post, each with its own tags. every dimension
-        becomes a column in the csv export. click <b>tags</b> on a step, or select several and press <code>t</code>.
+        give a project a <b>coding scheme</b>: dimensions, such as type of post, each with its own tags and a column in
+        the csv export. a dimension&apos;s <b>short name</b> shows before its tags, as in <i>finished yes</i>. click{' '}
+        <b>tags</b> or <b>+</b> on a step, or select several and press <code>t</code>.
       </>
     ),
     find: () => first('.coding-scheme-toolbar-btn', '#analysis-review-toolbar'),
+  },
+  {
+    title: 'choose what to export',
+    text: (
+      <>
+        <b>export</b> now lets you tick what goes into the zip: codebook, pathway tables, screenshots, text and json.
+        your choice is kept, and a dot on the button says that something is left out. <code>columns.csv</code> explains
+        every column.
+      </>
+    ),
+    find: () => first('.candidate-export-shell', '.review-mode-bar'),
+  },
+  {
+    title: 'calmer steps',
+    text: (
+      <>
+        a step shows its name, type, notes and tags. point at it for its screen in the pathway, and right-click it for{' '}
+        <b>details…</b>, with its status and detection scores.
+      </>
+    ),
+    find: () => first('.candidate-card', '.candidate-row', '.candidate-gallery-inspector', '#analysis-review-toolbar'),
   },
   {
     title: 'one pattern for every command',
@@ -139,7 +162,7 @@ function around(elements: Element[]): Rect | null {
 /**
  * What changed, shown in place: each stop lights up one control, with the rest of the page dimmed, and says what it
  * does now. Next, back and skip (or the arrow keys and Escape); the page cannot be used meanwhile. Opened by itself
- * once per browser for each version, where the changes are (for 1.5.7 the steps of a finished run: AnalysisScreen),
+ * once per browser for each version, where the changes are (for 1.5.8 the steps of a finished run: AnalysisScreen),
  * and from about at any time. Without them on the page, the notes are shown in the middle of the window, with a word
  * to open them.
  */
