@@ -1,20 +1,35 @@
 from __future__ import annotations
 
-import csv
+import io
 import json
 import shutil
+import zipfile
 from collections import Counter
-from datetime import datetime, timezone
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import __version__
 from ..coding import column_names
-from ..models import ExportMode
+from ..models import ExportMode, ExportPart
 from ..storage import absolute_data_path, asset_url, relative_data_path, run_exports_dir
 from ..utils import utc_now
-from .pathway import build_pathway, phase_at
 from . import page_xml
+from .export_tables import (
+    EXPORT_PARTS,
+    STEPS_FORMAT,
+    coding_scheme_table,
+    columns_table,
+    csv_bytes,
+    field_notes as _field_notes,
+    moves_table,
+    phases_table,
+    readme_text,
+    resolve_include,
+    screens_table,
+    steps_table,
+)
+from .pathway import build_pathway, phase_at
 from .step_text import parse_reading, text_state
 from .video import export_filename
 
@@ -72,111 +87,6 @@ def _regions_in_recording_pixels(breakdown: dict | None, run: dict, recording: d
     return {**breakdown, "changed_regions": regions}
 
 
-_COMMON_NOTES = {
-    "timestamp_ms": "time of the screenshot, in ms from the start of the recording",
-    "image_path": "the screenshot, inside this bundle",
-    "status, title, notes": "the reviewer's decision and annotations",
-    "tags": (
-        "the tags given to the step, grouped by dimension name in scheme order (in steps.csv, one tags_… column per "
-        "dimension right after notes, with several tags joined by \"; \"); empty means no tag was given (not coded yet, "
-        "or none fits)"
-    ),
-    "coding_scheme": (
-        "the project's coding scheme at export time: its dimensions and tags in order, each dimension's optional "
-        "short_name (shown before its tags on steps), whether it allows several tags (multiple), and its column "
-        "name in steps.csv (tags_…)"
-    ),
-    "phase": "the phase of the walkthrough the step is in, as the reviewer named it in the pathway; empty outside every phase",
-    "step_index": (
-        "the step's number, as in the pathway: 0 for the opening screen, which is where the walkthrough starts and no "
-        "step of it, then 1, 2 and so on; without the opening screen, from 1"
-    ),
-    "path_step, detour": (
-        "the step's number along the main way through the pathway, leaving out optional detours (trips off the main "
-        "way that come back to it, see pathway.json): 13, or 13a, 13b and so on for the steps of a detour taken after "
-        "step 13, where detour is true"
-    ),
-    "returns_to_step_id": (
-        "the reviewer's say that after this step the user went back to an earlier screen: the first step of that "
-        "screen; empty without one. When no step shows the return, pathway.json has it as a move that no step arrives "
-        "at (origin researcher), and the next step leaves from that screen"
-    ),
-    "origin": (
-        "detected: found by the analysis; manual: added by hand by the reviewer, so it has no change, "
-        "timing or label"
-    ),
-    "ocr_text": (
-        "text read from the screenshot (OCR), its lines from top to bottom, in one piece; null when it was not read or "
-        "there is none. text_state says which"
-    ),
-    "text_state": (
-        "read; waiting: still to be read when this was exported; failed: could not be read; earlier: read by a version "
-        "before 1.5.0, which could give a screen the text of an earlier one that looked much like it; null: not read"
-    ),
-    "text_lines": (
-        "since 1.5.0: the lines of ocr_text with where they are, x, y, width, height in pixels of the screenshot, and "
-        "how sure the engine was (score, 0 to 1); null when it was not read"
-    ),
-    "text_page_xml": (
-        "since 1.5.0: the same lines as PAGE XML (2013-07-15), for Transkribus, eScriptorium, OCR-D or Loghi: one file "
-        "per screenshot in images/page, named after it, so images can be opened there as it is; null when it was not read"
-    ),
-    "score_breakdown.changed_regions": (
-        "up to 6 changed areas as boxes (x, y, width, height) in pixels of the recording "
-        "(recording.width x recording.height)"
-    ),
-    "revisit_group_id, similar_to_step_id": "steps showing a screen seen earlier share a revisit group",
-}
-
-_ENGINE_NOTES = {
-    "stable_v3": {
-        "step": "a screen that stayed still for at least resolved_settings.min_dwell_ms",
-        "scene_score": "share of the screen that changed into this step (share of a 24 x 24 grid of regions); 1 for the opening screen",
-        "transition_type": (
-            "how the step was reached: opening_screen, navigation, scroll, feed_card_swap, modal (a menu, dialog or "
-            "sheet opened over the screen; before engine 1.2.0 only over a dimmed screen), modal_close (it went away "
-            "and the screen under it was still there), content_update, small_ui_change or text_entry (a typing burst "
-            "grouped into one step); a description, not used to find steps"
-        ),
-        "score_breakdown.moved_regions": (
-            "since engine 1.2.0: areas whose content moved up or down into this step (dy in pixels of the recording, "
-            "negative is up), and the share of their content that moved by as much (agreement)"
-        ),
-        "score_breakdown.overlay_region": "since engine 1.2.0: where something opened over the screen, or went away",
-        "score_breakdown.likeness": (
-            "since engine 1.2.0: how much of the step before is still there, 0 to 1, with what many screens of the "
-            "recording share counting for less"
-        ),
-        "change_started_ms": "when the screen started changing away from the previous step",
-        "settled_ms": "when this step's screen stopped changing",
-        "time_on_screen_ms": "how long this step's screen stayed on screen",
-        "grouped_states": "number of stable screens merged into this step (typing burst or merged scroll stops)",
-        "score_breakdown.changed_regions.score": "share of the box that changed, 0 to 1",
-        "revisit_group_id, similar_to_step_id": (
-            "a revisit is the same screen state again: no change larger than the smallest change"
-        ),
-    },
-    "hybrid_v2": {
-        "step": "the settled screen after a detected change event",
-        "scene_score": "the event's strongest weighted change score, 0 to 1",
-        "transition_type": "how the step was reached, estimated from the change signals",
-        "change_started_ms, settled_ms": "start and end of the change event",
-        "time_on_screen_ms": "time from the end of this change to the start of the next",
-        "score_breakdown.changed_regions.score": "how strongly the area changed (mean difference), 0 to 1",
-        "revisit_group_id, similar_to_step_id": "a revisit is a screenshot with similar image hashes and OCR text",
-    },
-    "scene_v1": {
-        "step": "a scene cut found by PySceneDetect; the screenshot is taken extract_offset_ms after the cut",
-        "scene_score": "the detector's cut score",
-    },
-}
-
-
-def _field_notes(engine: str | None) -> dict:
-    """What the per-step fields mean for this run's engine, so a bundle can be read without the app."""
-    return {**_COMMON_NOTES, **_ENGINE_NOTES.get(engine or "", {})}
-
-
 def _text_columns(candidate: dict) -> dict:
     """Whether the text of a step was read, and where its lines are on the screenshot."""
     reading = parse_reading(candidate.get("text_reading"))
@@ -194,7 +104,7 @@ def _write_page_xml(candidate: dict, row: dict, images_dir: Path, created: str) 
         return None
     name = page_xml.file_name(row["export_filename"])
     folder = images_dir / page_xml.FOLDER
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / name).write_bytes(
         page_xml.page_xml(
             reading,
@@ -357,6 +267,15 @@ def _step_tags(candidate: dict, coding_scheme: Sequence[dict]) -> dict[str, list
     }
 
 
+def _exported_step_tag_counts(export_rows: Sequence[dict], stored: dict[str, dict]) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for row in export_rows:
+        candidate = stored[row["source_candidate_id"]]
+        for tag_id in set(candidate.get("tags") or ()):
+            counts[tag_id] += 1
+    return counts
+
+
 def create_export_bundle(
     *,
     bundle_id: str,
@@ -367,9 +286,16 @@ def create_export_bundle(
     mode: ExportMode = "accepted",
     phases: Sequence[tuple[int, str]] = (),
     coding_scheme: Sequence[dict] = (),
+    include: Sequence[ExportPart] | None = None,
 ) -> tuple[str, str, int]:
     export_rows = build_export_rows(recording["slug"], candidates, mode)
     tag_columns = column_names(coding_scheme)
+    included, left_out = resolve_include(include)
+    include_codebook = "codebook" in included
+    include_pathway = "pathway" in included
+    include_images = "images" in included
+    include_text = "text" in included
+    include_json = "json" in included
 
     exports_root = run_exports_dir(
         project["slug"],
@@ -379,138 +305,230 @@ def create_export_bundle(
         run["id"],
     )
     bundle_dir = exports_root / bundle_id
+    bundle_dir.mkdir(parents=True, exist_ok=True)
     images_dir = bundle_dir / "images"
-    images_dir.mkdir(parents=True, exist_ok=True)
+    if include_images:
+        images_dir.mkdir(parents=True, exist_ok=True)
 
-    # The same steps as a pathway: the screens they show and the moves between them; it also says which steps are
-    # optional detours from the main way through, and where the reviewer said the user went back.
+    # Built once and reused for steps.csv, pathway tables and pathway.json.
     pathway = build_pathway(export_rows, candidates, phases=phases)
     way = {step["step_id"]: step for step in pathway["steps"]}
     first_step_of = {screen["id"]: screen["image_step_id"] for screen in pathway["screens"]}
 
     stored = {candidate["id"]: candidate for candidate in candidates}
-    created = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    created_at = utc_now()
+    created_xml = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     exported_manifest_rows = []
     for row in export_rows:
-        source_path = absolute_data_path(row["image_path"])
-        target_path = images_dir / row["export_filename"]
-        shutil.copy2(source_path, target_path)
+        if include_images:
+            source_path = absolute_data_path(row["image_path"])
+            target_path = images_dir / row["export_filename"]
+            shutil.copy2(source_path, target_path)
         exported = {key: value for key, value in row.items() if key != "image_url"}  # server-only URL
         exported["score_breakdown"] = _regions_in_recording_pixels(row.get("score_breakdown"), run, recording)
+        if not include_text:
+            exported["ocr_text"] = None
+        candidate = stored[row["source_candidate_id"]]
+        text_cols = _text_columns(candidate) if include_text else {"text_state": None, "text_lines": None}
+        page_xml_path = _write_page_xml(candidate, row, images_dir, created_xml) if include_text else None
         exported_manifest_rows.append({
             **exported,
-            "image_path": f"images/{row['export_filename']}",
+            "image_path": f"images/{row['export_filename']}" if include_images else None,
             "phase": phase_at(phases, row["timestamp_ms"]),
             "path_step": way[row["step_id"]]["path_step"],
             "detour": way[row["step_id"]]["detour"],
             "returns_to_step_id": first_step_of.get(way[row["step_id"]]["returns_to"]),
-            "tags": _step_tags(stored[row["source_candidate_id"]], coding_scheme),
+            "tags": _step_tags(candidate, coding_scheme),
             **_timing_columns(row),
-            **_text_columns(stored[row["source_candidate_id"]]),
-            "text_page_xml": _write_page_xml(stored[row["source_candidate_id"]], row, images_dir, created),
+            **text_cols,
+            "text_page_xml": page_xml_path,
+            "screen_id": way[row["step_id"]]["screen_id"],
+            "visit": way[row["step_id"]]["visit"],
         })
 
-    manifest = {
-        "bundle_id": bundle_id,
-        "export_mode": mode,
-        "created_at": utc_now(),
-        "project": {
-            "id": project["id"],
-            "name": project["name"],
-            "slug": project["slug"],
-        },
-        "recording": {
-            "id": recording["id"],
-            "filename": recording["filename"],
-            "slug": recording["slug"],
-            "duration_ms": recording["duration_ms"],
-            "width": recording.get("width"),
-            "height": recording.get("height"),
-            "fps": recording.get("fps"),
-        },
-        "run": {
-            "id": run["id"],
-            "number": run.get("run_number"),
-            "name": run.get("name"),
-            "analysis_engine": run.get("analysis_engine"),
-            "engine_version": (_json_value(run.get("analysis_config")) or {}).get("engine_version"),
-            "settings": _run_settings(run),
-            "resolved_settings": _json_value(run.get("analysis_config")),
-            "text_recognition": _text_recognition(
-                [stored[row["source_candidate_id"]] for row in export_rows],
-                any(row["text_page_xml"] for row in exported_manifest_rows),
-            ),
-        },
-        "coding_scheme": [
-            {
-                "name": dim["name"],
-                "short_name": dim.get("short_name"),
-                "description": dim.get("description"),
-                "multiple": bool(dim.get("multiple", True)),
-                "column": col,
-                "tags": [
-                    {"name": tag["name"], "description": tag.get("description")}
-                    for tag in dim.get("tags", ())
-                ],
-            }
-            for dim, col in zip(coding_scheme, tag_columns)
-        ],
-        "field_notes": _field_notes(run.get("analysis_engine")),
-        "steps": exported_manifest_rows,
-    }
+    has_page_xml = any(row["text_page_xml"] for row in exported_manifest_rows)
 
-    with (bundle_dir / "steps.json").open("w", encoding="utf-8") as output:
-        json.dump(manifest, output, indent=2)
+    csv_headers: list[tuple[str, list[str]]] = []
+    readme_files: list[tuple[str, str]] = []
 
-    with (bundle_dir / "steps.csv").open("w", encoding="utf-8", newline="") as output:
-        writer = csv.DictWriter(
-            output,
-            fieldnames=[
-                "step_id",
-                "step_index",
-                "path_step",
-                "detour",
-                "returns_to_step_id",
-                "timestamp_ms",
-                "timestamp_tc",
-                "image_path",
-                "status",
-                "origin",
-                "phase",
-                "title",
-                "notes",
-                *tag_columns,
-                "scene_score",
-                "transition_type",
-                "change_started_ms",
-                "settled_ms",
-                "time_on_screen_ms",
-                "grouped_states",
-                "ocr_text",
-                "text_state",
-                "revisit_group_id",
-                "similar_to_step_id",
-                "similar_to_source_candidate_id",
-                "source_candidate_id",
-                "export_filename",
+    steps_header, steps_rows = steps_table(exported_manifest_rows, coding_scheme, tag_columns, recording, run)
+    (bundle_dir / "steps.csv").write_bytes(csv_bytes(steps_header, steps_rows))
+    csv_headers.append(("steps.csv", steps_header))
+    readme_files.append(("steps.csv", "one row per step, ready for spreadsheets and scripts"))
+
+    if include_codebook and coding_scheme:
+        scheme_header, scheme_rows = coding_scheme_table(
+            coding_scheme,
+            counts_by_tag_id=_exported_step_tag_counts(export_rows, stored),
+            count_column="exported_steps",
+        )
+        (bundle_dir / "coding_scheme.csv").write_bytes(csv_bytes(scheme_header, scheme_rows))
+        csv_headers.append(("coding_scheme.csv", scheme_header))
+        readme_files.append(("coding_scheme.csv", "dimensions, tags, descriptions and step counts"))
+
+    if include_pathway:
+        screens_header, screens_rows = screens_table(pathway, recording, run)
+        (bundle_dir / "screens.csv").write_bytes(csv_bytes(screens_header, screens_rows))
+        csv_headers.append(("screens.csv", screens_header))
+        readme_files.append(("screens.csv", "one row per visit to a screen in the pathway"))
+
+        moves_header, moves_rows = moves_table(pathway, recording, run)
+        (bundle_dir / "moves.csv").write_bytes(csv_bytes(moves_header, moves_rows))
+        csv_headers.append(("moves.csv", moves_header))
+        readme_files.append(("moves.csv", "every move between screens, in time order"))
+
+        phases_header, phases_rows = phases_table(pathway, recording, run)
+        (bundle_dir / "phases.csv").write_bytes(csv_bytes(phases_header, phases_rows))
+        csv_headers.append(("phases.csv", phases_header))
+        readme_files.append(("phases.csv", "named phases of the walkthrough"))
+
+    columns_header, columns_rows = columns_table(
+        csv_headers,
+        engine=run.get("analysis_engine"),
+        tag_dimensions_by_column=dict(zip(tag_columns, coding_scheme)),
+        left_out=left_out,
+    )
+    (bundle_dir / "columns.csv").write_bytes(csv_bytes(columns_header, columns_rows))
+    readme_files.insert(1, ("columns.csv", "meaning of every column in the CSV files"))
+
+    if include_images:
+        readme_files.append(("images/", "one PNG screenshot per step"))
+    if include_text and has_page_xml:
+        readme_files.append((f"images/{page_xml.FOLDER}/", "PAGE XML text recognition per screenshot"))
+
+    if include_json:
+        manifest = {
+            "format": STEPS_FORMAT,
+            "made_with": f"Stepthrough {__version__}",
+            "left_out": left_out,
+            "bundle_id": bundle_id,
+            "export_mode": mode,
+            "created_at": created_at,
+            "project": {
+                "id": project["id"],
+                "name": project["name"],
+                "slug": project["slug"],
+            },
+            "recording": {
+                "id": recording["id"],
+                "filename": recording["filename"],
+                "slug": recording["slug"],
+                "duration_ms": recording["duration_ms"],
+                "width": recording.get("width"),
+                "height": recording.get("height"),
+                "fps": recording.get("fps"),
+            },
+            "run": {
+                "id": run["id"],
+                "number": run.get("run_number"),
+                "name": run.get("name"),
+                "analysis_engine": run.get("analysis_engine"),
+                "engine_version": (_json_value(run.get("analysis_config")) or {}).get("engine_version"),
+                "settings": _run_settings(run),
+                "resolved_settings": _json_value(run.get("analysis_config")),
+                "text_recognition": (
+                    _text_recognition(
+                        [stored[row["source_candidate_id"]] for row in export_rows],
+                        has_page_xml,
+                    )
+                    if include_text
+                    else None
+                ),
+            },
+            "coding_scheme": [
+                {
+                    "name": dim["name"],
+                    "short_name": dim.get("short_name"),
+                    "description": dim.get("description"),
+                    "multiple": bool(dim.get("multiple", True)),
+                    "column": col,
+                    "tags": [
+                        {"name": tag["name"], "description": tag.get("description")}
+                        for tag in dim.get("tags", ())
+                    ],
+                }
+                for dim, col in zip(coding_scheme, tag_columns)
             ],
-            extrasaction="ignore",
-        )
-        writer.writeheader()
-        writer.writerows(
-            {
-                **row,
-                "detour": "true" if row["detour"] else "false",
-                **{col: "; ".join(row["tags"][dim["name"]]) for dim, col in zip(coding_scheme, tag_columns)},
-            }
-            for row in exported_manifest_rows
-        )
+            "field_notes": _field_notes(run.get("analysis_engine"), left_out=left_out),
+            "steps": exported_manifest_rows,
+        }
+        with (bundle_dir / "steps.json").open("w", encoding="utf-8") as output:
+            json.dump(manifest, output, indent=2)
+        readme_files.append(("steps.json", "all steps, settings, coding scheme and field notes"))
 
-    for step in pathway["steps"]:
-        step["image_path"] = f"images/{step.pop('export_filename')}"
-    pathway = {"bundle_id": bundle_id, "created_at": manifest["created_at"], "steps_file": "steps.json", **pathway}
-    with (bundle_dir / "pathway.json").open("w", encoding="utf-8") as output:
-        json.dump(pathway, output, indent=2)
+        for step in pathway["steps"]:
+            filename = step.pop("export_filename")
+            step["image_path"] = f"images/{filename}" if include_images else None
+        pathway_doc = {"bundle_id": bundle_id, "created_at": created_at, "steps_file": "steps.json", **pathway}
+        with (bundle_dir / "pathway.json").open("w", encoding="utf-8") as output:
+            json.dump(pathway_doc, output, indent=2)
+        readme_files.append(("pathway.json", "screens, visits, moves and phases as JSON"))
+
+    (bundle_dir / "README.txt").write_text(
+        readme_text(
+            created_at=created_at,
+            project=project,
+            recording=recording,
+            run=run,
+            mode=mode,
+            step_count=len(exported_manifest_rows),
+            files=readme_files,
+            left_out=left_out,
+        ),
+        encoding="utf-8",
+    )
 
     archive_path = shutil.make_archive(str(bundle_dir), "zip", root_dir=bundle_dir)
     return relative_data_path(bundle_dir), relative_data_path(Path(archive_path)), len(exported_manifest_rows)
+
+
+def create_pathway_tables_zip(
+    *,
+    project: dict,
+    recording: dict,
+    run: dict,
+    candidates: list[dict],
+    mode: ExportMode = "accepted",
+    phases: Sequence[tuple[int, str]] = (),
+) -> bytes:
+    """In-memory zip of ``screens.csv``, ``moves.csv``, ``phases.csv``, ``columns.csv`` and ``README.txt``."""
+    export_rows = build_export_rows(recording["slug"], candidates, mode)
+    pathway = build_pathway(export_rows, candidates, phases=phases)
+    created_at = utc_now()
+
+    screens_header, screens_rows = screens_table(pathway, recording, run)
+    moves_header, moves_rows = moves_table(pathway, recording, run)
+    phases_header, phases_rows = phases_table(pathway, recording, run)
+    columns_header, columns_rows = columns_table(
+        [
+            ("screens.csv", screens_header),
+            ("moves.csv", moves_header),
+            ("phases.csv", phases_header),
+        ],
+        engine=run.get("analysis_engine"),
+    )
+    readme = readme_text(
+        created_at=created_at,
+        project=project,
+        recording=recording,
+        run=run,
+        mode=mode,
+        step_count=len(export_rows),
+        files=[
+            ("screens.csv", "one row per visit to a screen in the pathway"),
+            ("moves.csv", "every move between screens, in time order"),
+            ("phases.csv", "named phases of the walkthrough"),
+            ("columns.csv", "meaning of every column in the CSV files"),
+        ],
+        left_out=[part for part in EXPORT_PARTS if part != "pathway"],
+        heading=f"Stepthrough {__version__} pathway tables",
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("screens.csv", csv_bytes(screens_header, screens_rows))
+        archive.writestr("moves.csv", csv_bytes(moves_header, moves_rows))
+        archive.writestr("phases.csv", csv_bytes(phases_header, phases_rows))
+        archive.writestr("columns.csv", csv_bytes(columns_header, columns_rows))
+        archive.writestr("README.txt", readme.encode("utf-8"))
+    return buf.getvalue()

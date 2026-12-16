@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { buildExportSubmenuItems } from '../lib/exportChoice';
 import type { WorkflowStage } from '../lib/workflow';
 import { workflowStages } from '../lib/workflow';
 import { ActionMenu, type ActionItem } from './ActionMenu';
@@ -242,33 +243,18 @@ export function StageNavigator({
 
     if (onAnalysisPage && analysisMenu.canExportAll && analysisMenu.onExportRun) {
       const exportRun = analysisMenu.onExportRun;
-      const exportSubItems: ActionItem[] = [
-        {
-          label: 'accepted steps (zip)',
-          disabled: !analysisMenu.canExportAccepted || Boolean(analysisMenu.exportPending),
-          hint: !analysisMenu.canExportAccepted ? 'none' : undefined,
-          run: () => exportRun('accepted'),
-        },
-        {
-          label: 'all steps (zip)',
-          disabled: Boolean(analysisMenu.exportPending),
-          run: () => exportRun('all'),
-        },
-      ];
-      if (analysisMenu.canDownloadPathway && analysisMenu.onDownloadPathway) {
-        const downloadPathway = analysisMenu.onDownloadPathway;
-        exportSubItems.push(
-          {
-            label: 'pathway figure (png)',
-            divider: true,
-            run: () => downloadPathway('png'),
-          },
-          {
-            label: 'pathway figure (svg)',
-            run: () => downloadPathway('svg'),
-          },
-        );
-      }
+      const exportSubItems = buildExportSubmenuItems({
+        canExportAccepted: Boolean(analysisMenu.canExportAccepted),
+        canExportAll: Boolean(analysisMenu.canExportAll),
+        exportPending: Boolean(analysisMenu.exportPending),
+        hasDimensions: Boolean(analysisMenu.hasDimensions),
+        onExportRun: (mode) => exportRun(mode),
+        onDownloadCodebook: () => analysisMenu.onDownloadCodebook?.(),
+        onDownloadPathwayTables: () => analysisMenu.onDownloadPathwayTables?.(),
+        onChooseExport: () => analysisMenu.onChooseExport?.(),
+        canDownloadPathwayFigure: Boolean(analysisMenu.canDownloadPathway && analysisMenu.onDownloadPathway),
+        onDownloadPathwayFigure: analysisMenu.onDownloadPathway,
+      });
       items.push({
         label: 'export',
         divider: true,

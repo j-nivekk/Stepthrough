@@ -12,6 +12,8 @@ import {
   deleteProject,
   deleteRecording,
   deleteRun,
+  downloadCodebook,
+  downloadPathwayTables,
   duplicateRun,
   exportRun,
   getAnalysisMetadata,
@@ -63,6 +65,13 @@ import {
   type SimilarLink,
 } from './lib/analysis';
 import { downloadExportBundle, jumpToAnchor, sleep, triggerDownload } from './lib/utils';
+import {
+  exportIncludeForRequest,
+  formatExportMessage,
+  loadExportParts,
+  saveExportParts,
+  type ExportPartsSelection,
+} from './lib/exportChoice';
 import { stepToReturnTo } from './lib/lastStep';
 import { useCommands } from './lib/commandRegistry';
 import { scrollMotion } from './lib/commandRun';
@@ -195,6 +204,7 @@ function App({ session, onSessionChange }: AppProps) {
   const [appError, setAppError] = useState('');
   const [bulkDeletePending, setBulkDeletePending] = useState(false);
   const [bulkExportPending, setBulkExportPending] = useState(false);
+  const [exportParts, setExportParts] = useState<ExportPartsSelection>(() => loadExportParts());
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
   // The account, settings and about panels share the bottom-right corner: one at a time.
   const [cornerPanel, setCornerPanel] = useState<CornerPanel | null>(null);
@@ -1212,8 +1222,18 @@ function App({ session, onSessionChange }: AppProps) {
   }
 
   const exportRunMutation = useMutation({
-    mutationFn: async ({ downloadName, mode, runId }: { downloadName?: string; mode: ExportMode; runId: string }) => {
-      const bundle = await exportRun(runId, mode);
+    mutationFn: async ({
+      downloadName,
+      include,
+      mode,
+      runId,
+    }: {
+      downloadName?: string;
+      include?: ReturnType<typeof exportIncludeForRequest>;
+      mode: ExportMode;
+      runId: string;
+    }) => {
+      const bundle = await exportRun(runId, mode, include);
       await downloadExportBundle(bundle, downloadName);
       return { runId, itemCount: bundle.item_count };
     },
@@ -1722,11 +1742,39 @@ function App({ session, onSessionChange }: AppProps) {
     setWorkflowStage('analysis');
   }
 
+  function handleChangeExportParts(next: ExportPartsSelection) {
+    saveExportParts(next);
+    setExportParts(next);
+  }
+
   async function handleExportRun(runId: string, mode: ExportMode, downloadName?: string): Promise<number> {
     clearAnalysisMessages();
-    const { itemCount } = await exportRunMutation.mutateAsync({ downloadName, mode, runId });
-    setAnalysisActionMessage(mode === 'accepted' ? 'exported accepted steps.' : 'exported all steps.');
+    const include = exportIncludeForRequest(exportParts);
+    const { itemCount } = await exportRunMutation.mutateAsync({ downloadName, include, mode, runId });
+    const base = mode === 'accepted' ? 'exported accepted steps' : 'exported all steps';
+    setAnalysisActionMessage(`${formatExportMessage(base, exportParts)}.`);
     return itemCount;
+  }
+
+  async function handleDownloadCodebook(): Promise<void> {
+    if (!selectedProjectId) return;
+    clearAnalysisMessages();
+    try {
+      await downloadCodebook(selectedProjectId);
+      setAnalysisActionMessage('downloaded the codebook.');
+    } catch (error) {
+      setAppError(error instanceof Error ? error.message : 'Could not download the codebook.');
+    }
+  }
+
+  async function handleDownloadPathwayTables(runId: string, mode: ExportMode): Promise<void> {
+    clearAnalysisMessages();
+    try {
+      await downloadPathwayTables(runId, mode);
+      setAnalysisActionMessage('downloaded the pathway tables.');
+    } catch (error) {
+      setAppError(error instanceof Error ? error.message : 'Could not download the pathway tables.');
+    }
   }
 
   async function handleBulkUpdateCandidates(
@@ -1810,10 +1858,11 @@ function App({ session, onSessionChange }: AppProps) {
     }
 
     setBulkExportPending(true);
+    const include = exportIncludeForRequest(exportParts);
     try {
       const results = await Promise.allSettled(
         completedTasks.map(async (item) => {
-          const bundle = await exportRun(item.run.id, 'auto');
+          const bundle = await exportRun(item.run.id, 'auto', include);
           await refreshRunQueries(item.run.id, item.run.recording_id);
           await downloadExportBundle(bundle);
           return item.run.id;
@@ -1838,7 +1887,8 @@ function App({ session, onSessionChange }: AppProps) {
         const skipSuffix = skippedCount
           ? ` skipped ${skippedCount} non-completed ${skippedCount === 1 ? 'task' : 'tasks'}.`
           : '';
-        setAnalysisActionMessage(`exported ${successCount} ${successCount === 1 ? 'task' : 'tasks'}.${skipSuffix}`);
+        const base = `exported ${successCount} ${successCount === 1 ? 'task' : 'tasks'}`;
+        setAnalysisActionMessage(`${formatExportMessage(base, exportParts)}.${skipSuffix}`);
       }
       if (failures.length > 0) {
         setAppError(
@@ -2521,6 +2571,7 @@ function App({ session, onSessionChange }: AppProps) {
           createManualRunPending={createManualRunMutation.isPending}
           createRunPending={createRunMutation.isPending}
           duplicateRunPending={duplicateRunMutation.isPending}
+          exportParts={exportParts}
           exportRunPending={exportRunMutation.isPending}
           healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
           healthWarning={Boolean(healthWarning)}
@@ -2535,6 +2586,9 @@ function App({ session, onSessionChange }: AppProps) {
           onCancelUpload={handleDeleteImportItem}
           uploads={projectImportsInFlight}
           onDeleteSelectedRuns={handleDeleteSelectedRuns}
+          onChangeExportParts={handleChangeExportParts}
+          onDownloadCodebook={handleDownloadCodebook}
+          onDownloadPathwayTables={handleDownloadPathwayTables}
           onDuplicateRun={handleDuplicateRun}
           onExportRun={handleExportRun}
           onExportTaskRuns={handleExportTaskRuns}

@@ -2,8 +2,8 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { busyElsewhere, busyRunIds } from '../../lib/live';
 import { useLive } from '../live/LiveProvider';
-import { absoluteApiUrl, getRunPathway, getRunText, setRunPhase } from '../../api';
-import { EARLIER_TEXT, stepsWithText } from '../../lib/stepText';
+import { absoluteApiUrl, downloadPathwayTables, getRunPathway, getRunText, setRunPhase } from '../../api';
+import { stepsWithText } from '../../lib/stepText';
 import { screenshotUrl } from '../../lib/screenshots';
 import { DecisionIcon } from '../../components/CandidateCard';
 import { onSelectedText, shouldIgnoreContextMenu } from '../../components/ContextMenu';
@@ -67,10 +67,11 @@ import {
   isEditableElement,
   joinFilename,
   jumpToAnchor,
-  normalizeZipFilename,
   splitFilename,
   clampInteger,
 } from '../../lib/utils';
+import { formatExportMessage, type ExportPartsSelection } from '../../lib/exportChoice';
+import { ExportMenu } from '../../components/ExportMenu';
 import { clickSelection, invertSelection, keepShown, selectionState } from '../../lib/stepSelection';
 import type {
   AnalysisMetadata,
@@ -157,6 +158,7 @@ export interface AnalysisScreenProps {
   createManualRunPending: boolean;
   createRunPending: boolean;
   duplicateRunPending: boolean;
+  exportParts: ExportPartsSelection;
   exportRunPending: boolean;
   healthMessage: string | null;
   healthWarning: boolean;
@@ -177,6 +179,9 @@ export interface AnalysisScreenProps {
   uploads: ImportQueueItem[];
   onCancelUpload: (localId: string) => void;
   onDeleteSelectedRuns: (runIds: string[]) => Promise<string[] | null>;
+  onChangeExportParts: (next: ExportPartsSelection) => void;
+  onDownloadCodebook: () => Promise<void> | void;
+  onDownloadPathwayTables: (runId: string, mode: ExportMode) => Promise<void> | void;
   onDuplicateRun: (runId: string) => Promise<void>;
   onExportRun: (runId: string, mode: ExportMode, downloadName?: string) => Promise<number>;
   onExportTaskRuns: (runIds: string[]) => Promise<{ exported: number; failed: number }>;
@@ -310,6 +315,7 @@ export function AnalysisScreen({
   createManualRunPending,
   createRunPending,
   duplicateRunPending,
+  exportParts,
   exportRunPending,
   healthMessage,
   healthWarning,
@@ -324,6 +330,9 @@ export function AnalysisScreen({
   uploads,
   onCancelUpload,
   onDeleteSelectedRuns,
+  onChangeExportParts,
+  onDownloadCodebook,
+  onDownloadPathwayTables,
   onDuplicateRun,
   onExportRun,
   onExportTaskRuns,
@@ -416,6 +425,7 @@ export function AnalysisScreen({
   const [manualCapturePulseToken, setManualCapturePulseToken] = useState(0);
   const [expandedAnnotationCandidateId, setExpandedAnnotationCandidateId] = useState<string | null>(null);
   const [exportNameDraft, setExportNameDraft] = useState('');
+  const [pendingExportMenuRunId, setPendingExportMenuRunId] = useState<string | null>(null);
   const [presetImportDraft, setPresetImportDraft] = useState('');
   const [presetImportError, setPresetImportError] = useState('');
   const [previewPlaybackMs, setPreviewPlaybackMs] = useState(0);
@@ -857,7 +867,6 @@ export function AnalysisScreen({
     }
     return 'exported';
   }, [selectedRun, taskClockMs]);
-  const resolvedExportFilenamePreview = normalizeZipFilename(exportNameDraft);
 
   useEffect(() => {
     if (!expandedTaskRunId) {
@@ -901,8 +910,20 @@ export function AnalysisScreen({
   }, [canReviewCandidates, selectedRun?.summary.id]);
 
   useEffect(() => {
-    setOpenPopover((current) => (current === 'export' ? null : current));
-  }, [selectedRun?.summary.id]);
+    setOpenPopover((current) =>
+      current === 'export' && pendingExportMenuRunId !== selectedRun?.summary.id ? null : current,
+    );
+  }, [pendingExportMenuRunId, selectedRun?.summary.id]);
+
+  // Open the export menu once a task chosen via "choose…" finishes loading.
+  useEffect(() => {
+    if (!pendingExportMenuRunId || !selectedRun || selectedRunStale) return;
+    if (selectedRun.summary.id !== pendingExportMenuRunId) return;
+    setPendingExportMenuRunId(null);
+    if (selectedRun.summary.status === 'completed' && selectedRun.candidates.length > 0) {
+      setOpenPopover('export');
+    }
+  }, [pendingExportMenuRunId, selectedRun, selectedRunStale]);
 
   useEffect(() => {
     setQueuedManualMarkItems((current) => current.filter((mark) => mark.runId === selectedRunId));
@@ -927,7 +948,7 @@ export function AnalysisScreen({
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !isCommandBarInput(event.target)) {
+      if (openPopover !== 'export' && event.key === 'Escape' && !isCommandBarInput(event.target)) {
         event.stopPropagation();
         setOpenPopover(null);
       }
@@ -1497,12 +1518,26 @@ export function AnalysisScreen({
     );
   }
 
-  async function handleSelectedRunExport(mode: ExportMode): Promise<number | null> {
+  function openExportMenuForOpenRun() {
+    if (!selectedRun || selectedRunStale || !canExportAll) return;
+    setOpenPopover('export');
+  }
+
+  function handleChooseExportForTask(recordingId: string, runId: string) {
+    if (selectedRun?.summary.id === runId && !selectedRunStale && selectedRun.summary.status === 'completed') {
+      openExportMenuForOpenRun();
+      return;
+    }
+    setPendingExportMenuRunId(runId);
+    onSelectRun(recordingId, runId);
+  }
+
+  async function handleSelectedRunExport(mode: ExportMode, closeAfter = true): Promise<number | null> {
     if (!selectedRun) {
       return null;
     }
     const count = await onExportRun(selectedRun.summary.id, mode, exportNameDraft);
-    closePopover();
+    if (closeAfter) closePopover();
     return count;
   }
 
@@ -1837,8 +1872,15 @@ export function AnalysisScreen({
   const selectedShown = new Set(selectedShownCandidateIds);
   const taskActions = useStable({
     onAbortRun,
+    onChooseExport: handleChooseExportForTask,
     onCompareRuns: handleCompareRuns,
     onDeleteRun: handleDeleteRun,
+    onDownloadCodebook: () => {
+      void onDownloadCodebook();
+    },
+    onDownloadPathwayTables: (runId: string, mode: ExportMode) => {
+      void onDownloadPathwayTables(runId, mode);
+    },
     onDuplicateRun,
     onRenameRun,
     onDeleteSelectedTasks: () => void handleDeleteSelectedTasks(),
@@ -3013,23 +3055,48 @@ export function AnalysisScreen({
           };
         }
         if (!exported) return { problem: 'no completed runs to export' };
-        return `exported ${runs(exported)}`;
+        return formatExportMessage(`exported ${runs(exported)}`, exportParts);
       },
     } : undefined,
     export: canExportAll && !selectedRunStale && !comparison ? {
       check: (value) => {
         if (exportRunPending || bulkExportPending) return 'an export is in progress';
+        if (value === 'choose') return null;
         return value === 'accepted' && !canExportAccepted ? 'no step is accepted yet' : null;
       },
       run: async (value) => {
+        if (value === 'choose') {
+          openExportMenuForOpenRun();
+          return 'opened the export menu';
+        }
         const mode: ExportMode = value === 'accepted' ? 'accepted' : 'all';
         try {
           const count = await handleSelectedRunExport(mode);
           if (count === null) return { problem: 'no run is open' };
           const steps = `${count} ${count === 1 ? 'step' : 'steps'}`;
-          return mode === 'accepted' ? `exported ${count} accepted ${count === 1 ? 'step' : 'steps'}` : `exported all ${steps}`;
+          const base = mode === 'accepted' ? `exported ${count} accepted ${count === 1 ? 'step' : 'steps'}` : `exported all ${steps}`;
+          return formatExportMessage(base, exportParts);
         } catch (error) {
           return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not export the steps' };
+        }
+      },
+    } : undefined,
+    download: canExportAll && !selectedRunStale && !comparison && selectedRun ? {
+      choices: () => [
+        { value: 'csv', note: 'screens, moves and phases' },
+        { value: 'png', note: 'open the pathway first', suggest: false },
+        { value: 'svg', note: 'open the pathway first', suggest: false },
+      ],
+      check: (value) => (value === 'csv' ? null : 'open the pathway to export its figure'),
+      run: async (value) => {
+        if (value !== 'csv') return { problem: 'open the pathway to export its figure' };
+        try {
+          await downloadPathwayTables(selectedRun.summary.id, canExportAccepted ? 'accepted' : 'all');
+          return 'downloaded the pathway tables';
+        } catch (error) {
+          return {
+            problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not download the pathway tables',
+          };
         }
       },
     } : undefined,
@@ -3804,9 +3871,17 @@ export function AnalysisScreen({
               canExportAll: Boolean(canExportAll && !selectedRunStale && !comparison),
               canExportAccepted: Boolean(canExportAccepted),
               exportPending: exportRunPending || bulkExportPending,
+              hasDimensions: coding.hasDimensions,
               onExportRun: (mode) => {
                 void handleSelectedRunExport(mode);
               },
+              onDownloadCodebook: () => {
+                void onDownloadCodebook();
+              },
+              onDownloadPathwayTables: () => {
+                if (selectedRun) void onDownloadPathwayTables(selectedRun.summary.id, canExportAccepted ? 'accepted' : 'all');
+              },
+              onChooseExport: openExportMenuForOpenRun,
               canDownloadPathway: Boolean(showPathway && !selectedRunStale && !comparison && pathway && pathway.screens.length > 0),
               onDownloadPathway: (format) => {
                 pathwayDownloadRef.current?.(format);
@@ -3919,6 +3994,7 @@ export function AnalysisScreen({
             expandedTaskRunId={expandedTaskRunId}
             videoListFocus={videoListFocus}
             groupedTaskItems={groupedTaskItems}
+            hasDimensions={coding.hasDimensions}
             projectDefaultSettings={projectDefaultSettings}
             runNumberById={runNumberById}
             selectedRunId={selectedRunId}
@@ -4306,69 +4382,23 @@ export function AnalysisScreen({
                     total={selectedRun.candidates.length}
                   />
                   {/* Export sits right-aligned under the run finish time, reachable from both steps and pathway views. */}
-                  <div className="candidate-export-shell" ref={exportMenuRef}>
-                    <button
-                      aria-expanded={openPopover === 'export'}
-                      className="analysis-pill success"
-                      disabled={!canExportAll || exportRunPending}
-                      onClick={() => togglePopover('export')}
-                      type="button"
-                    >
-                      {exportRunPending ? 'exporting…' : 'export'}
-                    </button>
-                    {openPopover === 'export' ? (
-                      <div className="candidate-export-popover">
-                        <div className="candidate-export-name-stack">
-                          <label className="candidate-export-name-wrap">
-                            <span className="sr-only">export zip name</span>
-                            <input
-                              aria-label="export zip name"
-                              className="candidate-export-name-field"
-                              onChange={(event) => setExportNameDraft(event.target.value)}
-                              placeholder="file name (optional)"
-                              value={exportNameDraft}
-                            />
-                            <span className="candidate-export-name-suffix">.zip</span>
-                          </label>
-                          <span className="candidate-export-name-preview">
-                            {resolvedExportFilenamePreview
-                              ? `→ ${resolvedExportFilenamePreview}`
-                              : '→ named by the server'}
-                          </span>
-                        </div>
-                        <div className="candidate-export-option-list">
-                          <button
-                            className="analysis-task-link subtle"
-                            disabled={!canExportAccepted || exportRunPending}
-                            onClick={() => void handleSelectedRunExport('accepted')}
-                            type="button"
-                          >
-                            export accepted
-                          </button>
-                          <button
-                            className="analysis-task-link subtle"
-                            disabled={!canExportAll || exportRunPending}
-                            onClick={() => void handleSelectedRunExport('all')}
-                            type="button"
-                          >
-                            export all
-                          </button>
-                        </div>
-                        {selectedRun.summary.text.waiting > 0 ? (
-                          <span className="analysis-export-status">
-                            text is still being read: {selectedRun.summary.text.waiting} to go
-                          </span>
-                        ) : selectedRun.summary.text.earlier > 0 ? (
-                          <span className="analysis-export-status" title={EARLIER_TEXT}>
-                            text read by an earlier version
-                          </span>
-                        ) : null}
-                        {selectedRunExportLabel ? (
-                          <span className="analysis-export-status">{selectedRunExportLabel}</span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
+                  <ExportMenu
+                    canExportAccepted={canExportAccepted}
+                    canExportAll={canExportAll}
+                    exportNameDraft={exportNameDraft}
+                    exportParts={exportParts}
+                    exportRunPending={exportRunPending}
+                    hasDimensions={coding.hasDimensions}
+                    lastExportLabel={selectedRunExportLabel}
+                    menuRef={exportMenuRef}
+                    onChangeExportName={setExportNameDraft}
+                    onChangeExportParts={onChangeExportParts}
+                    onClose={closePopover}
+                    onExport={(mode) => handleSelectedRunExport(mode, false)}
+                    onToggle={() => togglePopover('export')}
+                    open={openPopover === 'export'}
+                    runText={selectedRun.summary.text}
+                  />
                 </div>
               </div>
             ) : null}

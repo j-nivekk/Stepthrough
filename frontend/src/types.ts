@@ -21,6 +21,7 @@ export type DetectorMode = 'content' | 'adaptive';
 export type CandidateStatus = 'pending' | 'accepted' | 'rejected';
 export type CandidateOrigin = 'detected' | 'manual';
 export type ExportMode = 'accepted' | 'all';
+export type ExportPart = 'codebook' | 'pathway' | 'images' | 'text' | 'json';
 export type RunStatus = 'queued' | 'running' | 'awaiting_fallback' | 'completed' | 'failed' | 'cancelled';
 export type RunPhase =
   | 'queued'

@@ -4558,7 +4558,161 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .candidate-export-popover {
   border: 1px solid rgba(var(--ink-rgb), 0.14);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
-  z-index: 18;
+  z-index: 30;
+  width: min(296px, calc(100vw - 24px));
+  min-width: 0;
+  max-height: min(520px, calc(100vh - 100px));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
+/* The analysis page is a layer of its own, below the version line and the top button in the corner (20): lift it over
+   them while the menu is open, still below the menu bar (25). */
+.analysis-screen:has(.candidate-export-popover) {
+  z-index: 21;
+}
+
+.export-menu-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.export-menu-footer {
+  flex: 0 0 auto;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: var(--analysis-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-menu-mode-switch {
+  width: 100%;
+  height: 28px;
+}
+
+.export-menu-mode-btn {
+  flex: 1 1 0;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.export-menu-mode-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.export-menu-mode-btn:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.48);
+  outline-offset: -2px;
+}
+
+.export-menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-menu-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.export-menu-section-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(var(--ink-rgb), 0.72);
+}
+
+.export-menu-presets {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.candidate-export-popover .export-menu-preset {
+  font-size: 11.5px;
+}
+
+.candidate-export-popover .export-menu-preset.is-current {
+  color: var(--ink);
+}
+
+.export-menu-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-menu-part {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.export-menu-part.is-disabled {
+  cursor: default;
+}
+
+.export-menu-part input[type='checkbox'] {
+  margin-top: 2px;
+}
+
+.export-menu-part-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.export-menu-part-label {
+  font-size: 12.5px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.export-menu-part.is-disabled .export-menu-part-label {
+  color: rgba(var(--ink-rgb), 0.56);
+}
+
+.export-menu-part-desc {
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+.export-menu-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.candidate-export-popover .analysis-export-status {
+  white-space: normal;
+}
+
+.export-menu-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #b42318;
+}
+
+.export-menu-submit {
+  width: 100%;
+  justify-content: center;
 }
 
 .analysis-toolbar-popover-wide {
@@ -4585,12 +4739,19 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 /* The export menu, with the file's name at the top (left empty, the server names it). */
+.candidate-export-popover .candidate-export-name-wrap {
+  width: 100%;
+  box-sizing: border-box;
+}
+
 .candidate-export-popover .candidate-export-name-field {
-  width: 200px;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
 }
 
 .candidate-export-popover .candidate-export-name-preview {
-  max-width: 250px;
+  max-width: 100%;
 }
 
 .candidate-export-option-list {
@@ -14760,6 +14921,13 @@ button:disabled {
   gap: 12px;
 }
 
+.coding-scheme-header-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .coding-scheme-title {
   margin: 0;
   font-size: 16px;
@@ -15377,6 +15545,14 @@ button:disabled {
 
 [data-theme="dark"] .coding-scheme-tag-row {
   background: rgba(255, 255, 255, 0.04);
+}
+
+[data-theme="dark"] .export-menu-footer {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .export-menu-error {
+  color: #f07068;
 }
 
 [data-theme="dark"] .coding-scheme-mode-switch {

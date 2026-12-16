@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { ApiError, createCodingDimension, createCodingTag, getCodingScheme, tagRunCandidates } from '../api';
+import { ApiError, createCodingDimension, createCodingTag, downloadCodebook, getCodingScheme, tagRunCandidates } from '../api';
 import {
   EMPTY_CODING_SCHEME,
   isSchemeRefusal,
@@ -378,6 +378,22 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
           openSchemeDialog();
         },
       },
+      exportcodebook:
+        scheme.dimensions.length > 0
+          ? {
+              run: async () => {
+                try {
+                  await downloadCodebook(projectId);
+                  return 'downloaded the codebook';
+                } catch (error) {
+                  return {
+                    problem:
+                      error instanceof Error ? lowerOutsideQuotes(error.message) : 'could not download the codebook',
+                  };
+                }
+              },
+            }
+          : undefined,
       newdimension: {
         check: (arg: string) => {
           const checked = validateDimensionName(scheme, arg);

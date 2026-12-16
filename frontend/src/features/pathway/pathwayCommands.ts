@@ -43,6 +43,7 @@ export interface PathwayCommandContext {
   onPlayFromStep: (candidate: CandidateFrame) => void;
   onOpenPhases: (request: PhaseRequest) => void;
   onDownload: (format: 'svg' | 'png') => Promise<boolean | undefined>;
+  onDownloadTables: () => Promise<boolean | undefined>;
 }
 
 type ScreenPosition = 'first' | 'previous' | 'next' | 'last';
@@ -106,6 +107,7 @@ export function pathwayCommands(context: PathwayCommandContext): CommandHandlers
     onPlayFromStep,
     onOpenPhases,
     onDownload,
+    onDownloadTables,
   } = context;
 
   const leaveOut = !view.countDetours;
@@ -1177,8 +1179,15 @@ export function pathwayCommands(context: PathwayCommandContext): CommandHandlers
     },
     download: hasFigure
       ? {
-          check: () => (downloading || updating ? 'the figure is being made' : null),
+          check: (value) => {
+            if (value === 'csv') return downloading || updating ? 'a download is in progress' : null;
+            return downloading || updating ? 'the figure is being made' : null;
+          },
           run: async (value) => {
+            if (value === 'csv') {
+              const downloaded = await onDownloadTables();
+              return downloaded ? 'downloaded the pathway tables' : { problem: 'could not download the pathway tables' };
+            }
             const downloaded = await onDownload(value === 'svg' ? 'svg' : 'png');
             return downloaded ? `downloaded the ${value.toUpperCase()} figure` : { problem: 'could not download the figure' };
           },

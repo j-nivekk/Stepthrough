@@ -9,6 +9,7 @@ CandidateOrigin = Literal["detected", "manual"]
 RunStatus = Literal["queued", "running", "awaiting_fallback", "completed", "failed", "cancelled"]
 DetectorMode = Literal["content", "adaptive"]
 ExportMode = Literal["accepted", "all"]
+ExportPart = Literal["codebook", "pathway", "images", "text", "json"]
 PathwayDetail = Literal["screens", "steps"]
 # scene_v1 and hybrid_v2 are retired: their stored runs still load, review and export, but only stable_v3 runs.
 AnalysisEngine = Literal["scene_v1", "hybrid_v2", "stable_v3"]
@@ -333,6 +334,7 @@ class RecordingUpdate(BaseModel):
 
 class ExportRequest(BaseModel):
     mode: ExportMode | Literal["auto"] = "accepted"
+    include: list[ExportPart] | None = None
 
 
 TextState = Literal["waiting", "read", "failed", "earlier"]

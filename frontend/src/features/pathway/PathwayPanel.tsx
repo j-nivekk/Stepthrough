@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 
-import { mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
+import { downloadPathwayTables, mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
 import interItalicUrl from '../../assets/fonts/InterVariable-Italic.ttf?url';
 import interUrl from '../../assets/fonts/InterVariable.ttf?url';
 import { markPathwayTutorialSeen, PathwayTutorial, pathwayTutorialSeen } from '../../components/pathwayTutorial/PathwayTutorial';
@@ -78,10 +78,12 @@ const DETAILS: Array<[PathwayDetail, string, string, string]> = [
   ],
 ];
 type FigureFormat = 'svg' | 'png';
+type DownloadKind = FigureFormat | 'tables';
 const FORMATS: Array<[FigureFormat, string]> = [
   ['svg', 'a drawing to finish in a design program: sharp at any size, text stays text, every screen is a group'],
   ['png', "a picture at twice the figure's size, for slides, documents and the web"],
 ];
+const TABLES_HINT = 'screens, moves and phases as csv tables (zip)';
 const NOTES: Array<[PathwayNotesPlacement, string, string]> = [
   ['under', 'under screens', 'notes under each screen'],
   ['key', 'in a key', 'notes in a list below the chart'],
@@ -155,7 +157,7 @@ export function PathwayPanel({
   const queryClient = useQueryClient();
   const editingCandidates = useIsMutating({ mutationKey: ['candidate-update'] }) > 0;
   const [areaRef, areaWidth] = useElementWidth<HTMLDivElement>();
-  const [downloading, setDownloading] = useState<FigureFormat | null>(null);
+  const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   const [downloadError, setDownloadError] = useState('');
   const [statusBusy, setStatusBusy] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
@@ -442,6 +444,20 @@ export function PathwayPanel({
     }
   }
 
+  async function handleDownloadTables() {
+    if (updating || downloading !== null) return;
+    setDownloading('tables');
+    setDownloadError('');
+    try {
+      await downloadPathwayTables(run.summary.id, 'accepted');
+      return true;
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message.toLocaleLowerCase() : 'could not download the pathway tables.');
+    } finally {
+      setDownloading(null);
+    }
+  }
+
   useEffect(() => {
     if (!downloadHandlerRef) return;
     downloadHandlerRef.current =
@@ -546,6 +562,7 @@ export function PathwayPanel({
           onPlayFromStep,
           onOpenPhases: setPhases,
           onDownload: handleDownload,
+          onDownloadTables: handleDownloadTables,
         })
       : null,
   );
@@ -842,7 +859,7 @@ export function PathwayPanel({
               fit
             </button>
           </div>
-          <div aria-label="download the figure" className="pathway-control pathway-download" role="group">
+          <div aria-label="download the pathway" className="pathway-control pathway-download" role="group">
             {/* "preparing…" takes the place of the label, which keeps room for it, so nothing moves while it works */}
             <span aria-live="polite" className="pathway-control-label pathway-download-label">
               <span>{downloading ? 'preparing…' : 'download'}</span>
@@ -863,6 +880,16 @@ export function PathwayPanel({
                 {format}
               </button>
             ))}
+            <button
+              aria-busy={downloading === 'tables'}
+              className="analysis-pill success"
+              disabled={!pathway || downloading !== null || updating}
+              onClick={() => void handleDownloadTables()}
+              title={TABLES_HINT}
+              type="button"
+            >
+              tables
+            </button>
           </div>
         </div>
       </div>

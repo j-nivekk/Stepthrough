@@ -84,7 +84,8 @@ too, to the dimension you choose. To tag many steps at once, select them and pre
 **reset**. A tag that only some of them have is marked as such: one click gives it to all of them, another takes it off all.
 
 Tagging leaves the decision on a step as it is, and you can tag steps that are not accepted. The export has the accepted
-steps unless you choose **export all**.
+steps unless you choose **all steps**. Once the project has at least one dimension, you can download the codebook as a CSV
+at any time with **download codebook** in the coding scheme window, from a run's **export** submenu, or with `/export codebook`.
 
 A coding scheme often changes while you work. Try it on part of the material first, write down in the descriptions what
 you decide, and go over the earlier steps again when a tag comes to mean something else.

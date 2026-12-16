@@ -8,6 +8,7 @@ import type {
   CodingScheme,
   ExportBundle,
   ExportMode,
+  ExportPart,
   HealthResponse,
   LinkDetails,
   LivePresenceTarget,
@@ -37,6 +38,7 @@ import type {
   VisitorProject,
 } from './types';
 import { ACTIVITY_HEADER, currentActivity, markActive } from './lib/activity';
+import { downloadBlob } from './lib/accountLinks';
 
 const configuredApiBase = import.meta.env.VITE_API_BASE_URL;
 
@@ -534,12 +536,50 @@ export function createManualCandidate(runId: string, timestampMs: number): Promi
   });
 }
 
-export function exportRun(runId: string, mode: ExportMode | 'auto' = 'accepted'): Promise<ExportBundle> {
-  return request<ExportBundle>(`/runs/${runId}/export`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode }),
-  });
+export function exportRun(
+  runId: string,
+  mode: ExportMode | 'auto' = 'accepted',
+  include?: ExportPart[],
+): Promise<ExportBundle> {
+  const payload = include === undefined ? { mode } : { mode, include };
+  return request<ExportBundle>(`/runs/${runId}/export`, jsonBody('POST', payload));
+}
+
+function filenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted?.[1]) return quoted[1];
+  const bare = /filename=([^;\s]+)/i.exec(header);
+  return bare?.[1] || fallback;
+}
+
+async function downloadApiFile(path: string, fallbackFilename: string): Promise<string> {
+  const headers = new Headers();
+  headers.set(ACTIVITY_HEADER, currentActivity());
+  const response = await fetch(apiUrl(path), { credentials: 'include', headers });
+  if (!response.ok) {
+    const contentType = response.headers.get('content-type') ?? '';
+    const payload = contentType.includes('application/json') ? await response.json() : await response.text();
+    const detail = typeof payload === 'string' ? payload : payload.detail;
+    const message = typeof detail === 'string' ? detail : 'Request failed';
+    if (response.status === 401) {
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    }
+    throw new ApiError(response.status, message);
+  }
+  const filename = filenameFromDisposition(response.headers.get('content-disposition'), fallbackFilename);
+  downloadBlob(filename, await response.blob());
+  return filename;
+}
+
+/** Download a project's coding scheme as a CSV codebook. */
+export function downloadCodebook(projectId: string): Promise<string> {
+  return downloadApiFile(`/projects/${projectId}/coding-scheme.csv`, 'coding-scheme.csv');
+}
+
+/** Download a run's pathway tables (screens, moves, phases, columns and README) as a ZIP. */
+export function downloadPathwayTables(runId: string, mode: ExportMode = 'accepted'): Promise<string> {
+  return downloadApiFile(`/runs/${runId}/pathway/tables?mode=${mode}`, 'pathway-tables.zip');
 }
 
 export function health(): Promise<HealthResponse> {

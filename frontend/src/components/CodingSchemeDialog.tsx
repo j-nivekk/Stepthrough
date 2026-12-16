@@ -8,6 +8,7 @@ import {
   createCodingTag,
   deleteCodingDimension,
   deleteCodingTag,
+  downloadCodebook,
   updateCodingDimension,
   updateCodingTag,
 } from '../api';
@@ -280,6 +281,8 @@ export function CodingSchemeDialog({
   const [newDimName, setNewDimName] = useState('');
   const [addingDim, setAddingDim] = useState(false);
   const [newDimError, setNewDimError] = useState('');
+  const [downloadingCodebook, setDownloadingCodebook] = useState(false);
+  const [codebookError, setCodebookError] = useState('');
   const [sorting, setSorting] = useState(false);
   const [moving, setMoving] = useState(false);
   /** Refused moves, by the id of the dimension or tag. */
@@ -456,6 +459,19 @@ export function CodingSchemeDialog({
     }
   }
 
+  async function handleDownloadCodebook() {
+    if (downloadingCodebook || scheme.dimensions.length === 0) return;
+    setDownloadingCodebook(true);
+    setCodebookError('');
+    try {
+      await downloadCodebook(projectId);
+    } catch (error) {
+      setCodebookError(errorText(error, 'could not download the codebook.'));
+    } finally {
+      setDownloadingCodebook(false);
+    }
+  }
+
   const content = (
     <>
       <div
@@ -485,16 +501,33 @@ export function CodingSchemeDialog({
               <p className="coding-scheme-intro">
                 each dimension becomes a column in the csv export.
               </p>
+              {codebookError ? (
+                <p className="editable-name-error" role="alert">
+                  {codebookError}
+                </p>
+              ) : null}
             </div>
-            <button
-              aria-label="close coding scheme"
-              className="coding-scheme-close"
-              onClick={onClose}
-              ref={closeButtonRef}
-              type="button"
-            >
-              ×
-            </button>
+            <div className="coding-scheme-header-actions">
+              {scheme.dimensions.length > 0 ? (
+                <button
+                  className="analysis-task-link subtle"
+                  disabled={downloadingCodebook}
+                  onClick={() => void handleDownloadCodebook()}
+                  type="button"
+                >
+                  {downloadingCodebook ? 'downloading…' : 'download codebook'}
+                </button>
+              ) : null}
+              <button
+                aria-label="close coding scheme"
+                className="coding-scheme-close"
+                onClick={onClose}
+                ref={closeButtonRef}
+                type="button"
+              >
+                ×
+              </button>
+            </div>
           </div>
 
           <div className="coding-scheme-body" ref={scrollBodyRef}>

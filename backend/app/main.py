@@ -57,6 +57,7 @@ from .models import (
     CandidateStatusUpdate,
     CandidateUpdate,
     CodingSchemeResponse,
+    ExportMode,
     ExportRequest,
     DetectionRunDetail,
     DetectionRunSummary,
@@ -139,7 +140,8 @@ from .repository import (
     update_recording_media,
     update_run,
 )
-from .services.export import build_accepted_steps, create_export_bundle
+from .services.export import build_accepted_steps, create_export_bundle, create_pathway_tables_zip
+from .services.export_tables import coding_scheme_table, csv_bytes, resolve_include
 from .services.pathway import build_pathway, pathway_screen_members, set_phase, tidy_phases
 from .services.run_control import CancellationRequested
 from .services.stable_detection import detect_candidates_stable, resolve_stable_config
@@ -174,7 +176,7 @@ from .storage import (
 from .estimates import AnalysisEstimates
 from .text_reading import TextReading
 from .user_admin import delete_expired_accounts
-from .utils import sanitize_filename, utc_now
+from .utils import sanitize_filename, slugify, utc_now
 
 TERMINAL_WEBSOCKET_STATES = {"completed", "failed", "cancelled"}
 INTERRUPTED_RUN_MESSAGE = "Interrupted: the backend restarted while this run was active. Start a new run."
@@ -1299,6 +1301,28 @@ def coding_scheme_show(project_id: str, user: CurrentUser) -> dict[str, Any]:
     return coding.get_scheme(project_id)
 
 
+@app.get("/projects/{project_id}/coding-scheme.csv")
+def coding_scheme_csv_download(project_id: str, user: CurrentUser) -> Response:
+    """The project's coding scheme as a CSV codebook, with project-wide step counts per tag."""
+    project = _project_for(project_id, user, "viewer")
+    dimensions = coding.get_scheme(project_id)["dimensions"]
+    if not dimensions:
+        raise HTTPException(status_code=404, detail="This project has no coding scheme yet.")
+    header, rows = coding_scheme_table(dimensions, count_column="steps")
+    raw_name = (project.get("name") or "").strip()
+    name_slug = slugify(raw_name) if raw_name else ""
+    if not raw_name or (name_slug == "item" and raw_name.lower() != "item"):
+        base = slugify(project.get("slug") or "project")
+    else:
+        base = name_slug
+    filename = f"{base}-coding-scheme.csv"
+    return Response(
+        content=csv_bytes(header, rows),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
 @app.post("/projects/{project_id}/coding-scheme/dimensions", response_model=CodingSchemeResponse)
 def coding_scheme_create_dimension(
     project_id: str, payload: TagDimensionCreate, user: CurrentUser, client: SharedClient = None
@@ -1772,6 +1796,32 @@ def runs_pathway(run_id: str, user: CurrentUser, detail: PathwayDetail = "screen
     for step in pathway["steps"]:
         step["image_url"] = asset_url(step["image_path"])
     return PathwayResponse(**pathway)
+
+
+@app.get("/runs/{run_id}/pathway/tables")
+def runs_pathway_tables(run_id: str, user: CurrentUser, mode: ExportMode = "accepted") -> Response:
+    """A zip of screens.csv, moves.csv, phases.csv, columns.csv and README.txt; leaves the last export as it is."""
+    project, recording, run = _run_for(run_id, user, "owner")
+    if run["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Only completed runs can be exported")
+    candidates = list_candidates(run_id)
+    try:
+        content = create_pathway_tables_zip(
+            project=project,
+            recording=recording,
+            run=run,
+            candidates=candidates,
+            mode=mode,
+            phases=list_run_phases(run_id),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    filename = f"{slugify(recording.get('slug') or recording.get('filename') or 'recording')}-pathway-tables.zip"
+    return Response(
+        content=content,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
 
 
 @app.post("/runs/{run_id}/pathway/merge")
@@ -2302,7 +2352,8 @@ def runs_export(run_id: str, payload: ExportRequest, user: CurrentUser, client: 
     _announce(
         "run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client, changed=False
     )
-    usage.record("exported", user, mode=payload.mode, steps=bundle.get("item_count"))
+    included_parts, _left_out = resolve_include(payload.include)
+    usage.record("exported", user, mode=payload.mode, steps=bundle.get("item_count"), parts=len(included_parts))
     return bundle
 
 
@@ -2335,6 +2386,7 @@ def _export_run(project: dict, recording: dict, run: dict, payload: ExportReques
             mode=export_mode,
             phases=list_run_phases(run_id),
             coding_scheme=coding.get_scheme(project["id"])["dimensions"],
+            include=payload.include,
         )
         bundle = create_export_bundle_record(run_id, output_dir, zip_path, item_count, bundle_id=bundle_id, retain=retain)
     except Exception as exc:
