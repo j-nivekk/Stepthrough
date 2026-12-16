@@ -41,7 +41,7 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | do any of this from a menu | right-click a step, in any of the three views (or `shift+F10` for the step in focus). On one of several selected steps, the menu is for all of them |
 | see the details and detection scores of a step | right-click the step and choose **details...**, or run `/open step details` (or `/open scores`) in the command bar |
 | read the text on a screen | **text** on a card or beside the screenshot in the gallery view, once it has been read (see [Text recognition (OCR)](Text-Recognition.md)) |
-| show only the steps with certain words on the screen | **find text**, beside **export** |
+| show only the steps with certain words on the screen | **find text**, in the middle above the steps |
 | go to an earlier visit of the same screen | **similar to step N** (the same picture) or **same screen as step N** (scrolled, or with something changed) |
 | go to the screen someone went back to | **then back to step N**, on a step you said so of |
 | say that someone went back to an earlier screen where no step shows it | right-click the step they went back after, **return to** (see [Pathways](Pathways.md)) |

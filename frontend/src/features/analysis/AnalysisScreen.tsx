@@ -4399,17 +4399,17 @@ export function AnalysisScreen({
                     </button>
                   ))}
                 </div>
+                <RunTextControl
+                  available={ocrAvailable}
+                  onQueryChange={setTextQuery}
+                  onRead={() => onReadText(selectedRun.summary.id)}
+                  onStop={() => onStopReadingText(selectedRun.summary.id)}
+                  pending={textPending}
+                  query={reviewMode === 'steps' ? textQuery : null}
+                  text={selectedRun.summary.text}
+                  total={selectedRun.candidates.length}
+                />
                 <div className="review-mode-side">
-                  <RunTextControl
-                    available={ocrAvailable}
-                    onQueryChange={setTextQuery}
-                    onRead={() => onReadText(selectedRun.summary.id)}
-                    onStop={() => onStopReadingText(selectedRun.summary.id)}
-                    pending={textPending}
-                    query={reviewMode === 'steps' ? textQuery : null}
-                    text={selectedRun.summary.text}
-                    total={selectedRun.candidates.length}
-                  />
                   {/* Export sits right-aligned under the run finish time, reachable from both steps and pathway views. */}
                   <ExportMenu
                     key={selectedRun.summary.id}

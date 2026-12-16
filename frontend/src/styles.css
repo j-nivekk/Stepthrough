@@ -47,6 +47,10 @@
   --muted: #6f665a;
   --ink: #000;
   --ink-rgb: 0, 0, 0;
+  /* Corners. Control: whatever one clicks or types in (buttons, fields, switches, tags to choose). Small: what sits in
+     or on those, or is as low as a line of text (the tags on a step). Windows, menus and step cards stay straight. */
+  --radius-control: 6px;
+  --radius-small: 4px;
   --menubar-height: 36px;
   --menubar-bg: #ffffff;
   --link-underline: rgba(var(--ink-rgb), 0.36);
@@ -587,7 +591,7 @@ a {
   margin-top: 4px;
   padding: 8px 10px;
   border: 1px solid rgba(var(--ink-rgb), 0.22);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   background: var(--field-bg-strong);
   color: var(--ink);
   font: inherit;
@@ -2138,7 +2142,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: transparent;
   padding: 1px 7px;
   font-size: 11px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: rgba(var(--ink-rgb), 0.6);
   line-height: 1.6;
@@ -2168,7 +2172,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: var(--danger);
   color: #fff;
   padding: 2px 9px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 11px;
   cursor: pointer;
   line-height: 1.6;
@@ -2719,7 +2723,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: var(--field-bg-strong);
   color: var(--ink);
   border: 1px solid rgba(var(--ink-rgb), 0.25);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
 }
 
 .app-menubar-right {
@@ -2744,18 +2748,18 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   flex: 0 0 auto;
   height: 24px;
   padding: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(var(--ink-rgb), 0.075);
 }
 
 .app-menubar .analysis-layout-thumb {
-  border-radius: 3px;
+  border-radius: var(--radius-small);
 }
 
 .app-menubar .analysis-layout-btn {
   padding: 0 9px;
   font-size: 12px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
 }
 
 @media (max-width: 860px) {
@@ -2886,7 +2890,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   width: 82px;
   height: 36px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: #48af7c;
   color: #fff;
   font-size: 20px;
@@ -3650,7 +3654,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 
 .analysis-pill {
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   padding: 3px 9px;
   display: inline-flex;
   align-items: center;
@@ -3671,8 +3675,9 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   border-radius: 8px;
 }
 
+.analysis-pill:focus-visible,
 .analysis-tuning-summary:focus-visible {
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .analysis-pill.success {
@@ -5771,7 +5776,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   height: 32px;
   padding: 0 12px 0 10px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: #48af7c;
   color: #fff;
   font-size: 13px;
@@ -6813,7 +6818,7 @@ button:disabled {
   gap: 4px;
   padding: 3px 9px 3px 6px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font: inherit;
   font-size: 12px;
   line-height: 1.2;
@@ -6924,7 +6929,7 @@ button:disabled {
   height: 30px;
   background: var(--analysis-surface-overlay);
   border: 1px solid rgba(var(--ink-rgb), 0.24);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   cursor: text;
   transition: border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out);
 }
@@ -7498,13 +7503,13 @@ button:disabled {
   cursor: pointer;
 }
 
-/* steps | pathway on the left, export right-aligned directly under the run's finished time. */
+/* steps | pathway on the left, the text on the screens in the middle of the page, export right-aligned directly under
+   the run's finished time. The two sides are equally wide, so that the middle stays the middle. */
 .review-mode-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 10px 16px;
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(var(--ink-rgb), 0.12);
 }
@@ -7513,8 +7518,6 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px 18px;
-  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -7522,7 +7525,8 @@ button:disabled {
 .run-text {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 6px 10px;
   flex-wrap: wrap;
   min-width: 0;
   font-size: 12px;
@@ -7543,10 +7547,12 @@ button:disabled {
 }
 
 .run-text-find {
-  width: 168px;
+  width: 220px;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 5px 9px;
   border: 1px solid rgba(var(--ink-rgb), 0.16);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: #fff;
   color: #111;
   font: inherit;
@@ -7557,6 +7563,22 @@ button:disabled {
 .run-text-find:focus-visible {
   outline: 2px solid rgba(72, 175, 124, 0.32);
   outline-offset: 1px;
+}
+
+/* On a narrow page the text goes below the other two. */
+@media (max-width: 680px) {
+  .review-mode-bar {
+    grid-template-columns: 1fr auto;
+  }
+
+  .review-mode-bar .run-text {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .review-mode-bar .run-text:empty {
+    display: none;
+  }
 }
 
 .review-mode-switch {
@@ -8328,7 +8350,7 @@ button:disabled {
 .pathway-tool-title {
   height: 26px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font: inherit;
   font-size: 12px;
   color: var(--text);
@@ -8827,7 +8849,7 @@ button:disabled {
   padding: 5px 9px 0;
   white-space: nowrap;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.68);
   font: inherit;
   font-size: 12px;
@@ -9354,7 +9376,7 @@ button:disabled {
   gap: 6px;
   padding: 6px 10px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(20, 20, 20, 0.72);
   color: #fff;
   font-size: 12px;
@@ -9892,7 +9914,7 @@ button:disabled {
   min-width: 0;
   box-sizing: border-box;
   border: none;
-  border-radius: 0;
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.68);
   color: var(--ink);
   padding: 8px 10px;
@@ -10004,7 +10026,7 @@ button:disabled {
   width: 30px;
   height: 46px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid rgba(var(--ink-rgb), 0.14);
   background: rgba(255, 255, 255, 0.92);
   color: #111;
@@ -10084,7 +10106,7 @@ button:disabled {
   gap: 6px;
   padding: 5px 10px;
   border: 1px solid rgba(var(--ink-rgb), 0.14);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.92);
   color: #111;
   font: inherit;
@@ -10856,7 +10878,7 @@ button:disabled {
 
 .analysis-tuning-summary {
   align-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--accent);
   color: #fff;
   cursor: pointer;
@@ -14633,7 +14655,7 @@ button:disabled {
   display: inline-block;
   max-width: 100%;
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   background: rgba(var(--ink-rgb), 0.08);
   color: rgba(var(--ink-rgb), 0.78);
   font-size: 11px;
@@ -14697,7 +14719,7 @@ button:disabled {
   justify-content: center;
   min-width: 18px;
   padding: 0 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   text-decoration: none;
   font-weight: 500;
   line-height: 1.45;
@@ -14888,7 +14910,7 @@ button:disabled {
 .tag-choice-pill {
   padding: 3px 8px;
   border: 1px solid rgba(var(--ink-rgb), 0.16);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--field-bg);
   color: var(--ink);
   font: inherit;
@@ -14977,11 +14999,9 @@ button:disabled {
 }
 
 .coding-scheme-dialog {
-  /* Concentric corners for fields with a button inside: button radius + inner gap + border = outer radius (6px). */
+  /* Fields with a button inside: the room between the button and the border. */
   --cs-field-border: 1px;
-  --cs-field-pad: 2px;
-  --cs-btn-radius: 3px;
-  --cs-field-radius: calc(var(--cs-btn-radius) + var(--cs-field-pad) + var(--cs-field-border));
+  --cs-field-pad: 3px;
   width: min(640px, 100%);
   max-width: 100%;
   min-width: 0;
@@ -15030,7 +15050,7 @@ button:disabled {
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: rgba(var(--ink-rgb), 0.6);
   font-size: 18px;
@@ -15075,7 +15095,7 @@ button:disabled {
   padding: 12px 14px;
   background: var(--field-bg);
   border: 1px solid rgba(var(--ink-rgb), 0.1);
-  border-radius: var(--cs-field-radius);
+  border-radius: var(--radius-control);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -15238,7 +15258,7 @@ button:disabled {
   min-width: 0;
   box-sizing: border-box;
   border: var(--cs-field-border) solid rgba(var(--ink-rgb), 0.16);
-  border-radius: var(--cs-field-radius);
+  border-radius: var(--radius-control);
   padding: var(--cs-field-pad);
   background: rgba(255, 255, 255, 0.68);
 }
@@ -15261,11 +15281,12 @@ button:disabled {
 }
 
 .coding-scheme-field-lg {
-  height: 30px;
+  --cs-field-pad: 4px;
+  height: 34px;
 }
 
 .coding-scheme-field-sm {
-  height: 26px;
+  height: 28px;
 }
 
 /* Borderless input inside .coding-scheme-field: width: 0 lets flex shrink it cleanly so long text scrolls inside. */
@@ -15300,7 +15321,7 @@ button:disabled {
   flex: none;
   height: 100%;
   box-sizing: border-box;
-  border-radius: var(--cs-btn-radius);
+  border-radius: var(--radius-control);
   padding: 0 9px;
   font-size: 11.5px;
   line-height: 1;
@@ -15313,18 +15334,18 @@ button:disabled {
 }
 
 .coding-scheme-field-btn:focus-visible {
-  border-radius: var(--cs-btn-radius);
+  border-radius: var(--radius-control);
   outline-offset: 1px;
 }
 
-/* Negative vertical margin offsets the 1px border + 2px padding so starting a rename keeps the row height and
+/* Negative vertical margin offsets the border and padding so starting a rename keeps the row height and
    text baseline aligned with "describe", the step count and "delete". */
 .editable-name-edit.coding-scheme-rename-field {
   display: flex;
   align-items: stretch;
   gap: 2px;
   width: 100%;
-  margin: -3px 0;
+  margin: calc(-1 * (var(--cs-field-border) + var(--cs-field-pad))) 0;
 }
 
 .coding-scheme-dim-name {
@@ -15354,7 +15375,7 @@ button:disabled {
   color: rgba(var(--ink-rgb), 0.5);
   background: rgba(var(--ink-rgb), 0.06);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
 }
 
 .coding-scheme-row-actions {
@@ -15413,20 +15434,23 @@ button:disabled {
 
 .coding-scheme-mode-switch {
   display: inline-flex;
-  height: 26px;
+  gap: 2px;
+  height: 28px;
   box-sizing: border-box;
   max-width: 100%;
+  padding: 2px;
   border: 1px solid rgba(var(--ink-rgb), 0.16);
-  border-radius: var(--cs-field-radius);
-  overflow: hidden;
+  border-radius: var(--radius-control);
 }
 
+/* The chosen half is a small box inside the switch, like the one for workspace and review in the menu bar. */
 .coding-scheme-mode-btn {
   height: 100%;
   display: inline-flex;
   align-items: center;
   border: none;
-  padding: 0 8px;
+  border-radius: var(--radius-small);
+  padding: 0 6px;
   background: transparent;
   color: rgba(var(--ink-rgb), 0.65);
   font: inherit;
@@ -15434,10 +15458,6 @@ button:disabled {
   line-height: 1.25;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.coding-scheme-mode-btn + .coding-scheme-mode-btn {
-  border-left: 1px solid rgba(var(--ink-rgb), 0.14);
 }
 
 .coding-scheme-mode-btn.active {
@@ -15471,12 +15491,19 @@ button:disabled {
   bottom: -3px;
 }
 
+/* As high as the rename field's content, so that the row keeps its height when that takes the name's place. */
+.coding-scheme-tag-row .coding-scheme-editable {
+  line-height: 20px;
+}
+
 .coding-scheme-tag-row {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 5px 6px;
-  border-radius: 3px;
+  box-sizing: border-box;
+  min-height: 35px;
+  padding: 7px 6px;
+  border-radius: var(--radius-control);
   background: rgba(var(--ink-rgb), 0.035);
   min-width: 0;
 }
@@ -15629,10 +15656,6 @@ button:disabled {
 
 [data-theme="dark"] .coding-scheme-mode-switch {
   border-color: rgba(255, 255, 255, 0.16);
-}
-
-[data-theme="dark"] .coding-scheme-mode-btn + .coding-scheme-mode-btn {
-  border-left-color: rgba(255, 255, 255, 0.14);
 }
 
 [data-theme="dark"] .coding-scheme-mode-btn.active {
