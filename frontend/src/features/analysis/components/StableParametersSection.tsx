@@ -149,13 +149,14 @@ export function StableParametersSection({
       </div>
 
       <div className="analysis-parameter-group">
-        <label className="analysis-parameter-row" {...bindHint('stable_min_dwell_ms')}>
+        <label className="analysis-parameter-row" htmlFor="analysis-min-dwell" {...bindHint('stable_min_dwell_ms')}>
           <span>minimum time on screen</span>
           <div className="analysis-parameter-control">
             <div className="analysis-parameter-input-group">
               <AnalysisStepperInput
                 ariaLabel="minimum time on screen"
                 className="analysis-parameter-input long"
+                id="analysis-min-dwell"
                 max={10000}
                 min={100}
                 onChange={(rawValue) => update({ min_dwell_ms: rawValue ? Number(rawValue) : null })}
@@ -175,13 +176,14 @@ export function StableParametersSection({
       </div>
 
       <div className="analysis-parameter-group">
-        <label className="analysis-parameter-row" {...bindHint('stable_min_change')}>
+        <label className="analysis-parameter-row" htmlFor="analysis-min-change" {...bindHint('stable_min_change')}>
           <span>smallest change</span>
           <div className="analysis-parameter-control">
             <div className="analysis-parameter-input-group">
               <AnalysisStepperInput
                 ariaLabel="smallest change"
                 className="analysis-parameter-input long"
+                id="analysis-min-change"
                 max={25}
                 min={0.01}
                 onChange={(rawValue) => update({ min_change_percent: rawValue ? Number(rawValue) : null })}
@@ -327,13 +329,14 @@ export function StableParametersSection({
         </summary>
         <div className="analysis-tuning-section-body">
           <div className="analysis-parameter-group">
-            <label className="analysis-parameter-row" {...bindHint('stable_sensitivity')}>
+            <label className="analysis-parameter-row" htmlFor="analysis-sensitivity" {...bindHint('stable_sensitivity')}>
               <span>pixel threshold</span>
               <div className="analysis-parameter-control">
                 <div className="analysis-parameter-input-group">
                   <AnalysisStepperInput
                     ariaLabel="pixel threshold in multiples of the measured noise"
                     className="analysis-parameter-input short"
+                    id="analysis-sensitivity"
                     max={20}
                     min={1}
                     onChange={(rawValue) => update({ sensitivity: rawValue ? Number(rawValue) : null })}
@@ -353,13 +356,14 @@ export function StableParametersSection({
             </span>
           </div>
           <div className="analysis-parameter-group">
-            <label className="analysis-parameter-row" {...bindHint('stable_sample_fps')}>
+            <label className="analysis-parameter-row" htmlFor="analysis-sample-fps" {...bindHint('stable_sample_fps')}>
               <span>analysis rate</span>
               <div className="analysis-parameter-control">
                 <div className="analysis-parameter-input-group">
                   <AnalysisStepperInput
                     ariaLabel="analysis rate"
                     className="analysis-parameter-input short"
+                    id="analysis-sample-fps"
                     max={30}
                     min={2}
                     onChange={(rawValue) => update({ sample_fps: rawValue ? Number(rawValue) : null })}

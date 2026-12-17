@@ -64,6 +64,8 @@ export function AnalysisStarResetButton({
 export interface AnalysisStepperInputProps {
   ariaLabel: string;
   className: string;
+  /** For the `htmlFor` of a label around it, which would otherwise press the first button in it, "increase". */
+  id: string;
   max?: number;
   min?: number;
   onChange: (rawValue: string) => void;
@@ -76,6 +78,7 @@ export interface AnalysisStepperInputProps {
 export function AnalysisStepperInput({
   ariaLabel,
   className,
+  id,
   max,
   min,
   onChange,
@@ -107,6 +110,7 @@ export function AnalysisStepperInput({
       <input
         aria-label={ariaLabel}
         className={className}
+        id={id}
         max={max}
         min={min}
         onChange={(event) => onChange(event.target.value)}
