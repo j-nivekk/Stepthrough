@@ -36,12 +36,17 @@ export interface TagStepsOptions {
   reportError?: 'popover' | 'handled' | 'app';
 }
 
+export interface OpenSchemeDialogOptions {
+  /** Open straight into the CSV codebook import view. */
+  import?: boolean;
+}
+
 export interface CodingContextValue {
   scheme: CodingScheme;
   hasDimensions: boolean;
   tagSteps: (candidateIds: string[], delta: TagDelta, options?: TagStepsOptions) => Promise<void>;
   openTagPopover: (candidateIds: string[], anchor: TagPopoverAnchor) => void;
-  openSchemeDialog: () => void;
+  openSchemeDialog: (options?: OpenSchemeDialogOptions) => void;
 }
 
 const NO_CODING: CodingContextValue = {
@@ -76,7 +81,7 @@ interface OpenTagPopover {
 export function CodingProvider({ projectId, run, onError, children }: CodingProviderProps) {
   const queryClient = useQueryClient();
   const [popover, setPopover] = useState<OpenTagPopover | null>(null);
-  const [schemeOpen, setSchemeOpen] = useState(false);
+  const [schemeDialog, setSchemeDialog] = useState<{ view: 'scheme' | 'import'; nonce: number } | null>(null);
 
   const stepNumbers = useMemo(
     () => (run ? reviewNumbers(run.candidates, run.accepted_steps) : undefined),
@@ -110,7 +115,7 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
   }, [projectId, runId]);
 
   useEffect(() => {
-    setSchemeOpen(false);
+    setSchemeDialog(null);
   }, [projectId]);
 
   // Optimistic tagging with per-run request serialisation and per-candidate sequence tracking so quick
@@ -291,15 +296,21 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
     setPopover(null);
   }, []);
 
-  const openSchemeDialog = useCallback(() => {
-    popoverOpenRef.current = false;
-    setPopover(null);
-    setSchemeOpen(true);
-    // step_count may have gone stale while tagging steps since the last time the dialog was open.
-    if (projectId) {
-      void queryClient.invalidateQueries({ queryKey: ['coding-scheme', projectId] });
-    }
-  }, [projectId, queryClient]);
+  const openSchemeDialog = useCallback(
+    (options?: OpenSchemeDialogOptions) => {
+      popoverOpenRef.current = false;
+      setPopover(null);
+      setSchemeDialog((current) => ({
+        view: options?.import ? 'import' : 'scheme',
+        nonce: (current?.nonce ?? 0) + 1,
+      }));
+      // step_count may have gone stale while tagging steps since the last time the dialog was open.
+      if (projectId) {
+        void queryClient.invalidateQueries({ queryKey: ['coding-scheme', projectId] });
+      }
+    },
+    [projectId, queryClient],
+  );
 
   const handlePopoverTag = useCallback(
     (candidateIds: string[], delta: TagDelta) => tagSteps(candidateIds, delta, { reportError: 'popover' }),
@@ -370,13 +381,18 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
     [acceptScheme, projectId, reloadScheme, tagSteps],
   );
 
-  // Project-level coding scheme commands: /open coding scheme, /new dimension, /new tag.
+  // Project-level coding scheme commands: /open coding scheme, /import codebook, /export codebook, /new dimension, /new tag.
   const schemeCommands = useMemo<CommandHandlers | null>(() => {
     if (!projectId) return null;
     return {
       codingscheme: {
         run: () => {
           openSchemeDialog();
+        },
+      },
+      importcodebook: {
+        run: () => {
+          openSchemeDialog({ import: true });
         },
       },
       exportcodebook:
@@ -479,8 +495,9 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
           steps={popoverSteps}
         />
       ) : null}
-      {schemeOpen && projectId ? (
+      {schemeDialog && projectId ? (
         <CodingSchemeDialog
+          initialView={schemeDialog.view}
           loadError={
             schemeQuery.isError
               ? schemeQuery.error instanceof Error
@@ -489,12 +506,13 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
               : null
           }
           loading={schemeQuery.isLoading}
-          onClose={() => setSchemeOpen(false)}
+          onClose={() => setSchemeDialog(null)}
           onMovingChange={handleSchemeMovingChange}
           onSchemeChange={acceptScheme}
           onSchemeRefusal={reloadScheme}
           projectId={projectId}
           scheme={scheme}
+          viewRequestNonce={schemeDialog.nonce}
         />
       ) : null}
     </CodingContext.Provider>

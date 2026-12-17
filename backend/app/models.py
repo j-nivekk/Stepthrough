@@ -856,5 +856,59 @@ class StepTagsResponse(BaseModel):
     tags: dict[str, list[str]]
 
 
+class CodebookProblemResponse(BaseModel):
+    row: int | None = None
+    message: str
+
+
+class CodebookNewDimensionResponse(BaseModel):
+    name: str
+    tags_per_step: Literal["several", "one"]
+    tags: list[str] = []
+
+
+class CodebookNewTagsResponse(BaseModel):
+    dimension: str
+    tags: list[str] = []
+
+
+class CodebookFilledResponse(BaseModel):
+    dimension: str
+    tag: str | None = None
+    field: Literal["short_name", "description"]
+    value: str
+
+
+class CodebookDifferenceResponse(BaseModel):
+    key: str
+    dimension: str
+    tag: str | None = None
+    field: Literal["name", "short_name", "description", "tags_per_step"]
+    current: str
+    from_file: str
+    blocked_by_steps: int = 0
+
+
+class CodebookMissingResponse(BaseModel):
+    dimension: str
+    tag: str | None = None
+    step_count: int = 0
+    maybe_renamed: bool = False
+
+
+class CodebookCheckResponse(BaseModel):
+    dimension_count: int
+    tag_count: int
+    problems: list[CodebookProblemResponse] = []
+    guessed_encoding: bool = False
+    ignored_columns: list[str] = []
+    seen: str = ""
+    new_dimensions: list[CodebookNewDimensionResponse] = []
+    new_tags: list[CodebookNewTagsResponse] = []
+    filled: list[CodebookFilledResponse] = []
+    differences: list[CodebookDifferenceResponse] = []
+    missing: list[CodebookMissingResponse] = []
+
+
 class ManualCandidateCreate(BaseModel):
     timestamp_ms: int = Field(ge=0)

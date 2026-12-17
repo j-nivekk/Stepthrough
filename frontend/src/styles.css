@@ -15119,16 +15119,50 @@ button:disabled {
 .coding-scheme-header {
   flex: none;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+/* The title shares its line with the links and the close button; what is said below it has the full width. */
+.coding-scheme-header-copy {
+  display: contents;
+}
+
+.coding-scheme-header-copy > h2 {
+  flex: 1 1 auto;
+}
+
+.coding-scheme-header-copy > p {
+  order: 1;
+  flex: 0 0 100%;
+}
+
+@media (max-width: 560px) {
+  .coding-scheme-header-actions:not(:empty) {
+    order: 2;
+    flex: 0 0 100%;
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
 }
 
 .coding-scheme-header-actions {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 12px;
+}
+
+.coding-scheme-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--success);
+  overflow-wrap: anywhere;
 }
 
 .coding-scheme-title {
@@ -15178,6 +15212,10 @@ button:disabled {
   margin: 12px 0;
   font-size: 13px;
   color: rgba(var(--ink-rgb), 0.6);
+}
+
+.coding-scheme-empty .analysis-task-link {
+  font-size: inherit;
 }
 
 .coding-scheme-dimensions {
@@ -15759,6 +15797,296 @@ button:disabled {
   flex: none;
 }
 
+/* CSV codebook import view inside CodingSchemeDialog */
+.codebook-file-input {
+  display: none;
+}
+
+.codebook-import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.codebook-choose {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.codebook-dropzone {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.35;
+  padding: 20px 18px;
+  border-radius: var(--radius-control);
+}
+
+.codebook-dropzone:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.48);
+  outline-offset: 2px;
+}
+
+.codebook-choose-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.codebook-problems {
+  padding: 10px 12px;
+  border: 1px solid rgba(177, 69, 60, 0.35);
+  border-radius: var(--radius-control);
+  background: rgba(177, 69, 60, 0.08);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.codebook-problems-lead {
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+
+/* Focused so that what was found in the file is read out, not as something to use. */
+.codebook-problems-lead:focus,
+.codebook-check-summary:focus {
+  outline: none;
+}
+
+.codebook-problems-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.codebook-check-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.codebook-check-summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: rgba(var(--ink-rgb), 0.72);
+  overflow-wrap: anywhere;
+}
+
+.codebook-note {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  border-radius: var(--radius-control);
+  background: rgba(var(--ink-rgb), 0.04);
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(var(--ink-rgb), 0.76);
+  overflow-wrap: anywhere;
+}
+
+.codebook-note.is-warning {
+  border-color: rgba(162, 105, 27, 0.35);
+  background: rgba(162, 105, 27, 0.09);
+  color: var(--warning);
+}
+
+.codebook-empty-note {
+  margin: 4px 0;
+  font-size: 13px;
+  color: rgba(var(--ink-rgb), 0.65);
+}
+
+.codebook-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.codebook-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.codebook-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(var(--ink-rgb), 0.68);
+}
+
+.codebook-bulk-choices {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.codebook-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.codebook-item {
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.codebook-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.codebook-item-name {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.codebook-item-meta {
+  font-size: 12px;
+  color: rgba(var(--ink-rgb), 0.6);
+  overflow-wrap: anywhere;
+}
+
+.codebook-item-detail,
+.codebook-item-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: rgba(var(--ink-rgb), 0.66);
+  overflow-wrap: anywhere;
+}
+
+.codebook-item-hint {
+  color: var(--warning);
+}
+
+.codebook-item-line {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.codebook-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.codebook-diff {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.codebook-diff-legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.codebook-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  border-radius: var(--radius-small);
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  min-width: 0;
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
+}
+
+.codebook-choice:hover {
+  border-color: rgba(var(--ink-rgb), 0.28);
+}
+
+.codebook-choice.is-selected {
+  border-color: #48af7c;
+  background: rgba(72, 175, 124, 0.14);
+}
+
+.codebook-choice input[type="radio"] {
+  flex: none;
+  margin: 2px 0 0;
+  accent-color: var(--success);
+  cursor: pointer;
+}
+
+.codebook-choice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.codebook-choice-tag {
+  color: rgba(var(--ink-rgb), 0.62);
+}
+
+.codebook-diff-blocked {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--warning);
+  overflow-wrap: anywhere;
+}
+
+.codebook-import-footer {
+  flex: none;
+  margin-top: 0;
+  padding-top: 4px;
+}
+
 /* Dark theme overrides for coding scheme controls */
 [data-theme="dark"] .candidate-bulk-decision.tags {
   background: rgba(255, 255, 255, 0.1);
@@ -15842,4 +16170,38 @@ button:disabled {
 [data-theme="dark"] .coding-scheme-tag-row-wrap.is-drop-before::before,
 [data-theme="dark"] .coding-scheme-tag-row-wrap.is-drop-after::after {
   background: var(--accent-strong);
+}
+
+[data-theme="dark"] .codebook-item,
+[data-theme="dark"] .codebook-diff {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .codebook-choice {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] .codebook-choice:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme="dark"] .codebook-choice.is-selected {
+  border-color: #52be89;
+  background: rgba(72, 175, 124, 0.18);
+}
+
+[data-theme="dark"] .codebook-problems {
+  border-color: rgba(224, 108, 98, 0.42);
+  background: rgba(224, 108, 98, 0.12);
+}
+
+[data-theme="dark"] .codebook-note {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+[data-theme="dark"] .codebook-note.is-warning {
+  border-color: rgba(223, 155, 61, 0.4);
+  background: rgba(223, 155, 61, 0.12);
 }

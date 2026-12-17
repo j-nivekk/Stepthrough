@@ -340,6 +340,22 @@ test('phrases, singular/plural objects, verb aliases, bare objects and single-co
   assert.equal(parseLine('/set row beside').spec?.id, 'row');
   assert.equal(parseLine('/unstack visits').spec?.id, 'newscreen');
   assert.equal(parseLine('/unstack visits').arg, 'visits');
+
+  // Import and export codebook / template commands
+  assert.equal(parseLine('/import codebook').spec?.id, 'importcodebook');
+  assert.equal(parseLine('/import coding scheme').spec?.id, 'importcodebook');
+  assert.equal(parseLine('/export template').spec?.id, 'exporttemplate');
+  assert.equal(parseLine('/export codebook template').spec?.id, 'exporttemplate');
+  assert.equal(parseLine('/export codebook').spec?.id, 'exportcodebook');
+  assert.equal(parseLine('/export coding scheme').spec?.id, 'exportcodebook');
+
+  const exportBoth = here({ exportcodebook: { run }, exporttemplate: { run } });
+  const exportCodeCompletion = barState('/export code', exportBoth);
+  assert.equal(exportCodeCompletion.items[0].label, 'codebook');
+  assert.equal(exportCodeCompletion.ghost, 'book');
+  const exportTempCompletion = barState('/export temp', exportBoth);
+  assert.equal(exportTempCompletion.items[0].label, 'template');
+  assert.equal(exportTempCompletion.ghost, 'late');
 });
 
 test('expanded rewrites old and short names to their full phrase', () => {
@@ -851,6 +867,7 @@ test('every conditional command states its real place', () => {
     ['popup', 'in the steps or pathway of a finished run'],
     ['playfrom', 'in the steps or pathway of a finished run'],
     ['codingscheme', 'in an open project'],
+    ['importcodebook', 'in an open project'],
     ['newdimension', 'in an open project'],
     ['newtag', 'in an open project'],
     ['scores', 'in the steps of a finished run'],

@@ -167,9 +167,11 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/new phase` | - | `[‹name›]` | create a phase from the selected boxes or steps, or open the phases panel | pathway (with accepted steps) |
 | `/new step` | - | - | add a manual step at the current moment of the video | while a video preview is open |
 | `/import videos` | - | - | choose video files to add to this project | in an open project |
+| `/import codebook` | - | - | open the CSV codebook import view for this project (also `/import coding scheme`) | in an open project |
 | `/import project` | - | - | choose a `.stepthrough.zip` project file to import | everywhere |
 | `/export steps` | `/w` | `‹accepted, all or choose›` | download the steps of the open run as a ZIP (`accepted` or `all`), or open the export menu (`choose`); also `/export accepted`, `/export all`, `/export choose` | analysis page (finished run) |
 | `/export codebook` | - | - | download the project's coding scheme as a CSV (also `/export coding scheme`) | in an open project with dimensions |
+| `/export template` | - | - | download a starter CSV codebook template (also `/export codebook template`) | everywhere |
 | `/export pathway` | - | `‹png, svg or csv›` | download the pathway figure (`png` or `svg`, in the pathway) or pathway tables (`csv`, in steps or pathway); also `/export figure`, `/export png`, `/export svg`, `/export csv` | finished run (`png` and `svg` in the pathway) |
 | `/export runs` | - | `‹selected, video or completed›` | download ZIP exports for `selected` runs, this `video`, or all `completed` runs (also `/export tasks`) | analysis page (with finished runs) |
 | `/export project` | - | `[‹project name›]` | download a `.stepthrough.zip` file with the project's videos and runs (omit for the open project) | everywhere (with projects) |

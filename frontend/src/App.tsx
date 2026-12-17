@@ -13,6 +13,7 @@ import {
   deleteRecording,
   deleteRun,
   downloadCodebook,
+  downloadCodebookTemplate,
   downloadPathwayTables,
   duplicateRun,
   exportRun,
@@ -84,7 +85,7 @@ import {
   getEntryBackdropState,
 } from './lib/entryBackdrop';
 import { CommandBar } from './components/CommandBar';
-import { formatCalendarDate, formatRunTitle } from './lib/formatters';
+import { formatCalendarDate, formatRunTitle, lowerOutsideQuotes } from './lib/formatters';
 import { summarizeRunReview } from './lib/taskGroups';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
 import { reviewNumbers, returnsTo } from './lib/stepNumbers';
@@ -2188,6 +2189,19 @@ function App({ session, onSessionChange }: AppProps) {
           },
         }
       : undefined,
+    exporttemplate: {
+      run: async () => {
+        try {
+          await downloadCodebookTemplate();
+          return 'downloaded the codebook template';
+        } catch (error) {
+          return {
+            problem:
+              error instanceof Error ? lowerOutsideQuotes(error.message) : 'could not download the template',
+          };
+        }
+      },
+    },
     exportproject: commandProjects.length || selectedProjectSummary ? {
       choices: projectChoices,
       current: () => selectedProjectSummary?.name ?? null,

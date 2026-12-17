@@ -546,8 +546,8 @@ def test_standalone_downloads_do_not_replace_last_export_and_enforce_access(
         # Second browser of the same shared account downloads both standalone files.
         cb_resp = browser_b.get(f"/projects/{project_id}/coding-scheme.csv")
         assert cb_resp.status_code == 200
-        assert not cb_resp.content.startswith(b"\xef\xbb\xbf")
-        cb_rows = list(csv.DictReader(io.StringIO(cb_resp.content.decode("utf-8"))))
+        assert cb_resp.content.startswith(b"\xef\xbb\xbf")
+        cb_rows = list(csv.DictReader(io.StringIO(cb_resp.content.decode("utf-8-sig"))))
         assert "steps" in cb_rows[0] and "exported_steps" not in cb_rows[0]
         # Reel is on step 0 (accepted) + step 2 (rejected) = 2 steps across the whole project.
         assert cb_rows[0]["tag"] == "Reel" and cb_rows[0]["steps"] == "2"

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import logging
 import os
@@ -56,6 +56,7 @@ from .models import (
     CandidateFrameResponse,
     CandidateStatusUpdate,
     CandidateUpdate,
+    CodebookCheckResponse,
     CodingSchemeResponse,
     ExportMode,
     ExportRequest,
@@ -163,7 +164,7 @@ from .services.video import (
 from .compression import CompressMiddleware
 from .export_cleanup import clear_old_exports
 from .live import CLIENT_HEADER, LiveHub, TaskWrites, clean_targets
-from . import coding, project_file, server_settings, thumbnails, traffic, usage, usage_routes, visitors
+from . import codebook, coding, project_file, server_settings, thumbnails, traffic, usage, usage_routes, visitors
 from .storage import (
     absolute_data_path,
     asset_url,
@@ -260,8 +261,14 @@ async def reject_oversized_uploads(request: Request, call_next):
     path = request.url.path
     video = path == "/recordings/import"
     whole_project = request.method == "POST" and path.startswith("/projects/") and path.endswith("/project-file")
-    if (video or whole_project) and content_length and content_length.isdigit():
+    codebook_file = path.startswith("/projects/") and path.endswith(("/coding-scheme/import", "/coding-scheme/import/check"))
+    if (video or whole_project or codebook_file) and content_length and content_length.isdigit():
         size = int(content_length)
+        if codebook_file:
+            # Some room for the form around the file; the reader checks the file itself.
+            if size > codebook.MAX_CODEBOOK_BYTES + 256 * 1024:
+                return JSONResponse(status_code=413, content={"detail": codebook.TOO_LARGE})
+            return await call_next(request)
         if video and size > server_config.max_upload_bytes:
             limit_mb = server_config.max_upload_bytes // (1024 * 1024)
             return JSONResponse(status_code=413, content={"detail": f"Recording is larger than the {limit_mb} MB upload limit."})
@@ -1317,10 +1324,77 @@ def coding_scheme_csv_download(project_id: str, user: CurrentUser) -> Response:
         base = name_slug
     filename = f"{base}-coding-scheme.csv"
     return Response(
-        content=csv_bytes(header, rows),
+        content=csv_bytes(header, rows, bom=True),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
     )
+
+
+@app.get("/coding-scheme/template.csv")
+def coding_scheme_template_download(user: CurrentUser) -> Response:
+    """A starter CSV codebook with example dimensions and tags, ready to edit in a spreadsheet."""
+    _ = user
+    return Response(
+        content=codebook.template_csv(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="coding-scheme-template.csv"', "Cache-Control": "no-store"},
+    )
+
+
+async def _read_codebook_upload(file: UploadFile) -> bytes:
+    """Read at most one byte past the codebook size limit so oversized uploads are refused without spooling."""
+    chunks: list[bytes] = []
+    total = 0
+    limit = codebook.MAX_CODEBOOK_BYTES + 1
+    while total < limit:
+        chunk = await file.read(min(65_536, limit - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
+@app.post("/projects/{project_id}/coding-scheme/import/check", response_model=CodebookCheckResponse)
+async def coding_scheme_import_check(
+    project_id: str, user: CurrentUser, file: UploadFile = File(...)
+) -> dict[str, Any]:
+    """Check a CSV codebook against the project's coding scheme without changing anything."""
+    try:
+        _project_for(project_id, user, "owner")
+        data = await _read_codebook_upload(file)
+        result = await run_in_threadpool(codebook.check_codebook, project_id, data)
+    finally:
+        await file.close()
+    return asdict(result)
+
+
+@app.post("/projects/{project_id}/coding-scheme/import", response_model=CodingSchemeResponse)
+async def coding_scheme_import(
+    project_id: str,
+    user: CurrentUser,
+    file: UploadFile = File(...),
+    seen: str = Form(...),
+    use_file: str = Form(default="[]"),
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    """Import a checked CSV codebook into the project's coding scheme in one transaction."""
+    try:
+        _project_for(project_id, user, "owner")
+        try:
+            chosen = json.loads(use_file)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="use_file must be a JSON list of difference keys.") from None
+        if not isinstance(chosen, list) or not all(isinstance(item, str) for item in chosen):
+            raise HTTPException(status_code=422, detail="use_file must be a JSON list of difference keys.")
+        data = await _read_codebook_upload(file)
+        scheme = await run_in_threadpool(
+            lambda: _coding(lambda: codebook.import_codebook(project_id, data, seen=seen, use_file=chosen))
+        )
+    finally:
+        await file.close()
+    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    return scheme
 
 
 @app.post("/projects/{project_id}/coding-scheme/dimensions", response_model=CodingSchemeResponse)

@@ -94,6 +94,40 @@ Tagging leaves the decision on a step as it is, and you can tag steps that are n
 steps unless you choose **all steps**. Once the project has at least one dimension, you can download the codebook as a CSV
 at any time with **download codebook** in the coding scheme window, from a run's **export** submenu, or with `/export codebook`.
 
+### Importing a codebook
+
+To reuse a coding scheme from another project or edit one in a spreadsheet, click **import codebook** in the coding scheme
+window (or run `/import codebook`) and choose or drop a CSV file. Stepthrough checks the file first and shows what would
+happen; nothing changes until you confirm **import**.
+
+- **Matched by name:** dimensions and tags are matched by name ignoring letter case. New dimensions and tags are added after
+  the existing ones, and any empty short name or description is filled in from the file.
+- **Differences are your choice:** when both the project and the file have a name with different letter case, a short name, a
+  description or a `tags_per_step` setting and they differ, each one is shown for you to choose, with the project's version
+  selected by default. Switching a dimension from `several` to `one` is blocked while any step already carries several of its tags.
+- **Nothing is removed:** dimensions and tags not in the file stay in the project, and no tag is ever taken off a step.
+- **Rename in the editor, not in the file:** because matching is by name, renaming a dimension or tag in the CSV looks like a
+  new item alongside the old one. Rename it in the coding scheme window instead so the steps that carry it keep it.
+
+To start a codebook from scratch, click **download a template** in the import view (or run `/export template`) for a ready-to-edit
+CSV with example dimensions and tags:
+
+| column | needed | what goes in |
+| --- | --- | --- |
+| `dimension` | yes | name of the dimension; an empty cell belongs to the dimension of the row above |
+| `short_name` | no | optional short name shown before the dimension's tags on steps (up to 24 characters) |
+| `dimension_description` | no | optional description of the dimension (only needed on one row of the dimension) |
+| `tags_per_step` | no | `several` or `one` (left empty, a new dimension allows `several`) |
+| `tag` | yes | name of a tag in that dimension; leave empty for a dimension with no tags yet |
+| `tag_description` | no | optional description of the tag |
+
+The columns `column`, `steps` and `exported_steps` of a downloaded codebook are not used, so it can be imported as it is. The file
+may have commas, semicolons or tabs between its cells.
+
+Spreadsheets change some names by themselves: a tag such as `1-2` can become a date, and one that starts with `-` or `=` an error
+such as `#NAME?`. Look the names over before you save, and in the check before you import. In Excel, save as **CSV UTF-8**, which
+keeps accents as they are. If Excel shows a whole row in one cell, open the file with **Data** and then **From Text/CSV** instead.
+
 A coding scheme often changes while you work. Try it on part of the material first, write down in the descriptions what
 you decide, and go over the earlier steps again when a tag comes to mean something else.
 

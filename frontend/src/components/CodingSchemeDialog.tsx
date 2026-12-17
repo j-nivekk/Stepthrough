@@ -9,6 +9,7 @@ import {
   deleteCodingDimension,
   deleteCodingTag,
   downloadCodebook,
+  downloadCodebookTemplate,
   updateCodingDimension,
   updateCodingTag,
 } from '../api';
@@ -31,6 +32,7 @@ import { schemeItemEditor } from '../lib/live';
 import { isCommandBarInput } from '../lib/utils';
 import type { CodingDimension, CodingScheme, CodingTag } from '../types';
 import { EDITED_ELSEWHERE } from './CandidateCard';
+import { CodebookImport } from './CodebookImport';
 import { useConfirm, type ConfirmRequest } from './ConfirmDialog';
 import { EditableName } from './EditableName';
 import { GrowingText } from './GrowingText';
@@ -41,6 +43,8 @@ export interface CodingSchemeDialogProps {
   scheme: CodingScheme;
   loading: boolean;
   loadError: string | null;
+  initialView?: 'scheme' | 'import';
+  viewRequestNonce?: number;
   onSchemeChange: (projectId: string, scheme: CodingScheme, options?: { deleted?: boolean }) => Promise<void> | void;
   onSchemeRefusal: (projectId: string) => void;
   onMovingChange: (moving: boolean) => void;
@@ -426,6 +430,8 @@ export function CodingSchemeDialog({
   scheme,
   loading,
   loadError,
+  initialView = 'scheme',
+  viewRequestNonce = 0,
   onSchemeChange,
   onSchemeRefusal,
   onMovingChange,
@@ -436,19 +442,25 @@ export function CodingSchemeDialog({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const importButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDimInputRef = useRef<HTMLInputElement | null>(null);
+  const returnFocusToImportRef = useRef(false);
+  const initialNonceRef = useRef(viewRequestNonce);
   const confirmingRef = useRef(false);
   const sortingRef = useRef(false);
   const movingRef = useRef(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
   const queryClient = useQueryClient();
 
+  const [view, setView] = useState<'scheme' | 'import'>(initialView);
+  const [importStatus, setImportStatus] = useState('');
   const [newDimName, setNewDimName] = useState('');
   const [addingDim, setAddingDim] = useState(false);
   const [newDimError, setNewDimError] = useState('');
   /** The dimension just added here: it opens on its description, which folds away when left empty. */
   const [addedDimId, setAddedDimId] = useState<string | null>(null);
   const [downloadingCodebook, setDownloadingCodebook] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [codebookError, setCodebookError] = useState('');
   const [sorting, setSorting] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -544,8 +556,39 @@ export function CodingSchemeDialog({
     }
   }
 
-  // Shared handler for Esc (close, unless cancelled by inline edit, confirm, or command bar) and
-  // Tab (keep focus inside the modal), used both on the overlay and on window (when focus lands on body).
+  const enterImportView = useCallback(() => {
+    setCodebookError('');
+    setImportStatus('');
+    setView('import');
+  }, []);
+
+  const leaveImportView = useCallback(() => {
+    returnFocusToImportRef.current = true;
+    setView('scheme');
+  }, []);
+
+  // Respond when a command opens the import view while the dialog is already open.
+  useEffect(() => {
+    if (viewRequestNonce === initialNonceRef.current) return;
+    initialNonceRef.current = viewRequestNonce;
+    if (initialView === 'import') {
+      enterImportView();
+    } else {
+      setView('scheme');
+    }
+  }, [enterImportView, initialView, viewRequestNonce]);
+
+  useEffect(() => {
+    if (view !== 'scheme' || !returnFocusToImportRef.current) return;
+    returnFocusToImportRef.current = false;
+    const frame = window.requestAnimationFrame(() => {
+      importButtonRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [view]);
+
+  // Shared handler for Esc (back from import first, then close, unless cancelled by inline edit, confirm, or command bar)
+  // and Tab (keep focus inside the modal), used both on the overlay and on window (when focus lands on body).
   const handleModalKeyDown = useCallback(
     (event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'defaultPrevented' | 'preventDefault' | 'stopPropagation' | 'target'>) => {
       if (confirmingRef.current || isCommandBarInput(event.target)) return;
@@ -553,7 +596,11 @@ export function CodingSchemeDialog({
         if (event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        if (view === 'import') {
+          leaveImportView();
+        } else {
+          onClose();
+        }
         return;
       }
       if (event.key === 'Tab') {
@@ -574,16 +621,19 @@ export function CodingSchemeDialog({
         stops[next]?.focus();
       }
     },
-    [onClose],
+    [leaveImportView, onClose, view],
   );
 
-  // Move focus into the modal on open, and restore it when the dialog closes.
+  // Move focus into the modal on open (unless opening straight into import, which focuses its choose area),
+  // and restore it when the dialog closes.
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (scheme.dimensions.length === 0) {
-      newDimInputRef.current?.focus();
-    } else {
-      closeButtonRef.current?.focus();
+    if (initialView !== 'import') {
+      if (scheme.dimensions.length === 0) {
+        newDimInputRef.current?.focus();
+      } else {
+        closeButtonRef.current?.focus();
+      }
     }
     return () => {
       previous?.focus?.();
@@ -639,6 +689,24 @@ export function CodingSchemeDialog({
     }
   }
 
+  async function handleDownloadTemplate() {
+    if (downloadingTemplate) return;
+    setDownloadingTemplate(true);
+    setCodebookError('');
+    try {
+      await downloadCodebookTemplate();
+    } catch (error) {
+      setCodebookError(errorText(error, 'could not download the template.'));
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  }
+
+  async function handleCodebookImported(updated: CodingScheme, status: string) {
+    await onSchemeChange(projectId, updated);
+    setImportStatus(status);
+  }
+
   const content = (
     <>
       <div
@@ -661,117 +729,164 @@ export function CodingSchemeDialog({
           role="dialog"
         >
           <div className="coding-scheme-header">
-            <div>
+            <div className="coding-scheme-header-copy">
               <h2 className="coding-scheme-title" id={titleId}>
-                coding scheme
+                {view === 'import' ? 'import a codebook' : 'coding scheme'}
               </h2>
-              <p className="coding-scheme-intro">
-                each dimension becomes a column in the csv export.
-              </p>
-              {codebookError ? (
+              {view === 'scheme' ? (
+                <p className="coding-scheme-intro">
+                  each dimension becomes a column in the csv export.
+                </p>
+              ) : null}
+              {view === 'scheme' && importStatus ? (
+                <p className="coding-scheme-status" role="status">
+                  {importStatus}
+                </p>
+              ) : null}
+              {view === 'scheme' && codebookError ? (
                 <p className="editable-name-error" role="alert">
                   {codebookError}
                 </p>
               ) : null}
             </div>
             <div className="coding-scheme-header-actions">
-              {scheme.dimensions.length > 0 ? (
-                <button
-                  className="analysis-task-link subtle"
-                  disabled={downloadingCodebook}
-                  onClick={() => void handleDownloadCodebook()}
-                  type="button"
-                >
-                  {downloadingCodebook ? 'downloading…' : 'download codebook'}
-                </button>
+              {view === 'scheme' && scheme.dimensions.length > 0 ? (
+                <>
+                  <button
+                    className="analysis-task-link subtle"
+                    onClick={enterImportView}
+                    ref={importButtonRef}
+                    type="button"
+                  >
+                    import codebook
+                  </button>
+                  <button
+                    className="analysis-task-link subtle"
+                    disabled={downloadingCodebook}
+                    onClick={() => void handleDownloadCodebook()}
+                    type="button"
+                  >
+                    {downloadingCodebook ? 'downloading…' : 'download codebook'}
+                  </button>
+                </>
               ) : null}
-              <button
-                aria-label="close coding scheme"
-                className="coding-scheme-close"
-                onClick={onClose}
-                ref={closeButtonRef}
-                type="button"
-              >
-                ×
-              </button>
             </div>
+            <button
+              aria-label="close coding scheme"
+              className="coding-scheme-close"
+              onClick={onClose}
+              ref={closeButtonRef}
+              type="button"
+            >
+              ×
+            </button>
           </div>
 
-          <div className="coding-scheme-body" ref={scrollBodyRef}>
-            {loading && scheme.dimensions.length === 0 ? (
-              <p className="coding-scheme-empty">loading coding scheme…</p>
-            ) : loadError ? (
-              <p className="editable-name-error" role="alert">
-                {loadError}
-              </p>
-            ) : scheme.dimensions.length === 0 ? (
-              <p className="coding-scheme-empty">
-                no dimensions yet. add one below to start tagging steps.
-              </p>
-            ) : (
-              <div className="coding-scheme-dimensions">
-                {scheme.dimensions.map((dimension, index) => (
-                  <DimensionSection
-                    dimension={dimension}
-                    dropEdge={
-                      dimensionDrag.dropIndicator?.index === index ? dimensionDrag.dropIndicator.edge : null
-                    }
-                    grip={scheme.dimensions.length > 1 ? dimensionDrag.gripProps(dimension.id, index) : null}
-                    index={index}
-                    isDragged={dimensionDrag.draggedIndex === index}
-                    justAdded={dimension.id === addedDimId}
-                    key={dimension.id}
-                    moveError={moveErrors[dimension.id] ?? ''}
-                    moving={moving}
-                    onConfirm={askConfirm}
-                    onMoveDimension={(toIndex) => handleMoveDimension(dimension.id, toIndex)}
-                    onMoveTag={(tagId, toIndex) => handleMoveTag(dimension.id, tagId, toIndex)}
-                    onSchemeChange={onSchemeChange}
-                    onSchemeRefusal={onSchemeRefusal}
-                    onSortingChange={handleSortingChange}
-                    projectId={projectId}
-                    scheme={scheme}
-                    scrollBodyRef={scrollBodyRef}
-                    sectionRef={dimensionDrag.setItemRef(dimension.id)}
-                    moveErrors={moveErrors}
-                    total={scheme.dimensions.length}
-                  />
-                ))}
+          {view === 'import' ? (
+            <CodebookImport
+              dialogRef={dialogRef}
+              onImported={handleCodebookImported}
+              onLeave={leaveImportView}
+              onSchemeRefusal={onSchemeRefusal}
+              projectId={projectId}
+            />
+          ) : (
+            <>
+              <div className="coding-scheme-body" ref={scrollBodyRef}>
+                {loading && scheme.dimensions.length === 0 ? (
+                  <p className="coding-scheme-empty">loading coding scheme…</p>
+                ) : loadError ? (
+                  <p className="editable-name-error" role="alert">
+                    {loadError}
+                  </p>
+                ) : scheme.dimensions.length === 0 ? (
+                  <p className="coding-scheme-empty">
+                    no dimensions yet. add one below to start tagging steps,{' '}
+                    <button
+                      className="analysis-task-link subtle"
+                      onClick={enterImportView}
+                      ref={importButtonRef}
+                      type="button"
+                    >
+                      import a codebook
+                    </button>
+                    , or{' '}
+                    <button
+                      className="analysis-task-link subtle"
+                      disabled={downloadingTemplate}
+                      onClick={() => void handleDownloadTemplate()}
+                      type="button"
+                    >
+                      {downloadingTemplate ? 'downloading template…' : 'download a template'}
+                    </button>{' '}
+                    to fill in.
+                  </p>
+                ) : (
+                  <div className="coding-scheme-dimensions">
+                    {scheme.dimensions.map((dimension, index) => (
+                      <DimensionSection
+                        dimension={dimension}
+                        dropEdge={
+                          dimensionDrag.dropIndicator?.index === index ? dimensionDrag.dropIndicator.edge : null
+                        }
+                        grip={scheme.dimensions.length > 1 ? dimensionDrag.gripProps(dimension.id, index) : null}
+                        index={index}
+                        isDragged={dimensionDrag.draggedIndex === index}
+                        justAdded={dimension.id === addedDimId}
+                        key={dimension.id}
+                        moveError={moveErrors[dimension.id] ?? ''}
+                        moving={moving}
+                        onConfirm={askConfirm}
+                        onMoveDimension={(toIndex) => handleMoveDimension(dimension.id, toIndex)}
+                        onMoveTag={(tagId, toIndex) => handleMoveTag(dimension.id, tagId, toIndex)}
+                        onSchemeChange={onSchemeChange}
+                        onSchemeRefusal={onSchemeRefusal}
+                        onSortingChange={handleSortingChange}
+                        projectId={projectId}
+                        scheme={scheme}
+                        scrollBodyRef={scrollBodyRef}
+                        sectionRef={dimensionDrag.setItemRef(dimension.id)}
+                        moveErrors={moveErrors}
+                        total={scheme.dimensions.length}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          <form className="coding-scheme-new-dim" onSubmit={(event) => void handleAddDimension(event)}>
-            <div className="coding-scheme-field coding-scheme-field-lg">
-              <input
-                aria-label="new dimension name"
-                className="coding-scheme-field-input"
-                maxLength={DIMENSION_NAME_MAX}
-                onChange={(event) => {
-                  setNewDimName(event.target.value);
-                  if (newDimError) setNewDimError('');
-                }}
-                placeholder="new dimension, e.g. type of post"
-                ref={newDimInputRef}
-                type="text"
-                value={newDimName}
-              />
-              <button
-                className="analysis-pill success coding-scheme-field-btn"
-                disabled={addingDim || !newDimName.trim()}
-                onMouseDown={(event) => event.preventDefault()}
-                onPointerDown={(event) => event.preventDefault()}
-                type="submit"
-              >
-                add dimension
-              </button>
-            </div>
-            {newDimError ? (
-              <span className="editable-name-error" role="alert">
-                {newDimError}
-              </span>
-            ) : null}
-          </form>
+              <form className="coding-scheme-new-dim" onSubmit={(event) => void handleAddDimension(event)}>
+                <div className="coding-scheme-field coding-scheme-field-lg">
+                  <input
+                    aria-label="new dimension name"
+                    className="coding-scheme-field-input"
+                    maxLength={DIMENSION_NAME_MAX}
+                    onChange={(event) => {
+                      setNewDimName(event.target.value);
+                      if (newDimError) setNewDimError('');
+                    }}
+                    placeholder="new dimension, e.g. type of post"
+                    ref={newDimInputRef}
+                    type="text"
+                    value={newDimName}
+                  />
+                  <button
+                    className="analysis-pill success coding-scheme-field-btn"
+                    disabled={addingDim || !newDimName.trim()}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onPointerDown={(event) => event.preventDefault()}
+                    type="submit"
+                  >
+                    add dimension
+                  </button>
+                </div>
+                {newDimError ? (
+                  <span className="editable-name-error" role="alert">
+                    {newDimError}
+                  </span>
+                ) : null}
+              </form>
+            </>
+          )}
         </div>
       </div>
       {confirmDialog}

@@ -16,7 +16,8 @@ export is made from the task as it stands, so Stepthrough keeps only the latest 
 You can also download two single files on request without replacing a run's latest export:
 
 - **codebook** (`‹project›-coding-scheme.csv`): from **download codebook** in the coding scheme window, a run's
-  **export** submenu, or `/export codebook`. Its `steps` column counts tagged steps across the whole project.
+  **export** submenu, or `/export codebook`. Its `steps` column counts tagged steps across the whole project. A downloaded
+  codebook can also be imported into another project (see [Importing a codebook](Reviewing-Steps.md#importing-a-codebook)).
 - **pathway tables** (`‹recording›-pathway-tables.zip`, with `screens.csv`, `moves.csv`, `phases.csv`,
   `columns.csv` and `README.txt`): from **tables** beside **svg** and **png** in the pathway, a run's **export**
   submenu, or `/export pathway csv` (`/export csv`).

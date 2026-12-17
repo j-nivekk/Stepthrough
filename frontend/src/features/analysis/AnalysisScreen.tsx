@@ -4956,7 +4956,7 @@ export function AnalysisScreen({
                   <div className="candidate-view-controls">
                     <button
                       className="analysis-task-link subtle coding-scheme-toolbar-btn"
-                      onClick={coding.openSchemeDialog}
+                      onClick={() => coding.openSchemeDialog()}
                       title="edit the project's coding scheme"
                       type="button"
                     >

@@ -5,6 +5,7 @@ import type {
   CandidateChanges,
   CandidateFrame,
   CandidateStatus,
+  CodebookCheck,
   CodingScheme,
   ExportBundle,
   ExportMode,
@@ -575,6 +576,40 @@ async function downloadApiFile(path: string, fallbackFilename: string): Promise<
 /** Download a project's coding scheme as a CSV codebook. */
 export function downloadCodebook(projectId: string): Promise<string> {
   return downloadApiFile(`/projects/${projectId}/coding-scheme.csv`, 'coding-scheme.csv');
+}
+
+/** Download a starter CSV codebook template to edit in a spreadsheet. */
+export function downloadCodebookTemplate(): Promise<string> {
+  return downloadApiFile('/coding-scheme/template.csv', 'coding-scheme-template.csv');
+}
+
+/** Check a CSV codebook against a project's coding scheme without changing anything. */
+export async function checkCodebook(projectId: string, file: File): Promise<CodebookCheck> {
+  // Probe a byte first so a file edited on disk raises NotReadableError cleanly rather than a generic network error.
+  await file.slice(0, 1).arrayBuffer();
+  const formData = new FormData();
+  formData.set('file', file);
+  return request<CodebookCheck>(`/projects/${projectId}/coding-scheme/import/check`, {
+    method: 'POST',
+    body: formData,
+  });
+}
+
+/** Import a checked CSV codebook into a project, applying the file's values for `useFile` difference keys. */
+export async function importCodebook(
+  projectId: string,
+  file: File,
+  options: { seen: string; useFile: string[] },
+): Promise<CodingScheme> {
+  await file.slice(0, 1).arrayBuffer();
+  const formData = new FormData();
+  formData.set('file', file);
+  formData.set('seen', options.seen);
+  formData.set('use_file', JSON.stringify(options.useFile));
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/import`, {
+    method: 'POST',
+    body: formData,
+  });
 }
 
 /** Download a run's pathway tables (screens, moves, phases, columns and README) as a ZIP. */

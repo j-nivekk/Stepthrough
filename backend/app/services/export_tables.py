@@ -607,13 +607,13 @@ def columns_table(
     return header, rows
 
 
-def csv_bytes(header: Sequence[str], rows: Sequence[Sequence[Any]]) -> bytes:
-    """Serialize a table as UTF-8 CSV without BOM, comma-delimited."""
+def csv_bytes(header: Sequence[str], rows: Sequence[Sequence[Any]], *, bom: bool = False) -> bytes:
+    """Serialize a table as UTF-8 CSV, comma-delimited; prepend a UTF-8 BOM when ``bom`` is true for Excel."""
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer)
     writer.writerow(header)
     writer.writerows(rows)
-    return buffer.getvalue().encode("utf-8")
+    return buffer.getvalue().encode("utf-8-sig" if bom else "utf-8")
 
 
 def _one_line(value: str) -> str:

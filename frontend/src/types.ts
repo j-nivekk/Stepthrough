@@ -277,6 +277,61 @@ export interface CodingScheme {
   dimensions: CodingDimension[];
 }
 
+export interface CodebookProblem {
+  row: number | null;
+  message: string;
+}
+
+export interface CodebookNewDimension {
+  name: string;
+  tags_per_step: 'several' | 'one';
+  tags: string[];
+}
+
+export interface CodebookNewTags {
+  dimension: string;
+  tags: string[];
+}
+
+export interface CodebookFilled {
+  dimension: string;
+  tag: string | null;
+  field: 'short_name' | 'description';
+  value: string;
+}
+
+export interface CodebookDifference {
+  key: string;
+  dimension: string;
+  tag: string | null;
+  field: 'name' | 'short_name' | 'description' | 'tags_per_step';
+  current: string;
+  from_file: string;
+  blocked_by_steps: number;
+}
+
+export interface CodebookMissing {
+  dimension: string;
+  tag: string | null;
+  step_count: number;
+  maybe_renamed: boolean;
+}
+
+/** Result of checking a CSV codebook against a project's coding scheme before importing. */
+export interface CodebookCheck {
+  dimension_count: number;
+  tag_count: number;
+  problems: CodebookProblem[];
+  guessed_encoding: boolean;
+  ignored_columns: string[];
+  seen: string;
+  new_dimensions: CodebookNewDimension[];
+  new_tags: CodebookNewTags[];
+  filled: CodebookFilled[];
+  differences: CodebookDifference[];
+  missing: CodebookMissing[];
+}
+
 /** How far the reading of a run's text is, in steps, and why it was not read when it could not be. */
 export interface RunText {
   waiting: number;
