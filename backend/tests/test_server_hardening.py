@@ -116,3 +116,13 @@ def test_a_file_that_is_no_video_gets_a_plain_answer_without_the_servers_folders
         assert answer.status_code == 400
         assert answer.json()['detail'] == 'This file cannot be read as a video. It may be damaged or incomplete, or another kind of file.'
     assert client.get(f'/projects/{project}').json()['recordings'] == []
+
+
+def test_a_run_whose_video_is_gone_fails_without_naming_the_servers_folders(client: TestClient, video_factory, wait_for_run) -> None:
+    recording = _import(client, video_factory)
+    wait_for_run(client, client.post(f"/recordings/{recording['id']}/runs", json={}).json()['id'])  # its working copy is there
+    for video in (main.DATA_ROOT / 'projects').rglob('*.mp4'):
+        video.unlink()
+    run = client.post(f"/recordings/{recording['id']}/runs", json={}).json()
+    message = wait_for_run(client, run['id'])['summary']['message']
+    assert 'flow.mp4' in message and str(main.DATA_ROOT) not in message

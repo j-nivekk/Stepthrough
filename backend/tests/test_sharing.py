@@ -2,15 +2,17 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+import errno
 import logging
 import re
+import shutil
 import sqlite3
 from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import account_routes, accounts, database, main, repository, sharing
+from app import account_routes, accounts, database, main, repository, sharing, storage
 from app.models import RunSettings
 from app.user_admin import create_account, delete_expired_accounts
 from app.utils import utc_now
@@ -329,6 +331,7 @@ def test_of_people_renaming_at_the_same_moment_one_is_saved_and_the_others_are_t
 
 @pytest.mark.parametrize("work, last_part", [
     ("export", "create_export_bundle"), ("duplicate", "duplicate_run_record"), ("candidates/manual", "extract_frame"),
+    ("candidates/manual", "_reads_text"),  # the step is saved by then
 ])
 @pytest.mark.parametrize("what", ["projects", "recordings"])
 def test_work_in_something_deleted_meanwhile_ends_with_a_clear_answer(
@@ -350,6 +353,49 @@ def test_work_in_something_deleted_meanwhile_ends_with_a_clear_answer(
     body = {"timestamp_ms": 900} if work == "candidates/manual" else {}
     answer = editor.post(f"/runs/{run}/{work}", json=body)
     assert (answer.status_code, answer.json()["detail"]) == (404, main.DELETED_MEANWHILE)
+
+
+@pytest.mark.parametrize("when", ["unpacking", "making a folder", "answering"])
+def test_a_project_file_added_to_a_project_deleted_meanwhile_is_not_to_blame(login, video_factory, monkeypatch, when):
+    owner, _ = login("anne")
+    editor, _ = login("bob")
+    pid = project(owner)
+    join(editor, invite(owner, pid))
+    task(owner, pid, video_factory)
+    content = editor.get(f"/projects/{pid}/project-file").content
+    place, part = {
+        "unpacking": (main.project_file, "probe_video"),
+        "making a folder": (main.project_file, "_unpack"),
+        "answering": (main, "_start_background_ingest"),
+    }[when]
+    finish = getattr(place, part)
+
+    def delete_first(*args):
+        ok(owner.delete(f"/projects/{pid}"))
+        if when == "making a folder":
+            raise OSError(errno.EINVAL, "Invalid argument")  # as macOS says it
+        return finish(*args)
+
+    monkeypatch.setattr(place, part, delete_first)
+    answer = editor.post(f"/projects/{pid}/project-file", files={"file": ("walk.stepthrough.zip", content, "application/zip")})
+    assert (answer.status_code, answer.json()["detail"]) == (404, main.DELETED_MEANWHILE)
+
+
+def test_a_folder_someone_is_still_writing_in_goes_completely(tmp_path, monkeypatch):
+    folder = tmp_path / "project"
+    (folder / "recordings").mkdir(parents=True)
+    delete, passes = shutil.rmtree, []
+
+    def written_in_meanwhile(path, **kwargs):
+        passes.append(path)
+        delete(path, **kwargs)
+        if len(passes) == 1:
+            (path / "recordings").mkdir(parents=True)
+            (path / "recordings" / "late.png").write_bytes(b"x")
+
+    monkeypatch.setattr(storage.shutil, "rmtree", written_in_meanwhile)
+    storage.remove_folder(folder)
+    assert not folder.exists() and len(passes) == 2
 
 
 def test_other_database_errors_stay_errors(login, monkeypatch):

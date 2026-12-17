@@ -16,7 +16,6 @@ import csv
 import io
 import logging
 import re
-import shutil
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -37,7 +36,7 @@ from .repository import (
     set_password_source,
     users_due_for_deletion,
 )
-from .storage import project_dir
+from .storage import project_dir, remove_folder
 from .utils import utc_now
 
 NAME_RE = re.compile(r"^[^\s\x00-\x1f\x7f]{1,200}$")
@@ -305,7 +304,7 @@ def delete_account(user_id: str) -> list[str]:
                 "Handed project %s from %s to %s.", project["id"], user_id, project["successor"]
             )
         else:
-            shutil.rmtree(project_dir(project["slug"], project["id"]), ignore_errors=True)
+            remove_folder(project_dir(project["slug"], project["id"]))
     return [project["name"] for project in deleted]
 
 

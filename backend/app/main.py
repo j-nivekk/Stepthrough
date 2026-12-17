@@ -175,6 +175,7 @@ from .storage import (
     recording_dir,
     recording_source_path,
     relative_data_path,
+    remove_folder,
     run_dir,
 )
 from .estimates import AnalysisEstimates
@@ -304,7 +305,7 @@ UNREADABLE_VIDEO = "This file cannot be read as a video. It may be damaged or in
 
 
 @app.exception_handler(sqlite3.IntegrityError)
-@app.exception_handler(FileNotFoundError)
+@app.exception_handler(OSError)  # mostly FileNotFoundError, but macOS has others for a folder that is being deleted
 def deleted_meanwhile(request: Request, exc: Exception) -> JSONResponse:
     """Someone deleted the project, video or run that this request was still working in: its row or its files are
     gone halfway. Anything else that goes wrong this way stays an error."""
@@ -590,7 +591,15 @@ def _json_column(row: dict, key: str) -> Any:
     return value or None
 
 
-def _serialize_run_summary(row: dict) -> DetectionRunSummary:
+def _still_there(row: dict | None) -> dict:
+    """What was just saved, read again for the answer: in a shared project someone may have deleted it in between."""
+    if row is None:
+        raise HTTPException(status_code=404, detail=DELETED_MEANWHILE)
+    return row
+
+
+def _serialize_run_summary(row: dict | None) -> DetectionRunSummary:
+    row = _still_there(row)
     advanced = _json_column(row, "analysis_advanced")
     analysis_config = _json_column(row, "analysis_config")
     estimate = _analysis_estimates().get(row["id"]) if row["status"] in ACTIVE_RUN_STATUSES else None
@@ -644,7 +653,8 @@ def _rounded(seconds: float | None) -> float | None:
     return None if seconds is None else round(seconds, 1)
 
 
-def _serialize_recording(row: dict) -> RecordingImportResponse:
+def _serialize_recording(row: dict | None) -> RecordingImportResponse:
+    row = _still_there(row)
     return RecordingImportResponse(
         id=row["id"],
         project_id=row["project_id"],
@@ -660,7 +670,8 @@ def _serialize_recording(row: dict) -> RecordingImportResponse:
     )
 
 
-def _serialize_candidate(row: dict) -> CandidateFrameResponse:
+def _serialize_candidate(row: dict | None) -> CandidateFrameResponse:
+    row = _still_there(row)
     score_breakdown = row.get("score_breakdown")
     if isinstance(score_breakdown, str):
         try:
@@ -1124,7 +1135,7 @@ def _run_detection_job(run_id: str) -> None:
             run_id,
             status="failed",
             phase="failed",
-            message=str(exc),
+            message=str(exc).replace(f"{DATA_ROOT}/", ""),  # where the server keeps its files is nobody's business
             level="error",
             completed_at=utc_now(),
         )
@@ -1563,7 +1574,7 @@ def _delete_project(project: dict, accounts: set[str], client: str | None = None
     for recording in list_recordings(project["id"]):
         stop_working_copy(recording["id"])
     delete_project_record(project["id"])
-    shutil.rmtree(project_dir(project["slug"], project["id"]), ignore_errors=True)
+    remove_folder(project_dir(project["slug"], project["id"]))
     _announce("project_deleted", project_id=project["id"], client=client, accounts=accounts)
 
 
@@ -1665,6 +1676,8 @@ async def projects_file_import(
             )
         )
     except project_file.ProjectFileError as error:
+        if get_project(project_id) is None:  # not the file's fault
+            raise HTTPException(status_code=404, detail=DELETED_MEANWHILE) from None
         raise HTTPException(status_code=400, detail=str(error)) from None
     finally:
         await file.close()
@@ -1763,7 +1776,7 @@ def recordings_delete(recording_id: str, user: CurrentUser, client: SharedClient
     # write into the folder after it is gone.
     if not stop_working_copy(recording_id):
         logger.warning("Preparation of deleted recording %s did not stop in time", recording_id)
-    shutil.rmtree(recording_path, ignore_errors=True)
+    remove_folder(recording_path)
     _announce("project", project_id=project["id"], recording_id=recording_id, user=user, client=client)
     return Response(status_code=204)
 
@@ -2128,7 +2141,7 @@ def runs_delete(run_id: str, user: CurrentUser, client: SharedClient = None) -> 
         run_path, _frames_path = _run_artifact_paths(project, recording, run_id)
         delete_run_record(run_id)
         _text_reading().forget(run_id)
-        shutil.rmtree(run_path, ignore_errors=True)
+        remove_folder(run_path)
     _announce("recording", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
     return Response(status_code=204)
 
@@ -2366,7 +2379,7 @@ def runs_add_manual_candidate(
     # Adding a step renumbers every step: one change at a time, so no decision made meanwhile is written back.
     with _one_at_a_time(run_id), _busy(user, client, project["id"], run_id, "adding a step by hand to this task"):
         candidate_id = _insert_manual_candidate(project, recording, get_run(run_id) or run, payload.timestamp_ms)
-        manual_row = next(candidate for candidate in list_candidates(run_id) if candidate["id"] == candidate_id)
+        manual_row = _still_there(next((candidate for candidate in list_candidates(run_id) if candidate["id"] == candidate_id), None))
     _announce("run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
     usage.record("step_added", user)
     return _serialize_candidate(manual_row)

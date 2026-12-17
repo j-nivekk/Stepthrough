@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import logging
+import shutil
+import time
 from pathlib import Path
 
 from .config import DATA_ROOT
@@ -15,6 +18,17 @@ def relative_data_path(path: Path) -> str:
 
 def asset_url(relative_path: str) -> str:
     return f"/assets/{relative_path}"
+
+
+def remove_folder(path: Path) -> None:
+    """Delete a folder with everything in it. Someone may still be writing in it (an export, an upload into a shared
+    project), which can make one pass miss files: look again, and give them a moment to notice."""
+    for pause in (0, 0.05, 0.2, 0.5):
+        time.sleep(pause)
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            return
+    logging.getLogger("stepthrough").warning("Could not delete everything in %s", path)
 
 
 def project_dir(project_slug: str, project_id: str) -> Path:

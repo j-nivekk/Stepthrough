@@ -3310,7 +3310,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 /* Reserve room for the progress bar so the name wraps the same way throughout the upload. */
 .import-row-actions {
   display: grid;
-  grid-template-columns: 132px 40px;
+  grid-template-columns: 146px 40px;
   justify-items: end;
   align-items: center;
   min-height: 20px;
@@ -3330,8 +3330,10 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   gap: 8px;
 }
 
+/* After its label, which changes in length, so that the bar stays where it is. */
 .import-row-status .analysis-task-bar {
-  flex: 1 1 0%;
+  order: 1;
+  flex: 0 0 66px;
 }
 
 .import-row-status .coding-scheme-count {
