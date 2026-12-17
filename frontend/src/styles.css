@@ -7832,6 +7832,26 @@ button:disabled {
   min-width: 52px;
 }
 
+/* One switch per dimension, under the choice for tags. A scheme can have many, with long names. */
+.pathway-display-dimensions {
+  max-width: 400px;
+  row-gap: 6px;
+  padding-left: 64px;
+}
+
+.pathway-display-popover .pathway-display-dimensions .pathway-control-label {
+  display: none;
+}
+
+.pathway-display-dimensions .candidate-filter-tab {
+  max-width: 100%;
+  overflow: hidden;
+  padding-bottom: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
 /* Changes to the selected box of the pathway, in a strip above the figure. It stays in view while a long
    chart scrolls, so a box picked further down can still be changed. */
 .pathway-editor {

@@ -196,6 +196,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/set zoom` | - | `‹percent or fit›` | set pathway figure zoom (`25` to `150 %`, or `fit`) | pathway (with accepted steps) |
 | `/set boxes` | - | `‹screens or steps›` | set what a pathway box stands for: `screens` or `steps` | pathway (with accepted steps) |
 | `/set notes` | - | `‹under, key or off›` | set where pathway notes appear: `under`, `key`, or `off` | pathway (with accepted steps) |
+| `/set tags` | - | `‹shorthand, only or off›` | set how tags appear under the screens of the pathway: after the `shorthand` of their dimension, the tag `only`, or `off` | pathway (when its steps have tags) |
 | `/set detours` | - | `‹counted or out›` | set optional detours in the pathway: `counted` or `out` | pathway (when detours exist) |
 | `/set times` | - | `[‹on or off›]` | show or hide visit timestamps next to step numbers (omit to toggle) | pathway (with accepted steps) |
 | `/set legend` | - | `[‹on or off›]` | show or hide the title above the chart and legend below it (omit to toggle) | pathway (with accepted steps) |

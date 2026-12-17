@@ -260,6 +260,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'zoom', verb: 'set', object: 'zoom', former: ['zoom'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'size of the figure', arg: { label: 'percent or fit', kind: 'number', unit: '%', min: 25, max: 150, step: 10, fit: true } },
   { id: 'boxes', verb: 'set', object: 'boxes', former: ['boxes'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'what a box stands for', arg: oneOf('screens or steps', 'screens', 'steps') },
   { id: 'notes', verb: 'set', object: 'notes', former: ['notes'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'where notes go', arg: oneOf('under, key or off', 'under', 'key', 'off') },
+  { id: 'pathwaytags', verb: 'set', object: 'tags', group: 'pathway', place: 'in a pathway with tagged steps', summary: 'tags under the screens', keywords: ['coding', 'dimension', 'shorthand'], arg: oneOf('shorthand, only or off', 'shorthand', 'only', 'off') },
   { id: 'detours', verb: 'set', object: 'detours', former: ['detours'], group: 'pathway', place: 'in a pathway with optional detours', summary: 'optional detours', arg: oneOf('counted or out', 'counted', 'out') },
   { id: 'times', verb: 'set', object: 'times', former: ['times'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'the time of each visit', arg: onOff() },
   { id: 'legend', verb: 'set', object: 'legend', former: ['legend'], group: 'pathway', place: 'in a pathway with accepted steps', summary: 'title and legend', arg: onOff() },

@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import type { CommandHandlers } from '../../lib/commandRegistry';
 import { argNumber, matchChoice, parseRename, type CommandChoice, type CommandHandler } from '../../lib/commands';
 import type { PathwayNotesPlacement } from '../../lib/pathwayFigure';
+import type { PathwayTagsDisplay } from '../../lib/pathwayTags';
 import { screenName, type ReturnTarget } from '../../lib/pathwayReturns';
 import { unstackAllChanges, unstackByVisitChanges, unstackStepsChanges } from '../../lib/pathwayUnstack';
 import { clampPathwayZoom, type PathwayView } from '../../lib/pathwayView';
@@ -32,6 +33,9 @@ export interface PathwayCommandContext {
   updating: boolean;
   hasFigure: boolean;
   hasDetours: boolean;
+  /** Whether a step in the pathway has a tag, and one of their dimensions a shorthand. */
+  hasTags: boolean;
+  hasShorthand: boolean;
   downloading: boolean;
   history: PathwayUndoable[];
   stepNumbers: Map<string, ReviewNumber>;
@@ -84,6 +88,10 @@ function parseScreenPosition(value: string): ScreenPosition | null {
   return null;
 }
 
+/** What `/set tags` takes, as the display menu calls it. */
+const tagsDisplay = (value: string): PathwayTagsDisplay | null =>
+  value === 'shorthand' ? 'shorthand' : value === 'only' ? 'names' : value === 'off' ? 'hidden' : null;
+
 /** Command bar handlers for the pathway view, both while empty (accept/reject/reset/undo) and once populated. */
 export function pathwayCommands(context: PathwayCommandContext): CommandHandlers {
   const {
@@ -96,6 +104,8 @@ export function pathwayCommands(context: PathwayCommandContext): CommandHandlers
     updating,
     hasFigure,
     hasDetours,
+    hasTags,
+    hasShorthand,
     downloading,
     history,
     stepNumbers,
@@ -1125,6 +1135,22 @@ export function pathwayCommands(context: PathwayCommandContext): CommandHandlers
         return `notes: ${value}`;
       },
     },
+    pathwaytags: hasTags
+      ? {
+          current: () => (view.tags === 'hidden' ? 'off' : view.tags === 'names' || !hasShorthand ? 'only' : 'shorthand'),
+          peek: (value) => {
+            const next = tagsDisplay(value);
+            return next ? peekField('tags', next) : null;
+          },
+          run: (value) => {
+            const next = tagsDisplay(value);
+            if (!next) return { problem: 'choose shorthand, only or off' };
+            setView((current) => ({ ...current, tags: next }));
+            if (next === 'shorthand' && !hasShorthand) return 'tags: shown (no dimension here has a shorthand)';
+            return next === 'hidden' ? 'tags: off' : next === 'names' ? 'tags: without shorthand' : 'tags: with shorthand';
+          },
+        }
+      : undefined,
     detours: hasDetours
       ? {
           current: () => (view.countDetours ? 'counted' : 'out'),
