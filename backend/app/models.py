@@ -142,6 +142,11 @@ class LinkPasswordRequest(BaseModel):
     password: str = Field(max_length=1024)
 
 
+class OwnNameUpdate(BaseModel):
+    # Empty takes it away: the others then see the name the account signs in with.
+    display_name: str | None = Field(max_length=200)
+
+
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(max_length=1024)
     new_password: str = Field(max_length=1024)
@@ -255,6 +260,63 @@ class ProjectResponse(BaseModel):
     modified_by_name: str | None = None
     # When it is deleted, for a project only visitor accounts own (app/visitors.py).
     deletes_at: str | None = None
+    # What the person asking may do with it, how many are in it, and whether it can be shared (app/sharing.py).
+    role: Literal["viewer", "editor", "owner"] = "owner"
+    member_count: int = 1
+    can_share: bool = False
+
+
+class ProjectMember(BaseModel):
+    """Someone in a project, as the others in it see them."""
+
+    id: str  # the account's id, or `tag:<name>` for everyone with a tag
+    kind: Literal["account", "tag"] = "account"
+    name: str  # the display name, or else the name they sign in with
+    role: Literal["viewer", "editor", "owner"]
+    is_you: bool = False
+    joined_at: str
+
+
+class ProjectInvite(BaseModel):
+    code: str  # as people read it: XXXX-XXXX
+    expires_at: str
+
+
+class ProjectSharing(BaseModel):
+    """Who is in a project. The invite is there for owners only, while one is open."""
+
+    role: Literal["viewer", "editor", "owner"]
+    members: list[ProjectMember]
+    invite: ProjectInvite | None = None
+
+
+class ProjectInviteRequest(BaseModel):
+    expires_in_hours: int = Field(default=168, ge=1, le=720)
+
+
+class ProjectMemberUpdate(BaseModel):
+    role: Literal["editor", "owner"]
+
+
+class InviteCodeRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+
+
+class InviteDetails(BaseModel):
+    """What a code leads to, before joining."""
+
+    project_name: str
+    invited_by: str | None = None
+    expires_at: str
+    already_member: bool = False
+    # The account has no display name, so the others would see `your_name`, the name it signs in with.
+    needs_display_name: bool = False
+    your_name: str
+
+
+class JoinProjectRequest(InviteCodeRequest):
+    # Only used when the account has none yet.
+    display_name: str | None = Field(default=None, max_length=200)
 
 
 class HybridAdvancedSettings(BaseModel):

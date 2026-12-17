@@ -10,9 +10,11 @@ export interface LoginScreenProps {
   setupNeeded?: boolean;
   /** People may also sign in with another system's accounts, such as 4CAT (only on servers that allow it). */
   external?: ExternalAccountsInfo | null;
+  /** Arrived from a `#join=` invite link: they will join once logged in. */
+  joining?: boolean;
 }
 
-export function LoginScreen({ onLoggedIn, setupNeeded = false, external = null }: LoginScreenProps) {
+export function LoginScreen({ onLoggedIn, setupNeeded = false, external = null, joining = false }: LoginScreenProps) {
   const label = externalLabel(external);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -62,6 +64,7 @@ export function LoginScreen({ onLoggedIn, setupNeeded = false, external = null }
           {pending ? 'logging in…' : 'log in'}
         </button>
         {error && <p className="entry-notice error account-gate-message">{error}</p>}
+        {joining && <p className="account-gate-hint account-gate-join">you can join the project after logging in.</p>}
         {setupNeeded ? (
           <div className="account-gate-setup">
             <p className="entry-notice warning">nobody can log in yet: this stepthrough has no accounts.</p>

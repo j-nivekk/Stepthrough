@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 
-import { downloadPathwayTables, mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
+import { ApiError, downloadPathwayTables, mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
 import interItalicUrl from '../../assets/fonts/InterVariable-Italic.ttf?url';
 import interUrl from '../../assets/fonts/InterVariable.ttf?url';
 import { markPathwayTutorialSeen, PathwayTutorial, pathwayTutorialSeen } from '../../components/pathwayTutorial/PathwayTutorial';
@@ -248,6 +248,12 @@ export function PathwayPanel({
         queryClient.invalidateQueries({ queryKey: ['run', runId] }),
         queryClient.invalidateQueries({ queryKey: ['pathway', runId] }),
       ]);
+    },
+    onError: (error: Error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        void queryClient.invalidateQueries({ queryKey: ['pathway', runId] });
+      }
     },
   });
   const pathway = run.accepted_steps.length > 0 ? pathwayData : undefined;
@@ -995,13 +1001,21 @@ export function PathwayPanel({
           onReplaceHistory={replaceHistory}
           onSay={say}
           onSetPhase={async (phase) => {
-            const answer = await setRunPhase(runId, phase);
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: ['pathway', runId] }),
-              queryClient.invalidateQueries({ queryKey: ['run', runId] }),
-              queryClient.invalidateQueries({ queryKey: ['recording', run.summary.recording_id] }),
-            ]);
-            return answer.phases;
+            try {
+              const answer = await setRunPhase(runId, phase);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['pathway', runId] }),
+                queryClient.invalidateQueries({ queryKey: ['run', runId] }),
+                queryClient.invalidateQueries({ queryKey: ['recording', run.summary.recording_id] }),
+              ]);
+              return answer.phases;
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 409) {
+                void queryClient.invalidateQueries({ queryKey: ['pathway', runId] });
+                void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+              }
+              throw error;
+            }
           }}
           onSetStatuses={setStatuses}
           onShowInSteps={(candidateId) => onGoToSteps(candidateId)}

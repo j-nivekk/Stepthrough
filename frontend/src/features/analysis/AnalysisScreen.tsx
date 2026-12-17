@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { busyElsewhere, busyRunIds } from '../../lib/live';
 import { useLive } from '../live/LiveProvider';
-import { absoluteApiUrl, downloadPathwayTables, getRunPathway, getRunText, setRunPhase } from '../../api';
+import { ApiError, absoluteApiUrl, downloadPathwayTables, getRunPathway, getRunText, setRunPhase } from '../../api';
 import { findText, indexRunText } from '../../lib/textHits';
 import { screenshotUrl } from '../../lib/screenshots';
 import { DecisionIcon } from '../../components/CandidateCard';
@@ -154,6 +154,7 @@ export interface AnalysisScreenProps {
   analysisActionMessage: string;
   analysisTaskItems: AnalysisTaskItem[];
   appError: string;
+  onDismissError: () => void;
   bulkDeletePending: boolean;
   bulkExportPending: boolean;
   candidateSimilarityLinks: Map<string, SimilarLink>;
@@ -328,6 +329,7 @@ export function AnalysisScreen({
   analysisActionMessage,
   analysisTaskItems,
   appError,
+  onDismissError,
   bulkDeletePending,
   bulkExportPending,
   candidateSimilarityLinks,
@@ -1983,12 +1985,20 @@ export function AnalysisScreen({
   /** The accepted steps from one to another, in a phase or ('') in none; `null` asks for the name of a new one. */
   async function setPhaseOfSteps(first: CandidateFrame, last: CandidateFrame, name: string) {
     if (!selectedRun) return;
-    await setRunPhase(selectedRun.summary.id, { name, first_step: first.id, last_step: last.id });
-    await Promise.all(
-      [['run', selectedRun.summary.id], ['pathway', selectedRun.summary.id], ['recording', selectedRun.summary.recording_id]].map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey }),
-      ),
-    );
+    try {
+      await setRunPhase(selectedRun.summary.id, { name, first_step: first.id, last_step: last.id });
+      await Promise.all(
+        [['run', selectedRun.summary.id], ['pathway', selectedRun.summary.id], ['recording', selectedRun.summary.recording_id]].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['run', selectedRun.summary.id] });
+        void queryClient.invalidateQueries({ queryKey: ['pathway', selectedRun.summary.id] });
+      }
+      throw error;
+    }
   }
 
   function stepMenuContext(step: CandidateFrame, at: { x: number; y: number }): Omit<StepMenuContext, 'returns'> {
@@ -3982,7 +3992,14 @@ export function AnalysisScreen({
           <div aria-atomic="true" aria-live="polite" className="analysis-notices" role="status">
             {healthMessage && <p className="entry-notice warning">{healthMessage}</p>}
             {ocrProblem && <p className="entry-notice warning">{ocrProblem}</p>}
-            {appError && <p className="entry-notice error">{appError}</p>}
+            {appError && (
+              <p className="entry-notice error">
+                {appError}{' '}
+                <button className="analysis-task-link subtle" onClick={onDismissError} type="button">
+                  dismiss
+                </button>
+              </p>
+            )}
             {settingsFeedback && <p className="entry-notice">{settingsFeedback}</p>}
             {analysisActionMessage && <p className="entry-notice">{analysisActionMessage}</p>}
           </div>

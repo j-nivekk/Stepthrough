@@ -13,7 +13,9 @@ Administrators look after accounts in the admin panel: open the menu with your n
 - **Forgotten passwords.** Give the person a new link (**reset link** on their row). It works for 3 days, and
   earlier links stop working.
 - **Deletion dates.** From an account's deletion date, the account and the projects only it owns are deleted.
-  People see a notice in the month before. Accounts without a date are kept until an administrator deletes them.
+  People see a notice in the month before. Accounts without a date are kept until an administrator deletes them. A
+  project with editors is not deleted but goes to the editor who joined it first; see
+  [Sharing a project](Sharing-a-Project.md).
 - **Shared and visitor accounts.** The `shared` tag makes an account for a group that works under one login. The
   `visitor` tag makes a shared account for people from elsewhere, with limits: each of its projects is deleted a set
   time after it was made (72 hours by default), its uploads and what it keeps are capped, and every page of its

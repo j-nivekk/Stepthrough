@@ -191,19 +191,33 @@ export function StageNavigator({
     ];
 
     if (activeProject) {
+      const canShareActive = Boolean(
+        projectsMenu.onShareProject && (activeProject.canShare || activeProject.memberCount > 1),
+      );
+      const canDeleteActive = Boolean(projectsMenu.onDeleteProject && activeProject.role === 'owner');
+      let divided = false;
       if (projectsMenu.onExportProject) {
         items.push({
           label: 'export project',
           divider: true,
           run: () => projectsMenu.onExportProject?.(activeProject.id),
         });
+        divided = true;
       }
-      if (projectsMenu.onDeleteProject) {
+      if (canShareActive) {
+        items.push({
+          label: 'share project…',
+          divider: !divided,
+          run: () => projectsMenu.onShareProject?.(activeProject.id),
+        });
+        divided = true;
+      }
+      if (canDeleteActive) {
         items.push({
           label: 'delete project',
           danger: true,
           disabled: projectsMenu.isDeleting,
-          divider: !projectsMenu.onExportProject,
+          divider: !divided,
           run: () => projectsMenu.onDeleteProject?.(activeProject.id, activeProject.name),
         });
       }

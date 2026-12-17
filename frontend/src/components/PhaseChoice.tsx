@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { setRunPhase } from '../api';
+import { ApiError, setRunPhase } from '../api';
 import { formatPathwayTime } from '../lib/pathwayFigure';
 import type { CandidateFrame } from '../types';
 import { useStepNumbers } from './StepNumbers';
@@ -142,6 +142,10 @@ export function PhaseChoice({
       setOpen(false);
       triggerRef.current?.focus();
     } catch (saveError) {
+      if (saveError instanceof ApiError && saveError.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        void queryClient.invalidateQueries({ queryKey: ['pathway', runId] });
+      }
       setError(saveError instanceof Error ? saveError.message.toLocaleLowerCase() : 'could not save the phase.');
     } finally {
       setSaving(false);

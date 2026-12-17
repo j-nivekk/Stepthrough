@@ -66,7 +66,7 @@ test('the login page mentions the other system only where it may sign in', () =>
 
 test('an account with the other system\'s password changes it there, not here', () => {
   const user: SessionUser = { ...person(), password_source: 'external' };
-  const props = { isLoggingOut: false, open: true, onClose: noop, onLogOut: noop, onOpenUsers: noop };
+  const props = { isLoggingOut: false, open: true, onClose: noop, onLogOut: noop, onOpenUsers: noop, onRenamed: noop };
   const external = renderToStaticMarkup(createElement(AccountPanel, { ...props, user, external: FOURCAT }));
   assert.match(external, /you change your password in <a href="https:\/\/4cat\.example\.org"/);
   assert.doesNotMatch(external, /current password/);
@@ -74,6 +74,15 @@ test('an account with the other system\'s password changes it there, not here', 
   const local = renderToStaticMarkup(createElement(AccountPanel, { ...props, user: person() }));
   assert.match(local, /current password/);
   assert.doesNotMatch(local, /4cat/);
+});
+
+test('people choose the name others see, except in a shared account', () => {
+  const props = { isLoggingOut: false, open: true, onClose: noop, onLogOut: noop, onOpenUsers: noop, onRenamed: noop };
+  const panel = (user: SessionUser) => renderToStaticMarkup(createElement(AccountPanel, { ...props, user }));
+  const external = panel({ ...person({ name: 'ada@example.org', display_name: null }), password_source: 'external' });
+  assert.match(external, />ada@example\.org<.*>rename</s);
+  assert.match(panel(person({ name: 'ada', display_name: 'Ada L.' })), />Ada L\.<.*>rename<.*ada, /s);
+  for (const tag of ['shared', 'visitor']) assert.doesNotMatch(panel(person({ tags: [tag] })), />rename</);
 });
 
 test('administrators see where each password lives, and get no link for the other system\'s', () => {

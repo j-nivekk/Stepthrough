@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 import shutil
 import sqlite3
@@ -24,13 +25,11 @@ from typing import Any
 
 from . import external_accounts
 from .accounts import MAX_PASSWORD_LENGTH, UserLink, new_user_link, password_problem, set_password
-from .database import ADMIN_TAG, LOCAL_USER_ID, SHARED_TAG, VISITOR_TAG
+from .database import ADMIN_TAG, LOCAL_USER_ID, SHARED_TAG, VISITOR_TAG, connect
 from .repository import (
     create_user,
     delete_expired_sessions_and_links,
-    delete_project_record,
     delete_user_links,
-    delete_user_record,
     delete_user_sessions,
     find_user_by_name,
     project_has_active_runs,
@@ -279,19 +278,35 @@ def import_accounts(data: bytes, *, tags: Iterable[str] = (), delete_after: str 
 
 
 def delete_account(user_id: str) -> list[str]:
-    """Delete a user and the projects only they own (with every file in them). Projects they share as an owner
-    with someone else, or with a tag, stay. Returns the names of the deleted projects."""
+    """Hand sole ownership to the earliest eligible editor. Return the names of projects deleted with the user."""
     if user_id == LOCAL_USER_ID:
         raise AccountError("The built-in user cannot be deleted.")
-    projects = projects_owned_only_by(user_id)
-    busy = [project["name"] for project in projects if project_has_active_runs(project["id"])]
-    if busy:
-        raise AccountBusy(", ".join(busy))
+    # Nobody may leave, join or start a run between choosing successors and removing the account.
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        projects = projects_owned_only_by(user_id)
+        deleted = [project for project in projects if not project["successor"]]
+        busy = [project["name"] for project in deleted if project_has_active_runs(project["id"])]
+        if busy:
+            raise AccountBusy(", ".join(busy))
+        for project in projects:
+            if project["successor"]:
+                conn.execute(
+                    "UPDATE project_members SET role = 'owner' WHERE project_id = ? AND member = ?",
+                    (project["id"], project["successor"]),
+                )
+            else:
+                conn.execute("DELETE FROM projects WHERE id = ?", (project["id"],))
+        conn.execute("DELETE FROM project_members WHERE member = ?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     for project in projects:
-        delete_project_record(project["id"])
-        shutil.rmtree(project_dir(project["slug"], project["id"]), ignore_errors=True)
-    delete_user_record(user_id)
-    return [project["name"] for project in projects]
+        if project["successor"]:
+            logging.getLogger("stepthrough.accounts").info(
+                "Handed project %s from %s to %s.", project["id"], user_id, project["successor"]
+            )
+        else:
+            shutil.rmtree(project_dir(project["slug"], project["id"]), ignore_errors=True)
+    return [project["name"] for project in deleted]
 
 
 def delete_expired_accounts(today: date | None = None) -> list[str]:

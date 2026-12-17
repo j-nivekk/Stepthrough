@@ -1,7 +1,7 @@
 """Who is making a request, and what they may do with a project.
 
 Every project lists its members in ``project_members``: a user, or everyone with a tag (``tag:<name>``), as an
-``owner`` (may change it) or a ``viewer`` (may only look). Recordings, runs, steps and exports follow their
+``owner``, ``editor`` or ``viewer``. Recordings, runs, steps and exports follow their
 project. Users with the ``admin`` tag may open and change every project.
 
 How people are recognised depends on the server's ``auth`` setting (``STEPTHROUGH_AUTH``):
@@ -54,7 +54,8 @@ from .repository import (
 )
 from .utils import utc_now
 
-ProjectRole = Literal["viewer", "owner"]
+ProjectRole = Literal["viewer", "editor", "owner"]
+ROLE_RANK = {"viewer": 0, "editor": 1, "owner": 2}
 LinkPurpose = Literal["invite", "reset"]
 TAG_PREFIX = "tag:"
 
@@ -320,15 +321,10 @@ def require_admin(user: User) -> None:
 
 
 def project_role(project_id: str, user: User) -> ProjectRole | None:
-    """The most a user may do with a project: ``owner``, ``viewer``, or ``None`` if they may not open it."""
+    """The highest role the account or any of its tags has, or None if it may not open the project."""
     if user.is_admin:
         return "owner"
-    roles = project_member_roles(project_id, user.memberships)
-    if "owner" in roles:
-        return "owner"
-    if "viewer" in roles:
-        return "viewer"
-    return None
+    return max(project_member_roles(project_id, user.memberships), key=ROLE_RANK.get, default=None)
 
 
 # ── requests from other websites ─────────────────────────────────────────────────────────────────────────────

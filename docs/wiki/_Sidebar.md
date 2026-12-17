@@ -12,6 +12,7 @@
 - [Text recognition (OCR)](Text-Recognition.md)
 - [Pathways](Pathways.md)
 - [Exports and project files](Exports-and-Project-Files.md)
+- [Sharing a project](Sharing-a-Project.md)
 - [Troubleshooting](Troubleshooting.md)
 
 **Research & teaching**

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { changePassword } from '../../api';
+import { changeOwnName, changePassword } from '../../api';
+import { EditableName } from '../../components/EditableName';
 import { formatCalendarDate } from '../../lib/formatters';
 import { externalLabel, isExternal } from '../../lib/externalAccounts';
 import { isSharedAccount } from '../../lib/live';
@@ -15,12 +16,14 @@ export interface AccountPanelProps {
   open: boolean;
   user: SessionUser;
   onClose: () => void;
+  /** After choosing another display name. */
+  onRenamed: () => void;
   onLogOut: () => void;
   onOpenUsers: () => void;
 }
 
-/** "Signed in as", password change and logging out: a panel next to settings, in the same style. */
-export function AccountPanel({ external = null, isLoggingOut, open, user, onClose, onLogOut, onOpenUsers }: AccountPanelProps) {
+/** "Logged in as" with the name others see, password change and logging out: a panel next to settings, in the same style. */
+export function AccountPanel({ external = null, isLoggingOut, open, user, onClose, onLogOut, onOpenUsers, onRenamed }: AccountPanelProps) {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -33,10 +36,15 @@ export function AccountPanel({ external = null, isLoggingOut, open, user, onClos
     function handlePointerDown(event: MouseEvent) {
       const target = event.target as Element | null;
       if (shellRef.current?.contains(target) || target?.closest('[data-corner-panel-trigger="account"]')) return;
+      // A name being typed is saved on the way out, as elsewhere.
+      if (document.activeElement instanceof HTMLElement && shellRef.current?.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       onClose();
     }
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
+      // Escape in the name's field only ends the renaming.
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose();
     }
     window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -69,6 +77,14 @@ export function AccountPanel({ external = null, isLoggingOut, open, user, onClos
     }
   }
 
+  // The name typed back to the one to log in with, or emptied, takes the display name away.
+  async function handleRename(name: string) {
+    await changeOwnName(name === user.name ? '' : name);
+    onRenamed();
+  }
+
+  const shared = isSharedAccount(user);
+
   return (
     <div className="app-settings-panel" ref={shellRef} role="dialog" aria-label="account">
       <div className="app-settings-header">
@@ -81,7 +97,19 @@ export function AccountPanel({ external = null, isLoggingOut, open, user, onClos
       <div className="app-settings-section">
         <p className="app-settings-section-label">logged in as</p>
         <div className="app-settings-tool-row">
-          <span className="account-panel-name">{user.display_name ?? user.name}</span>
+          {shared ? (
+            <span className="account-panel-name">{user.display_name ?? user.name}</span>
+          ) : (
+            <EditableName
+              allowEmpty
+              containerClassName="account-panel-rename"
+              maxLength={80}
+              onSave={handleRename}
+              renameLabel="the name others see"
+              textClassName="account-panel-name"
+              value={user.display_name ?? user.name}
+            />
+          )}
           {user.is_admin && (
             <button className="app-settings-action-btn" onClick={onOpenUsers} type="button">
               admin panel
@@ -89,17 +117,18 @@ export function AccountPanel({ external = null, isLoggingOut, open, user, onClos
           )}
         </div>
         <p className="app-settings-hint">
-          {user.display_name ? `${user.name} · ` : ''}
+          {user.display_name ? `${user.name}, ` : ''}
           {user.tags.length ? user.tags.join(', ') : 'no tags'}
         </p>
+        {shared ? null : <p className="app-settings-hint">people you share a project with see this name.</p>}
       </div>
 
       {user.delete_after && (
         <div className="app-settings-section">
           <p className="app-settings-section-label">deletion</p>
           <p className="app-settings-hint account-panel-warning">
-            this account and the projects only it owns are deleted on {formatCalendarDate(user.delete_after)}.
-            export what you want to keep before then.
+            this account and the projects only it owns are deleted on {formatCalendarDate(user.delete_after)}, unless
+            someone else is an editor in them. export what you want to keep before then.
           </p>
         </div>
       )}
@@ -132,7 +161,7 @@ export function AccountPanel({ external = null, isLoggingOut, open, user, onClos
             . a changed password logs this browser out within about ten minutes.
           </p>
         </div>
-      ) : isSharedAccount(user) ? (
+      ) : shared ? (
         <div className="app-settings-section">
           <p className="app-settings-section-label">password</p>
           <p className="app-settings-hint">

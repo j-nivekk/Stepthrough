@@ -7,9 +7,11 @@ import { SIGNED_OUT_EVENT, getSession } from './api';
 import { AppWatermark } from './components/AppWatermark';
 import { LoginScreen } from './features/account/LoginScreen';
 import { SetPasswordScreen } from './features/account/SetPasswordScreen';
+import { JoinProjectScreen } from './features/projects/JoinProjectScreen';
 import { forgetLinkToken, readLinkToken } from './lib/accountLinks';
 import { PREFS_CHANGED_EVENT, loadAppPreferences } from './lib/appPreferences';
 import { isSharedAccount } from './lib/live';
+import { forgetJoinCode, readCurrentJoinParam } from './lib/sharing';
 import { applyThemeToDocument } from './lib/theme';
 import { enableUsage } from './lib/usage';
 import type { SessionInfo } from './types';
@@ -20,6 +22,7 @@ const SESSION_KEY = ['session'];
 export function Root() {
   const queryClient = useQueryClient();
   const [linkToken, setLinkToken] = useState(() => readLinkToken());
+  const [joinParam, setJoinParam] = useState(() => readCurrentJoinParam());
   const sessionQuery = useQuery({
     queryKey: SESSION_KEY,
     queryFn: getSession,
@@ -47,7 +50,10 @@ export function Root() {
   useEffect(() => {
     // A request found the session gone (logged out elsewhere, expired, switched off): check, then show the login.
     const recheck = () => void queryClient.invalidateQueries({ queryKey: SESSION_KEY });
-    const followLink = () => setLinkToken(readLinkToken());
+    const followLink = () => {
+      setLinkToken(readLinkToken());
+      setJoinParam(readCurrentJoinParam());
+    };
     window.addEventListener(SIGNED_OUT_EVENT, recheck);
     window.addEventListener('hashchange', followLink);
     return () => {
@@ -87,8 +93,24 @@ export function Root() {
       <>
         <LoginScreen
           external={session.external_accounts ?? null}
+          joining={Boolean(joinParam)}
           onLoggedIn={enter}
           setupNeeded={Boolean(session.setup_needed)}
+        />
+        <AppWatermark />
+      </>
+    );
+  }
+  if (session?.mode === 'none' && joinParam) {
+    return (
+      <>
+        <JoinProjectScreen
+          noLogins
+          onCancel={() => {
+            forgetJoinCode();
+            setJoinParam(null);
+          }}
+          onJoined={() => undefined}
         />
         <AppWatermark />
       </>
@@ -102,7 +124,15 @@ export function Root() {
   return (
     <LiveProvider enabled={shared}>
       <CommandProvider>
-        <App onSessionChange={enter} session={session} />
+        <App
+          initialJoinCode={session?.mode === 'password' && session.user ? joinParam : null}
+          onClearInitialJoin={() => {
+            forgetJoinCode();
+            setJoinParam(null);
+          }}
+          onSessionChange={enter}
+          session={session}
+        />
       </CommandProvider>
     </LiveProvider>
   );

@@ -396,7 +396,7 @@ def test_viewers_may_see_the_text_but_not_ask_for_it(client, recording, wait_for
     real = main._check_project_role
 
     def as_viewer(project_id, user, need, not_found):
-        if need == "owner":
+        if need == "editor":
             raise main.HTTPException(status_code=403, detail="You can view this project but not change it.")
         real(project_id, user, need, not_found)
 

@@ -154,7 +154,10 @@ def test_a_viewer_can_look_but_not_change(client: TestClient, world: World, act_
     for method, url, kwargs in write_requests(world):
         response = client.request(method, url, **kwargs)
         assert response.status_code == 403, (method, url, response.status_code)
-        assert response.json()['detail'] == 'You can view this project but not change it.'
+        if method == 'DELETE' and url == f'/projects/{world.project_id}':
+            assert response.json()['detail'] == 'Only owners can delete a project.'
+        else:
+            assert response.json()['detail'] == 'You can view this project but not change it.'
     act_as(None)
     assert_world_unchanged(client, world)
 

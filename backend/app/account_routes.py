@@ -51,6 +51,7 @@ from .models import (
     LinkPasswordRequest,
     LinkRequest,
     LoginRequest,
+    OwnNameUpdate,
     PasswordChangeRequest,
     ProjectTransferRequest,
     ProjectTransferResponse,
@@ -367,6 +368,18 @@ def auth_link_password(payload: LinkPasswordRequest, request: Request, response:
     end_session(request.cookies.get(SESSION_COOKIE))
     set_session_cookie(response, request, start_session(link["user_id"]))
     return _session_response(request, User.from_row(link))
+
+
+@router.patch("/me")
+def me_rename(payload: OwnNameUpdate, request: Request, user: CurrentUser) -> UserResponse:
+    """Choose the name others see, in shared projects for one. What the account signs in with stays as it is.
+    Not for a shared account, where it would change for everyone in the group."""
+    _require_passwords(request)
+    if user.is_shared:
+        raise HTTPException(status_code=403, detail="This account is shared, so only an administrator can change its name.")
+    row = update_user(user.id, display_name=clean_display_name(payload.display_name))
+    logger.info("%r changed their display name.", user.name)
+    return user_response(User.from_row(row))
 
 
 @router.post("/me/password", status_code=204)

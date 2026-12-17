@@ -22,6 +22,7 @@ on that computer. Nothing is uploaded anywhere.
 - [Text recognition (OCR)](Text-Recognition.md) — reading, inspecting, searching and exporting screen text (including PAGE XML)
 - [Pathways](Pathways.md) — reading, correcting, dragging, phases, optional detours, manual returns and SVG/PNG figures
 - [Exports and project files](Exports-and-Project-Files.md) — ZIP export layout (`steps.csv`, `steps.json`, `pathway.json`, `images/page`) and portable `.stepthrough.zip` project files
+- [Sharing a project](Sharing-a-Project.md) — working together in one project from several accounts, with a pairing code or link
 - [Troubleshooting](Troubleshooting.md) — common symptoms and how to fix them
 
 ### Research & teaching

@@ -13,7 +13,7 @@ In Docker, run it inside the container: ``docker compose exec stepthrough python
                                (only where STEPTHROUGH_EXTERNAL_ACCOUNTS is on; see app/external_accounts.py)
   tag NAME [--add TAG ...] [--remove TAG ...]
   disable NAME / enable NAME   switch an account off (it is logged out at once) or on again
-  delete NAME [--yes]          delete the account and the projects only it owns
+  delete NAME [--yes]          delete the account and projects nobody can take over
   transfer FROM TO             hand FROM's projects to TO (FROM may be `local`, the built-in account)
   expire                       delete the accounts whose deletion date has come (the server does this hourly)
 
@@ -205,7 +205,7 @@ def cmd_switch(args: argparse.Namespace, *, disabled: bool) -> None:
 
 def cmd_delete(args: argparse.Namespace) -> None:
     row = _user(args.name)
-    projects = [project["name"] for project in projects_owned_only_by(row["id"])]
+    projects = [project["name"] for project in projects_owned_only_by(row["id"]) if not project["successor"]]
     if not args.yes:
         listed = f" and {_count(len(projects), 'project')} only it owns ({', '.join(projects)})" if projects else ""
         answer = input(f"Delete the account {row['name']}{listed}? This cannot be undone. Type the name to confirm: ")
@@ -278,7 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
         switch.add_argument("name")
         switch.set_defaults(run=lambda args, disabled=disabled: cmd_switch(args, disabled=disabled))
 
-    delete = commands.add_parser("delete", help="delete an account and the projects only it owns")
+    delete = commands.add_parser("delete", help="delete an account and projects nobody can take over")
     delete.add_argument("name")
     delete.add_argument("--yes", action="store_true", help="do not ask")
     delete.set_defaults(run=cmd_delete)

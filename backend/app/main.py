@@ -36,6 +36,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .account_routes import recheck_external_sessions, router as account_router, user_response
 from .accounts import (
+    ROLE_RANK,
     SESSION_COOKIE,
     CurrentUser,
     MaybeUser,
@@ -164,7 +165,7 @@ from .services.video import (
 from .compression import CompressMiddleware
 from .export_cleanup import clear_old_exports
 from .live import CLIENT_HEADER, LiveHub, TaskWrites, clean_targets
-from . import codebook, coding, external_accounts, project_file, server_settings, thumbnails, traffic, usage, usage_routes, visitors
+from . import codebook, coding, external_accounts, project_file, server_settings, sharing, thumbnails, traffic, usage, usage_routes, visitors
 from .storage import (
     absolute_data_path,
     asset_url,
@@ -221,6 +222,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(account_router)
+app.include_router(sharing.router)
 app.include_router(server_settings.router)
 app.include_router(usage_routes.router)
 # Usage is recorded on a server with logins, while it is kept for a day or more, or for ever (app/usage.py).
@@ -548,16 +550,13 @@ def _modifier_name(row: dict) -> str | None:
     return None if row.get("modified_by") == LOCAL_USER_ID else row.get("modified_by_name")
 
 
-def _serialize_project(row: dict, deadlines: dict[str, str] | None = None) -> ProjectResponse:
-    deadlines = visitors.deadlines() if deadlines is None else deadlines
-    return ProjectResponse(
-        **{
-            **row,
-            "modified_at": row.get("modified_at") or row["last_activity_at"],
-            "modified_by_name": _modifier_name(row),
-            "deletes_at": deadlines.get(row["id"]),
-        }
-    )
+def _serialize_project(row: dict, user: User) -> ProjectResponse:
+    return sharing.project_responses([row], user, app.state.auth_mode == "password")[0]
+
+
+def _several_people(project: dict, user: User) -> bool:
+    """Someone else may have edited the text since this browser opened it, or need their own export."""
+    return user.is_shared or project["member_count"] > 1
 
 
 def _json_column(row: dict, key: str) -> Any:
@@ -771,7 +770,9 @@ def _check_project_role(project_id: str, user: User, need: ProjectRole, not_foun
     role = project_role(project_id, user)
     if role is None:
         raise HTTPException(status_code=404, detail=not_found)
-    if need == "owner" and role != "owner":
+    if ROLE_RANK[role] < ROLE_RANK[need]:
+        if need == "owner":
+            raise HTTPException(status_code=403, detail="Only owners can delete a project.")
         raise HTTPException(status_code=403, detail="You can view this project but not change it.")
 
 
@@ -1278,8 +1279,7 @@ def my_run_settings_forget_for_project(project_id: str, user: CurrentUser, clien
 @app.get("/projects", response_model=list[ProjectResponse])
 def projects_index(user: CurrentUser) -> list[ProjectResponse]:
     # Administrators may open every project, but their list shows only the ones they belong to.
-    deadlines = visitors.deadlines()
-    return [_serialize_project(project, deadlines) for project in list_projects(user.memberships)]
+    return sharing.project_responses(list_projects(user.memberships), user, app.state.auth_mode == "password")
 
 
 @app.post("/projects", response_model=ProjectResponse)
@@ -1287,27 +1287,26 @@ def projects_create(payload: ProjectCreate, user: CurrentUser, client: SharedCli
     project = create_project(payload.name, owner_id=user.id)
     _announce("projects", project_id=project["id"], user=user, client=client)
     usage.record("project_created", user)
-    return _serialize_project(get_project(project["id"]))
+    return _serialize_project(get_project(project["id"]), user)
 
 
 @app.patch("/projects/{project_id}", response_model=ProjectResponse)
 def projects_update(
     project_id: str, payload: ProjectUpdate, user: CurrentUser, client: SharedClient = None
 ) -> ProjectResponse:
-    project = _project_for(project_id, user, "owner")
-    # In a shared account, a rename made from a name that someone else has changed since would undo theirs.
-    if user.is_shared and payload.previous_name is not None and payload.previous_name != project["name"]:
+    project = _project_for(project_id, user, "editor")
+    if _several_people(project, user) and payload.previous_name is not None and payload.previous_name != project["name"]:
         raise HTTPException(409, f"This project was renamed to “{project['name']}” in another browser meanwhile.")
     update_project_name(project_id, payload.name)
     _announce("projects", project_id=project_id, user=user, client=client)
-    return _serialize_project(get_project(project_id))
+    return _serialize_project(get_project(project_id), user)
 
 
 @app.get("/projects/{project_id}")
 def projects_show(project_id: str, user: CurrentUser) -> dict:
     project = _project_for(project_id, user, "viewer")
     return {
-        "project": _serialize_project(project),
+        "project": _serialize_project(project, user),
         "recordings": [_serialize_recording(recording) for recording in list_recordings(project_id)],
     }
 
@@ -1379,7 +1378,7 @@ async def coding_scheme_import_check(
 ) -> dict[str, Any]:
     """Check a CSV codebook against the project's coding scheme without changing anything."""
     try:
-        _project_for(project_id, user, "owner")
+        _project_for(project_id, user, "editor")
         data = await _read_codebook_upload(file)
         result = await run_in_threadpool(codebook.check_codebook, project_id, data)
     finally:
@@ -1398,7 +1397,7 @@ async def coding_scheme_import(
 ) -> dict[str, Any]:
     """Import a checked CSV codebook into the project's coding scheme in one transaction."""
     try:
-        _project_for(project_id, user, "owner")
+        _project_for(project_id, user, "editor")
         try:
             chosen = json.loads(use_file)
         except ValueError:
@@ -1419,7 +1418,7 @@ async def coding_scheme_import(
 def coding_scheme_create_dimension(
     project_id: str, payload: TagDimensionCreate, user: CurrentUser, client: SharedClient = None
 ) -> dict[str, Any]:
-    _project_for(project_id, user, "owner")
+    _project_for(project_id, user, "editor")
     scheme = _coding(
         lambda: coding.create_dimension(
             project_id,
@@ -1438,7 +1437,8 @@ def coding_scheme_create_dimension(
 def coding_scheme_update_dimension(
     project_id: str, dimension_id: str, payload: TagDimensionUpdate, user: CurrentUser, client: SharedClient = None
 ) -> dict[str, Any]:
-    _project_for(project_id, user, "owner")
+    project = _project_for(project_id, user, "editor")
+    several = _several_people(project, user)
     fields = payload.model_dump(
         include=payload.model_fields_set - {"previous_name", "previous_short_name", "previous_description", "previous_order"}
     )
@@ -1447,9 +1447,9 @@ def coding_scheme_update_dimension(
             project_id,
             dimension_id,
             fields=fields,
-            previous_name=payload.previous_name if user.is_shared else None,
-            previous_short_name=payload.previous_short_name if user.is_shared else None,
-            previous_description=payload.previous_description if user.is_shared else None,
+            previous_name=payload.previous_name if several else None,
+            previous_short_name=payload.previous_short_name if several else None,
+            previous_description=payload.previous_description if several else None,
             previous_order=payload.previous_order,
         )
     )
@@ -1466,7 +1466,7 @@ def coding_scheme_delete_dimension(
     seen_tags: Annotated[int | None, Query(ge=0)] = None,
     client: SharedClient = None,
 ) -> dict[str, Any]:
-    _project_for(project_id, user, "owner")
+    _project_for(project_id, user, "editor")
     scheme = _coding(
         lambda: coding.delete_dimension(project_id, dimension_id, seen_uses=seen_uses, seen_tags=seen_tags)
     )
@@ -1478,7 +1478,7 @@ def coding_scheme_delete_dimension(
 def coding_scheme_create_tag(
     project_id: str, dimension_id: str, payload: TagCreate, user: CurrentUser, client: SharedClient = None
 ) -> dict[str, Any]:
-    _project_for(project_id, user, "owner")
+    _project_for(project_id, user, "editor")
     scheme = _coding(
         lambda: coding.create_tag(
             project_id,
@@ -1495,7 +1495,8 @@ def coding_scheme_create_tag(
 def coding_scheme_update_tag(
     project_id: str, tag_id: str, payload: TagUpdate, user: CurrentUser, client: SharedClient = None
 ) -> dict[str, Any]:
-    _project_for(project_id, user, "owner")
+    project = _project_for(project_id, user, "editor")
+    several = _several_people(project, user)
     fields = payload.model_dump(
         include=payload.model_fields_set - {"previous_name", "previous_description", "previous_order"}
     )
@@ -1504,8 +1505,8 @@ def coding_scheme_update_tag(
             project_id,
             tag_id,
             fields=fields,
-            previous_name=payload.previous_name if user.is_shared else None,
-            previous_description=payload.previous_description if user.is_shared else None,
+            previous_name=payload.previous_name if several else None,
+            previous_description=payload.previous_description if several else None,
             previous_order=payload.previous_order,
         )
     )
@@ -1521,7 +1522,7 @@ def coding_scheme_delete_tag(
     seen_uses: Annotated[int | None, Query(ge=0)] = None,
     client: SharedClient = None,
 ) -> dict[str, Any]:
-    _project_for(project_id, user, "owner")
+    _project_for(project_id, user, "editor")
     scheme = _coding(lambda: coding.delete_tag(project_id, tag_id, seen_uses=seen_uses))
     _announce("coding_scheme", project_id=project_id, user=user, client=client, removed=True)
     return scheme
@@ -1620,7 +1621,7 @@ async def projects_from_file(user: CurrentUser, file: UploadFile = File(...), cl
     _announce("projects", project_id=project["id"], user=user, client=client)
     usage.record("project_created", user)
     usage.record("project_file_imported", user, recordings=len(recording_ids))
-    return _serialize_project(get_project(project["id"]))
+    return _serialize_project(get_project(project["id"]), user)
 
 
 @app.post("/projects/{project_id}/project-file", response_model=list[RecordingImportResponse])
@@ -1629,7 +1630,7 @@ async def projects_file_import(
 ) -> list[RecordingImportResponse]:
     """Bring the videos of a project file, with their runs, steps and phases, into this project."""
     _require_tools()
-    project = _project_for(project_id, user, "owner")
+    project = _project_for(project_id, user, "editor")
     try:
         room = await run_in_threadpool(visitors.room_left, user)
         recording_ids = await run_in_threadpool(
@@ -1664,7 +1665,7 @@ async def recordings_import(
     client: SharedClient = None,
 ) -> RecordingImportResponse:
     _require_tools()
-    project = _project_for(project_id, user, "owner")
+    project = _project_for(project_id, user, "editor")
     recording_id = uuid4().hex
     preferred_name = filename.strip() if filename else file.filename or "recording.mp4"
     sanitized_name = sanitize_filename(preferred_name)
@@ -1716,8 +1717,8 @@ def recordings_show(recording_id: str, user: CurrentUser) -> RecordingDetailResp
 def recordings_update(
     recording_id: str, payload: RecordingUpdate, user: CurrentUser, client: SharedClient = None
 ) -> RecordingImportResponse:
-    project, recording = _recording_for(recording_id, user, "owner")
-    if user.is_shared and payload.previous_filename is not None and payload.previous_filename != recording["filename"]:
+    project, recording = _recording_for(recording_id, user, "editor")
+    if _several_people(project, user) and payload.previous_filename is not None and payload.previous_filename != recording["filename"]:
         raise HTTPException(409, f"This video was renamed to “{recording['filename']}” in another browser meanwhile.")
     renamed = update_recording_filename(recording_id, sanitize_filename(payload.filename))
     _announce("project", project_id=project["id"], recording_id=recording_id, user=user, client=client)
@@ -1726,7 +1727,7 @@ def recordings_update(
 
 @app.delete("/recordings/{recording_id}", status_code=204)
 def recordings_delete(recording_id: str, user: CurrentUser, client: SharedClient = None) -> Response:
-    project, recording = _recording_for(recording_id, user, "owner")
+    project, recording = _recording_for(recording_id, user, "editor")
     if recording_has_active_runs(recording_id):
         raise HTTPException(status_code=409, detail="Abort active runs before deleting this recording")
     recording_path = recording_dir(project["slug"], project["id"], recording["slug"], recording["id"])
@@ -1742,7 +1743,7 @@ def recordings_delete(recording_id: str, user: CurrentUser, client: SharedClient
 
 @app.post("/recordings/{recording_id}/runs/manual", response_model=DetectionRunSummary)
 def runs_create_manual(recording_id: str, user: CurrentUser, client: SharedClient = None) -> DetectionRunSummary:
-    project, _recording = _recording_for(recording_id, user, "owner")
+    project, _recording = _recording_for(recording_id, user, "editor")
     run = create_run(recording_id, RunSettings())
     update_run(run["id"], status="completed", phase="completed", progress=1.0, message="Manual run")
     _emit_run_event(run["id"], phase="completed", level="info", message="Manual run created", progress=1.0)
@@ -1753,7 +1754,7 @@ def runs_create_manual(recording_id: str, user: CurrentUser, client: SharedClien
 @app.post("/recordings/{recording_id}/runs", response_model=DetectionRunSummary)
 def runs_create(recording_id: str, settings: RunSettings, user: CurrentUser, client: SharedClient = None) -> DetectionRunSummary:
     _require_tools()
-    project, recording = _recording_for(recording_id, user, "owner")
+    project, recording = _recording_for(recording_id, user, "editor")
     settings = _lock_unavailable_ocr(settings)
     _validate_run_settings_for_recording(recording, settings)
     run = create_run(recording_id, settings)
@@ -1780,10 +1781,9 @@ def runs_summary(run_id: str, user: CurrentUser) -> DetectionRunSummary:
 @app.patch("/runs/{run_id}", response_model=DetectionRunSummary)
 def runs_update(run_id: str, payload: RunUpdate, user: CurrentUser, client: SharedClient = None) -> DetectionRunSummary:
     """Name a run, or take its name away; its number stays."""
-    project, recording, run = _run_for(run_id, user, "owner")
+    project, recording, run = _run_for(run_id, user, "editor")
     current = run.get("name") or ""
-    # In a shared account, a rename made from a name that someone else has changed since would undo theirs.
-    if user.is_shared and payload.previous_name is not None and payload.previous_name.strip() != current:
+    if _several_people(project, user) and payload.previous_name is not None and payload.previous_name.strip() != current:
         shown = f"“{current}”" if current else f"run #{run.get('run_number')} again"
         raise HTTPException(409, f"This run was renamed to {shown} in another browser meanwhile.")
     rename_run(run_id, payload.name.strip() or None)
@@ -1794,7 +1794,7 @@ def runs_update(run_id: str, payload: RunUpdate, user: CurrentUser, client: Shar
 @app.post("/runs/{run_id}/duplicate", response_model=DetectionRunSummary)
 def runs_duplicate(run_id: str, user: CurrentUser, client: SharedClient = None) -> DetectionRunSummary:
     """Duplicate a completed run with its settings, steps, screenshots, review decisions and phases."""
-    project, recording, _run = _run_for(run_id, user, "owner")
+    project, recording, _run = _run_for(run_id, user, "editor")
     new_run_id = uuid4().hex
     new_run_path, new_frames_path = _run_artifact_paths(project, recording, new_run_id)
     with _one_at_a_time(run_id), _busy(user, client, project["id"], run_id, "duplicating this task"):
@@ -1927,7 +1927,7 @@ def runs_pathway_merge(run_id: str, payload: PathwayMerge, user: CurrentUser, cl
     """Stack the box of ``source_candidate_id`` onto the box of ``target_candidate_id``: every step of the source
     box, rejected ones included (they take part in the grouping), is linked to the target. Says which steps it
     changed, so a browser can take it back step by step (its undo)."""
-    project, recording, _run = _run_for(run_id, user, "owner")
+    project, recording, _run = _run_for(run_id, user, "editor")
     changed: list[str] = []
     with _one_at_a_time(run_id), _busy(user, client, project["id"], run_id, "merging two screens in this task"):
         candidates = list_candidates(run_id)
@@ -1951,7 +1951,7 @@ def _phases_answer(boundaries: list[tuple[int, str]]) -> dict[str, list[dict[str
 def runs_set_phase(run_id: str, payload: PhaseUpdate, user: CurrentUser, client: SharedClient = None) -> dict[str, list[dict[str, Any]]]:
     """Name a stretch of steps as a phase of the walkthrough, or take it out of every phase (an empty name).
     Answers with every phase of the run after the change, so that a browser can take it back."""
-    project, recording, _run = _run_for(run_id, user, "owner")
+    project, recording, _run = _run_for(run_id, user, "editor")
     with _one_at_a_time(run_id):
         steps = sorted(
             (candidate for candidate in list_candidates(run_id) if candidate["status"] == "accepted"),
@@ -1982,7 +1982,7 @@ def runs_set_phase(run_id: str, payload: PhaseUpdate, user: CurrentUser, client:
 def runs_restore_phases(run_id: str, payload: PhaseBoundariesUpdate, user: CurrentUser, client: SharedClient = None) -> dict[str, list[dict[str, Any]]]:
     """Put every phase of the run back as it was (a browser's undo). With ``expected``, only while the phases are
     still as that browser left them: in a shared account, a change someone else made since is not undone."""
-    project, recording, _run = _run_for(run_id, user, "owner")
+    project, recording, _run = _run_for(run_id, user, "editor")
     with _one_at_a_time(run_id):
         current = list_run_phases(run_id)
         if payload.expected is not None and [(item.start_ms, item.name) for item in payload.expected] != current:
@@ -2005,7 +2005,7 @@ def runs_pathway_figure(run_id: str, payload: PathwayFigureDownload, user: Curre
 
 @app.post("/runs/{run_id}/cancel", response_model=DetectionRunSummary)
 def runs_cancel(run_id: str, user: CurrentUser, client: SharedClient = None) -> DetectionRunSummary:
-    project, recording, run = _run_for(run_id, user, "owner")
+    project, recording, run = _run_for(run_id, user, "editor")
     if run["status"] not in ACTIVE_RUN_STATUSES:
         raise HTTPException(status_code=409, detail="Only queued or running jobs can be aborted")
     # Record the request before signalling it: a queued run ends at once, and its final message must not be
@@ -2027,7 +2027,7 @@ def runs_cancel(run_id: str, user: CurrentUser, client: SharedClient = None) -> 
 def runs_read_text(run_id: str, request: Request, user: CurrentUser, client: SharedClient = None) -> DetectionRunSummary:
     """Read the text of the run's screenshots: of the steps this version has not read yet, also those an earlier one
     read. It is read in the background (app/text_reading.py)."""
-    project, recording, run = _run_for(run_id, user, "owner")
+    project, recording, run = _run_for(run_id, user, "editor")
     if run["status"] in ACTIVE_RUN_STATUSES:
         raise HTTPException(status_code=409, detail="The text of a run can be read once its analysis has ended.")
     ocr_state = _get_ocr_state()
@@ -2042,7 +2042,7 @@ def runs_read_text(run_id: str, request: Request, user: CurrentUser, client: Sha
 @app.delete("/runs/{run_id}/text", response_model=DetectionRunSummary)
 def runs_stop_reading_text(run_id: str, user: CurrentUser, client: SharedClient = None) -> DetectionRunSummary:
     """Stop reading the text of the run's screenshots. What has been read stays."""
-    project, recording, _run = _run_for(run_id, user, "owner")
+    project, recording, _run = _run_for(run_id, user, "editor")
     if _text_reading().stop(run_id):
         _announce("run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
     return _serialize_run_summary(get_run(run_id))
@@ -2093,7 +2093,7 @@ def candidates_text(candidate_id: str, user: CurrentUser) -> StepTextDetail:
 
 @app.delete("/runs/{run_id}", status_code=204)
 def runs_delete(run_id: str, user: CurrentUser, client: SharedClient = None) -> Response:
-    project, recording, run = _run_for(run_id, user, "owner")
+    project, recording, run = _run_for(run_id, user, "editor")
     if run["status"] in ACTIVE_RUN_STATUSES:
         raise HTTPException(status_code=409, detail="Abort the run before deleting it")
     # after any change to its steps that is under way, so that nothing writes into it once it is gone
@@ -2139,7 +2139,7 @@ def candidates_update(
     if not candidate:
         raise HTTPException(status_code=404, detail="Candidate not found")
     run_id = candidate["run_id"]
-    project, recording, _run = _run_for(run_id, user, "owner", not_found="Candidate not found")
+    project, recording, _run = _run_for(run_id, user, "editor", not_found="Candidate not found")
     updates = payload.model_dump(exclude_none=True)
     expected = {field: updates.pop(f"previous_{field}", None) for field in ("title", "notes")}
     # for the usage report: which correction of the pathway this is, before "auto" becomes None below
@@ -2156,7 +2156,7 @@ def candidates_update(
         candidate = get_candidate(candidate_id)
         if not candidate:
             raise HTTPException(status_code=404, detail="Candidate not found")
-        if user.is_shared:
+        if _several_people(project, user):
             # Text is not merged: someone else's title or notes, saved after this browser began, stay.
             for field, before in expected.items():
                 if field in updates and before is not None and before.strip() != (candidate.get(field) or ""):
@@ -2209,7 +2209,7 @@ def runs_set_candidate_status(
     run_id: str, payload: CandidateStatusUpdate, user: CurrentUser, client: SharedClient = None
 ) -> Response:
     """Accept, reject or reset several steps of a task at once: one change instead of one per step."""
-    project, recording, _run = _run_for(run_id, user, "owner")
+    project, recording, _run = _run_for(run_id, user, "editor")
     with _one_at_a_time(run_id):
         known = {candidate["id"] for candidate in list_candidates(run_id)}
         wanted = list(dict.fromkeys(payload.candidate_ids))
@@ -2226,7 +2226,7 @@ def runs_update_tags(
     run_id: str, payload: StepTagsUpdate, user: CurrentUser, client: SharedClient = None
 ) -> StepTagsResponse:
     """Add or remove coding tags on one or more steps of a task without overwriting other dimensions."""
-    project, recording, _run = _run_for(run_id, user, "owner")
+    project, recording, _run = _run_for(run_id, user, "editor")
     with _one_at_a_time(run_id):
         tags_by_step, any_added = _coding(
             lambda: coding.apply_step_tags(
@@ -2329,7 +2329,7 @@ def _reads_text(run_id: str, run: dict) -> bool:
 def runs_add_manual_candidate(
     run_id: str, payload: ManualCandidateCreate, user: CurrentUser, client: SharedClient = None
 ) -> CandidateFrameResponse:
-    project, recording, run = _run_for(run_id, user, "owner")
+    project, recording, run = _run_for(run_id, user, "editor")
     if run["status"] not in {"completed", "failed", "cancelled"}:
         raise HTTPException(status_code=409, detail="Manual steps can only be added to completed, failed, or cancelled runs")
     if payload.timestamp_ms >= recording["duration_ms"]:
@@ -2358,8 +2358,8 @@ def runs_carry_over_review(run_id: str, payload: ReviewCarryOver, user: CurrentU
     settings: decisions, titles, notes and screen choices go to the steps they were paired with (the pairs the
     comparison showed), and steps added by hand are added again. Only what is still empty here is filled in, so
     nothing done on this run is overwritten."""
-    project, recording, run = _run_for(run_id, user, "owner")
-    _source_project, source_recording, source_run = _run_for(payload.source_run_id, user, "owner")
+    project, recording, run = _run_for(run_id, user, "editor")
+    _source_project, source_recording, source_run = _run_for(payload.source_run_id, user, "editor")
     if source_run["id"] == run["id"]:
         raise HTTPException(status_code=422, detail="Choose another run to bring the review from.")
     if source_recording["id"] != recording["id"]:
@@ -2451,11 +2451,10 @@ def runs_carry_over_review(run_id: str, payload: ReviewCarryOver, user: CurrentU
 
 @app.post("/runs/{run_id}/export")
 def runs_export(run_id: str, payload: ExportRequest, user: CurrentUser, client: SharedClient = None) -> dict:
-    project, recording, run = _run_for(run_id, user, "owner")
-    # In a shared account every export stays downloadable for a while (app/export_cleanup.py), so that two people
-    # exporting the same task at once each get their own.
+    project, recording, run = _run_for(run_id, user, "editor")
+    # Keep both downloads when two people export the same task (app/export_cleanup.py).
     with _busy(user, client, project["id"], run_id, "exporting this task"):
-        bundle = _export_run(project, recording, run, payload, retain=user.is_shared)
+        bundle = _export_run(project, recording, run, payload, retain=_several_people(project, user))
     _announce(
         "run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client, changed=False
     )

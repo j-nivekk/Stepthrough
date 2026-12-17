@@ -13,6 +13,7 @@ import { PlaceholderRows } from '../../components/Placeholders';
 import { StageNavigator } from '../../components/StageNavigator';
 import { formatProjectSummary } from '../../lib/formatters';
 import { projectImportsElsewhere } from '../../lib/live';
+import { canDeleteProject, canOpenSharing } from '../../lib/sharing';
 import { deletionDate, deletionIsNear, deletionLine } from '../../lib/visitors';
 import { useLive } from '../live/LiveProvider';
 import type { Project } from '../../types';
@@ -38,6 +39,10 @@ export interface EntryScreenProps {
   onDeleteProject: (projectId: string, projectName: string) => void;
   /** The whole project as one file, videos included, to keep it or bring it back later with import. */
   onDownloadProject: (projectId: string) => void;
+  /** Open the share window for a project (only shown where `can_share` or `member_count > 1`). */
+  onShareProject?: (projectId: string) => void;
+  /** Open the pairing-code entry screen (only on servers with logins, for non-shared accounts). */
+  onJoinWithCode?: () => void;
   /** Bring a project back from its file, as a project of its own. */
   onImportProjectFile: (file: File) => void;
   onCancelProjectFileUpload: () => void;
@@ -74,6 +79,8 @@ export function EntryScreen({
   onCreate,
   onDeleteProject,
   onDownloadProject,
+  onShareProject,
+  onJoinWithCode,
   onImportProjectFile,
   onCancelProjectFileUpload,
   onDismissProjectFileUpload,
@@ -156,13 +163,22 @@ export function EntryScreen({
         run: () => onDownloadProject(project.id),
       });
     }
-    items.push({
-      label: isDeleting ? 'deleting…' : 'delete',
-      danger: true,
-      divider: true,
-      disabled: isDeleting,
-      run: () => onDeleteProject(project.id, project.name),
-    });
+    if (onShareProject && canOpenSharing(project)) {
+      items.push({
+        label: 'share project…',
+        disabled: isDeleting,
+        run: () => onShareProject(project.id),
+      });
+    }
+    if (canDeleteProject(project)) {
+      items.push({
+        label: isDeleting ? 'deleting…' : 'delete',
+        danger: true,
+        divider: true,
+        disabled: isDeleting,
+        run: () => onDeleteProject(project.id, project.name),
+      });
+    }
     return items;
   }
   const showImport = importOpen || Boolean(projectFileUpload);
@@ -245,6 +261,15 @@ export function EntryScreen({
             >
               or import a project…
             </button>
+            {onJoinWithCode ? (
+              <button
+                className="entry-helper-copy entry-helper-link"
+                onClick={onJoinWithCode}
+                type="button"
+              >
+                or join with a code…
+              </button>
+            ) : null}
             {showImport ? (
               <label
                 className={`import-dropzone entry-project-dropzone ${uploading ? 'disabled' : ''} ${dragging ? 'dragging' : ''}`}

@@ -80,6 +80,48 @@ export interface Project {
   modified_by_name?: string | null;
   /** When it is deleted, for a project only visitor accounts own (backend/app/visitors.py). */
   deletes_at?: string | null;
+  /** What this person may do with it, how many are in it, and whether it can be shared (backend/app/sharing.py). */
+  role: ProjectRole;
+  member_count: number;
+  can_share: boolean;
+}
+
+export type ProjectRole = 'viewer' | 'editor' | 'owner';
+
+/** Someone in a project, as the others in it see them. */
+export interface ProjectMember {
+  /** The account's id, or `tag:<name>` for everyone with a tag. */
+  id: string;
+  kind: 'account' | 'tag';
+  /** The display name, or else the name they sign in with. */
+  name: string;
+  role: ProjectRole;
+  is_you: boolean;
+  joined_at: string;
+}
+
+export interface ProjectInvite {
+  /** As people read it: XXXX-XXXX. */
+  code: string;
+  expires_at: string;
+}
+
+export interface ProjectSharing {
+  role: ProjectRole;
+  members: ProjectMember[];
+  /** For owners only, while one is open. */
+  invite: ProjectInvite | null;
+}
+
+/** What a code leads to, before joining. */
+export interface InviteDetails {
+  project_name: string;
+  invited_by: string | null;
+  expires_at: string;
+  already_member: boolean;
+  /** The account has no display name, so the others would see `your_name`, the name it signs in with. */
+  needs_display_name: boolean;
+  your_name: string;
 }
 
 export interface RecordingSummary {

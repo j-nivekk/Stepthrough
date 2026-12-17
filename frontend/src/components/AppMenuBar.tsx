@@ -7,6 +7,7 @@ import {
   type EntryBackdropState,
 } from '../lib/entryBackdrop';
 import type { ThemePreference } from '../lib/theme';
+import type { ProjectRole } from '../types';
 import { ActionMenu, type ActionItem } from './ActionMenu';
 import { OPEN_COMMAND_BAR_EVENT } from './CommandBar';
 import { StepthroughMark } from './StepthroughMark';
@@ -21,6 +22,9 @@ export interface ProjectMenuSummary {
   id: string;
   name: string;
   recordingCount: number;
+  role: ProjectRole;
+  memberCount: number;
+  canShare: boolean;
 }
 
 export interface ProjectsMenuData {
@@ -32,6 +36,7 @@ export interface ProjectsMenuData {
   onOpenProject: (projectId: string) => void;
   onCreateProject: () => void;
   onImportProjectFile: () => void;
+  onShareProject?: (projectId: string) => void;
   onExportProject?: (projectId: string) => void;
   onDeleteProject?: (projectId: string, projectName: string) => void;
 }

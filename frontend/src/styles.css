@@ -3608,6 +3608,17 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   gap: 6px;
 }
 
+/* An error stays in view among the steps too, far below the top of the page: it may hold text that was not saved. */
+.analysis-notices:has(> .entry-notice.error) {
+  position: sticky;
+  top: calc(var(--menubar-height) + 6px);
+  z-index: 24;
+  padding: 8px 12px;
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  border-radius: var(--radius-control);
+  background: var(--panel-strong);
+}
+
 /* Three columns with the same gutters between them (each column's own padding). When one needs more room, it widens
    and the others give way, sliding rather than jumping. */
 .analysis-grid {
@@ -11734,6 +11745,32 @@ button:disabled {
   white-space: nowrap;
 }
 
+.account-panel-rename {
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.account-panel-rename .editable-name-edit,
+.account-panel-rename .editable-name-input {
+  flex: 1;
+  width: 100%;
+}
+
+.account-panel-rename .editable-name-input {
+  border-radius: var(--radius-control);
+  font-size: 12px;
+}
+
+.account-panel-rename .editable-name-button {
+  font-size: 11px;
+}
+
+.account-panel-rename .editable-name-error {
+  flex-basis: 100%;
+  font-size: 11px;
+}
+
 .account-panel-warning {
   color: #8c6624;
 }
@@ -16049,6 +16086,521 @@ button:disabled {
   padding-top: 4px;
 }
 
+/* ── project sharing: pairing code, share window and join screen ─────────────────────────────────────────
+   Bare, centred pairing layout (like AirPlay): large monospaced cells, generous room, same corner radius
+   as the coding scheme's fields and buttons (--radius-control), and fitting down to 375px wide. */
+
+.pairing-code-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.pairing-code {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--radius-control);
+}
+
+.pairing-code.is-shown.is-clickable {
+  cursor: pointer;
+}
+
+.pairing-code.is-shown:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.38);
+  outline-offset: 4px;
+}
+
+.pairing-code-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 42px)) auto repeat(4, minmax(0, 42px));
+  align-items: center;
+  gap: 5px;
+  width: min(392px, 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.pairing-code.is-shown .pairing-code-grid {
+  user-select: text;
+}
+
+.pairing-code.is-entry .pairing-code-grid {
+  pointer-events: none;
+  user-select: none;
+}
+
+.pairing-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  height: clamp(42px, 12vw, 54px);
+  box-sizing: border-box;
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: clamp(18px, 5vw, 24px);
+  font-weight: 400;
+  line-height: 1;
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
+}
+
+.pairing-code.is-shown.is-clickable:hover .pairing-cell {
+  border-color: rgba(var(--ink-rgb), 0.3);
+  background: var(--field-bg-hover);
+}
+
+.pairing-cell.is-filled {
+  border-color: rgba(var(--ink-rgb), 0.28);
+  background: var(--field-bg-strong);
+}
+
+.pairing-cell.is-active {
+  border-color: #48af7c;
+  background: var(--field-bg-strong);
+  box-shadow: 0 0 0 2px rgba(72, 175, 124, 0.28);
+}
+
+.pairing-cell.is-selected {
+  border-color: #48af7c;
+  background: rgba(72, 175, 124, 0.16);
+}
+
+.pairing-code.is-disabled .pairing-cell {
+  opacity: 0.65;
+}
+
+.pairing-dash {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  color: rgba(var(--ink-rgb), 0.38);
+  font-family: var(--font-mono);
+  font-size: clamp(16px, 4vw, 20px);
+  line-height: 1;
+}
+
+/* Single real text field covering the drawn cells; 16px prevents iOS Safari zoom on focus. */
+.pairing-code-input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  cursor: text;
+}
+
+.pairing-code-input:disabled {
+  cursor: default;
+}
+
+.pairing-code-error {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--danger);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@keyframes pairing-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.pairing-code.is-shaking {
+  animation: pairing-shake 340ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pairing-code.is-shaking {
+    animation: none;
+  }
+}
+
+.share-dialog-overlay {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The window's own menus open over it. */
+.share-dialog-overlay ~ .pathway-menu {
+  z-index: 91;
+}
+
+.share-dialog {
+  width: min(440px, 100%);
+  max-width: 100%;
+  min-width: 0;
+  max-height: min(86vh, 640px);
+  padding: 20px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.share-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.share-dialog-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.share-dialog-muted {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(var(--ink-rgb), 0.56);
+  text-align: center;
+}
+
+.share-dialog-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.share-invite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0 4px;
+}
+
+.share-invite-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 16px;
+}
+
+.share-invite-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.share-invite-meta {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: rgba(var(--ink-rgb), 0.58);
+  text-align: center;
+}
+
+.share-your-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 6px;
+  margin-top: -6px;
+  max-width: 100%;
+}
+
+.share-your-name .editable-name {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 6px;
+}
+
+.share-your-name .editable-name-text {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.share-your-name .editable-name-button {
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.share-your-name .editable-name-input {
+  border-radius: var(--radius-control);
+  font-size: 12.5px;
+}
+
+.share-invite-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.share-primary-btn {
+  padding: 8px 16px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.share-invite-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.share-expiry-trigger {
+  font-size: 12.5px;
+}
+
+.share-fallback-link {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.share-fallback-link:focus {
+  border-color: #48af7c;
+  box-shadow: 0 0 0 2px rgba(72, 175, 124, 0.28);
+}
+
+.share-people {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.share-people.has-divider {
+  padding-top: 14px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.1);
+}
+
+.share-people-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.share-person-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 26px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.share-person-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.share-person-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-person-side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-person-role {
+  font-size: 12.5px;
+  color: rgba(var(--ink-rgb), 0.56);
+}
+
+.share-person-more {
+  min-width: 24px;
+  text-align: center;
+}
+
+.share-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.1);
+}
+
+.share-leave-reason {
+  font-size: 12px;
+  color: rgba(var(--ink-rgb), 0.54);
+}
+
+.join-screen {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  width: min(420px, 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.join-screen-heading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.join-screen-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+.join-project-name {
+  margin: 0;
+  font-size: clamp(22px, 6vw, 28px);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.join-project-from {
+  margin: -10px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+.join-display-name {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(280px, 100%);
+  max-width: 100%;
+}
+
+.join-display-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+  outline: none;
+}
+
+.join-display-input:focus {
+  border-color: #48af7c;
+  background: var(--field-bg-strong);
+  box-shadow: 0 0 0 2px rgba(72, 175, 124, 0.28);
+}
+
+.join-display-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+.join-screen-error {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.join-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.account-gate-join {
+  color: var(--ink);
+}
+
+@media (max-width: 420px) {
+  .pairing-code-grid {
+    gap: 3px;
+  }
+
+  .pairing-dash {
+    padding: 0 1px;
+  }
+
+  .share-dialog {
+    padding: 16px;
+  }
+}
+
 /* Dark theme overrides for coding scheme controls */
 [data-theme="dark"] .candidate-bulk-decision.tags {
   background: rgba(255, 255, 255, 0.1);
@@ -16166,4 +16718,46 @@ button:disabled {
 [data-theme="dark"] .codebook-note.is-warning {
   border-color: rgba(223, 155, 61, 0.4);
   background: rgba(223, 155, 61, 0.12);
+}
+
+[data-theme="dark"] .pairing-cell {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] .pairing-code.is-shown.is-clickable:hover .pairing-cell {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme="dark"] .pairing-cell.is-filled {
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+[data-theme="dark"] .pairing-cell.is-active {
+  border-color: #52be89;
+  box-shadow: 0 0 0 2px rgba(82, 190, 137, 0.3);
+}
+
+[data-theme="dark"] .pairing-cell.is-selected {
+  border-color: #52be89;
+  background: rgba(82, 190, 137, 0.2);
+}
+
+[data-theme="dark"] .pairing-code-error {
+  color: #f48680;
+}
+
+[data-theme="dark"] .share-people.has-divider,
+[data-theme="dark"] .share-dialog-footer {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .share-fallback-link,
+[data-theme="dark"] .join-display-input {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] .share-fallback-link:focus,
+[data-theme="dark"] .join-display-input:focus {
+  border-color: #52be89;
+  box-shadow: 0 0 0 2px rgba(82, 190, 137, 0.3);
 }

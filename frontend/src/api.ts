@@ -12,6 +12,7 @@ import type {
   ExportPart,
   ExternalAccountsStatus,
   HealthResponse,
+  InviteDetails,
   LinkDetails,
   LivePresenceTarget,
   LiveState,
@@ -20,6 +21,7 @@ import type {
   PasswordSource,
   Project,
   ProjectDetail,
+  ProjectSharing,
   RecordingDetail,
   RecordingSummary,
   RunDetail,
@@ -33,6 +35,7 @@ import type {
   ServerSettings,
   ServerSettingsChanges,
   SessionInfo,
+  SessionUser,
   TrafficReport,
   UsageEvent,
   UsageReport,
@@ -135,6 +138,40 @@ export function updateProject(projectId: string, name: string, previousName: str
 
 export function deleteProject(projectId: string): Promise<void> {
   return request<void>(`/projects/${projectId}`, { method: 'DELETE' });
+}
+
+// ── sharing a project with other accounts (backend/app/sharing.py) ──
+
+export function getProjectSharing(projectId: string): Promise<ProjectSharing> {
+  return request<ProjectSharing>(`/projects/${projectId}/sharing`);
+}
+
+/** Make an invite, or replace the open one: an earlier code stops working. */
+export function makeProjectInvite(projectId: string, expiresInHours: number): Promise<ProjectSharing> {
+  return request<ProjectSharing>(`/projects/${projectId}/sharing/invite`, jsonBody('PUT', { expires_in_hours: expiresInHours }));
+}
+
+export function endProjectInvite(projectId: string): Promise<ProjectSharing> {
+  return request<ProjectSharing>(`/projects/${projectId}/sharing/invite`, { method: 'DELETE' });
+}
+
+export function setProjectMemberRole(projectId: string, memberId: string, role: 'editor' | 'owner'): Promise<ProjectSharing> {
+  return request<ProjectSharing>(
+    `/projects/${projectId}/sharing/members/${encodeURIComponent(memberId)}`, jsonBody('PATCH', { role }),
+  );
+}
+
+/** Take someone out of a project, or leave it with one's own id. */
+export function removeProjectMember(projectId: string, memberId: string): Promise<void> {
+  return request<void>(`/projects/${projectId}/sharing/members/${encodeURIComponent(memberId)}`, { method: 'DELETE' });
+}
+
+export function lookAtInvite(code: string): Promise<InviteDetails> {
+  return request<InviteDetails>('/invites/look', jsonBody('POST', { code }));
+}
+
+export function joinProject(code: string, displayName: string | null): Promise<Project> {
+  return request<Project>('/invites/join', jsonBody('POST', { code, display_name: displayName }));
 }
 
 export function getProject(projectId: string): Promise<ProjectDetail> {
@@ -656,6 +693,11 @@ export function getLinkDetails(token: string): Promise<LinkDetails> {
 
 export function setPasswordWithLink(token: string, password: string): Promise<SessionInfo> {
   return request<SessionInfo>('/auth/link/password', jsonBody('POST', { token, password }));
+}
+
+/** Choose the name others see; an empty one takes it away. */
+export function changeOwnName(displayName: string): Promise<SessionUser> {
+  return request<SessionUser>('/me', jsonBody('PATCH', { display_name: displayName || null }));
 }
 
 export function changePassword(currentPassword: string, newPassword: string): Promise<void> {

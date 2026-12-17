@@ -59,6 +59,8 @@ import { AnalysisScreen } from './features/analysis/AnalysisScreen';
 import { useLive } from './features/live/LiveProvider';
 import { ImportScreen } from './features/import/ImportScreen';
 import { EntryScreen, type ProjectFileUpload } from './features/projects/EntryScreen';
+import { JoinProjectScreen } from './features/projects/JoinProjectScreen';
+import { ShareDialog } from './features/projects/ShareDialog';
 import {
   activeRunStatuses,
   getAnalysisTaskStatusRank,
@@ -88,6 +90,7 @@ import { CommandBar } from './components/CommandBar';
 import { formatCalendarDate, formatRunTitle, lowerOutsideQuotes } from './lib/formatters';
 import { summarizeRunReview } from './lib/taskGroups';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
+import { canDeleteProject, canOpenSharing, formatSharedWith, parsePairingCode } from './lib/sharing';
 import { reviewNumbers, returnsTo } from './lib/stepNumbers';
 import { formatSize, isVisitor, uploadProblem } from './lib/visitors';
 import {
@@ -150,7 +153,11 @@ function deletionNotice(deleteAfter: string | null | undefined): string | null {
   if (!deleteAfter) return null;
   const daysLeft = (new Date(`${deleteAfter}T00:00:00`).getTime() - Date.now()) / 86_400_000;
   if (daysLeft > DELETION_NOTICE_DAYS) return null;
-  return `your account and the projects only it owns are deleted on ${formatCalendarDate(deleteAfter)}. export what you want to keep before then.`;
+  return `your account and the projects only it owns are deleted on ${formatCalendarDate(deleteAfter)}, unless someone else is an editor in them. export what you want to keep before then.`;
+}
+
+function isConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
 }
 
 export interface AppProps {
@@ -158,9 +165,13 @@ export interface AppProps {
   session: SessionInfo | null;
   /** Called after logging out, with the new (logged-out) session. */
   onSessionChange: (session: SessionInfo) => void;
+  /** Raw code from `#join=` in the address bar when opening a shared-project link. */
+  initialJoinCode?: string | null;
+  /** Clear `#join=` from the address bar and Root state once joined or cancelled. */
+  onClearInitialJoin?: () => void;
 }
 
-function App({ session, onSessionChange }: AppProps) {
+function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJoin }: AppProps) {
   const queryClient = useQueryClient();
   const [projectName, setProjectName] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
@@ -211,6 +222,8 @@ function App({ session, onSessionChange }: AppProps) {
   const [cornerPanel, setCornerPanel] = useState<CornerPanel | null>(null);
   const [openGuide, setOpenGuide] = useState<AppGuide | null>(null);
   const [newProjectDialogOpen, setNewProjectDialogOpen] = useState(false);
+  const [shareProjectId, setShareProjectId] = useState<string | null>(null);
+  const [manualJoin, setManualJoin] = useState<{ raw: string | null } | null>(null);
   const menuProjectFileInputRef = useRef<HTMLInputElement | null>(null);
   const importVideosFileInputRef = useRef<HTMLInputElement | null>(null);
   const closeCornerPanel = (panel: CornerPanel) =>
@@ -226,8 +239,22 @@ function App({ session, onSessionChange }: AppProps) {
   const accountUser = session?.mode === 'password' ? sessionUser : null;
   const isAdmin = sessionUser?.is_admin ?? true;
   const isShared = isSharedAccount(accountUser);
+  const canJoinWithCode = Boolean(accountUser && !isShared);
+  const activeJoin =
+    initialJoinCode !== null
+      ? { raw: initialJoinCode, fromHash: true }
+      : manualJoin
+        ? { raw: manualJoin.raw, fromHash: false }
+        : null;
   // What the account is told about itself (a visitor's room left, say), again after a change to what it keeps.
   const refreshSession = () => void queryClient.invalidateQueries({ queryKey: ['session'] });
+  // After choosing another display name: also for "changed by", and the people in a project.
+  const handleOwnNameChanged = () => {
+    refreshSession();
+    void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    void queryClient.invalidateQueries({ queryKey: ['project'] });
+    void queryClient.invalidateQueries({ queryKey: ['project-sharing'] });
+  };
   const [viewportSize, setViewportSize] = useState(() => ({
     height: typeof window === 'undefined' ? 900 : window.innerHeight,
     width: typeof window === 'undefined' ? 1440 : window.innerWidth,
@@ -359,7 +386,7 @@ function App({ session, onSessionChange }: AppProps) {
   }, [selectedProjectId]);
 
   useEffect(() => {
-    if (!isShared || !(projectDetailQuery.error instanceof ApiError) || projectDetailQuery.error.status !== 404) {
+    if (!(projectDetailQuery.error instanceof ApiError) || projectDetailQuery.error.status !== 404) {
       return;
     }
     setSelectedProjectId(null);
@@ -368,7 +395,8 @@ function App({ session, onSessionChange }: AppProps) {
     setSelectedRunId(null);
     setPendingTaskNavigation(null);
     setAppError('This project is no longer available.');
-  }, [isShared, projectDetailQuery.error]);
+    void queryClient.invalidateQueries({ queryKey: ['projects'] });
+  }, [projectDetailQuery.error, queryClient]);
 
   // A project opens with the settings saved for it, or else the person's own defaults; again once those have
   // loaded. Saving, or fetching them again later, leaves the settings on screen alone.
@@ -777,7 +805,13 @@ function App({ session, onSessionChange }: AppProps) {
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       queryClient.invalidateQueries({ queryKey: ['project', project.id] });
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { projectId }) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        void queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+      }
+      setAppError(error.message);
+    },
   });
 
   const saveRunSettingsMutation = useMutation({
@@ -812,7 +846,13 @@ function App({ session, onSessionChange }: AppProps) {
       void queryClient.invalidateQueries({ queryKey: ['run', targetRunId] });
       void queryClient.invalidateQueries({ queryKey: ['recording'] });
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { targetRunId }) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['run', targetRunId] });
+        void queryClient.invalidateQueries({ queryKey: ['recording'] });
+      }
+      setAppError(error.message);
+    },
   });
 
   async function handleCarryOverReview(
@@ -874,7 +914,13 @@ function App({ session, onSessionChange }: AppProps) {
       queryClient.removeQueries({ queryKey: ['coding-scheme', variables.projectId] });
       if (isVisitor(accountUser)) refreshSession();
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { projectId }) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        void queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+      }
+      setAppError(error.message);
+    },
   });
 
   const importRecordingMutation = useMutation({
@@ -1005,7 +1051,16 @@ function App({ session, onSessionChange }: AppProps) {
       queryClient.invalidateQueries({ queryKey: ['project', recording.project_id] });
       queryClient.invalidateQueries({ queryKey: ['recording', recording.id] });
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { recordingId }) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        if (selectedProjectIdRef.current) {
+          void queryClient.invalidateQueries({ queryKey: ['project', selectedProjectIdRef.current] });
+        }
+        void queryClient.invalidateQueries({ queryKey: ['recording', recordingId] });
+      }
+      setAppError(error.message);
+    },
   });
 
   const updateRunMutation = useMutation({
@@ -1014,6 +1069,15 @@ function App({ session, onSessionChange }: AppProps) {
     onSuccess: (run) => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
       return refreshRunQueries(run.id, run.recording_id);
+    },
+    onError: (error: Error, { runId }) => {
+      if (isConflict(error)) {
+        const recordingId = analysisTaskItemByRunId.get(runId)?.run.recording_id ?? selectedRecordingIdRef.current;
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        if (recordingId) void refreshRecordingQueries(recordingId);
+        else void queryClient.invalidateQueries({ queryKey: ['recording'] });
+      }
     },
   });
 
@@ -1028,7 +1092,13 @@ function App({ session, onSessionChange }: AppProps) {
       if (selectedProjectId) void queryClient.invalidateQueries({ queryKey: ['project', selectedProjectId] });
       await refreshRunQueries(run.id, run.recording_id);
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, runId) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        void queryClient.invalidateQueries({ queryKey: ['recording'] });
+      }
+      setAppError(error.message);
+    },
   });
 
   const deleteRecordingMutation = useMutation({
@@ -1048,7 +1118,16 @@ function App({ session, onSessionChange }: AppProps) {
       queryClient.invalidateQueries({ queryKey: ['project', selectedProjectId] });
       queryClient.removeQueries({ queryKey: ['recording', variables.recordingId] });
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { recordingId }) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        if (selectedProjectIdRef.current) {
+          void queryClient.invalidateQueries({ queryKey: ['project', selectedProjectIdRef.current] });
+        }
+        void queryClient.invalidateQueries({ queryKey: ['recording', recordingId] });
+      }
+      setAppError(error.message);
+    },
   });
 
   const createRunMutation = useMutation({
@@ -1060,7 +1139,12 @@ function App({ session, onSessionChange }: AppProps) {
       setLiveMessage('queued detection job.');
       void refreshRunQueries(run.id, run.recording_id);
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { recordingId }) => {
+      if (isConflict(error)) {
+        void refreshRecordingQueries(recordingId);
+      }
+      setAppError(error.message);
+    },
   });
 
   const abortRunMutation = useMutation({
@@ -1068,7 +1152,13 @@ function App({ session, onSessionChange }: AppProps) {
     onSuccess: (run) => {
       void refreshRunQueries(run.id, run.recording_id);
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, runId) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        void queryClient.invalidateQueries({ queryKey: ['recording'] });
+      }
+      setAppError(error.message);
+    },
   });
 
   const resetDatabaseMutation = useMutation({
@@ -1095,7 +1185,13 @@ function App({ session, onSessionChange }: AppProps) {
   const readTextMutation = useMutation({
     mutationFn: ({ runId, stop }: { runId: string; stop: boolean }) => (stop ? stopReadingRunText(runId) : readRunText(runId)),
     onSuccess: (summary) => refreshRunQueries(summary.id, summary.recording_id),
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { runId }) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        void queryClient.invalidateQueries({ queryKey: ['recording'] });
+      }
+      setAppError(error.message);
+    },
   });
 
   // A change to a step shows at once: the step is changed in the cached run before the server answers, and put back
@@ -1156,13 +1252,19 @@ function App({ session, onSessionChange }: AppProps) {
         const { before } = context;
         queryClient.setQueryData<RunDetail>(['run', before.run_id], (detail) => patchCandidate(detail, before));
       }
-      // In a shared account, text saved in another browser meanwhile is kept and shown here; this browser's text
-      // goes into the message, so it is not lost.
+      // Text saved elsewhere meanwhile is kept and shown here; this browser's text goes into the message,
+      // and the run reloads at once so the other person's version is visible before trying again.
       const text = payload.title ?? payload.notes;
-      if (error instanceof ApiError && error.status === 409 && text) {
-        setAppError(`${error.message} Your text: “${text}”`);
-        if (selectedRunId) void queryClient.invalidateQueries({ queryKey: ['run', selectedRunId] });
-        return;
+      if (isConflict(error)) {
+        const runId = context?.before?.run_id ?? selectedRunId;
+        const recordingId = context?.before?.recording_id ?? selectedRecordingIdRef.current;
+        if (runId && recordingId) void refreshRunQueries(runId, recordingId);
+        else if (runId) void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        if (runId) void queryClient.invalidateQueries({ queryKey: ['pathway', runId] });
+        if (text) {
+          setAppError(`${error.message} Your text: “${text}”`);
+          return;
+        }
       }
       setAppError(error.message);
     },
@@ -1179,7 +1281,14 @@ function App({ session, onSessionChange }: AppProps) {
         refreshRunQueries(candidate.run_id, candidate.recording_id),
       ]);
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { runId }) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        void queryClient.invalidateQueries({ queryKey: ['pathway', runId] });
+        void queryClient.invalidateQueries({ queryKey: ['recording'] });
+      }
+      setAppError(error.message);
+    },
   });
 
   const createManualRunMutation = useMutation({
@@ -1189,7 +1298,12 @@ function App({ session, onSessionChange }: AppProps) {
       setSelectedRunId(run.id);
       await refreshRunQueries(run.id, run.recording_id);
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, recordingId) => {
+      if (isConflict(error)) {
+        void refreshRecordingQueries(recordingId);
+      }
+      setAppError(error.message);
+    },
   });
 
   function rememberNewRun(run: RunSummary) {
@@ -1221,7 +1335,13 @@ function App({ session, onSessionChange }: AppProps) {
         void refreshRunQueries(runId, task.run.recording_id);
       }
     },
-    onError: (error: Error) => setAppError(error.message),
+    onError: (error: Error, { runId }) => {
+      if (isConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ['run', runId] });
+        void queryClient.invalidateQueries({ queryKey: ['recording'] });
+      }
+      setAppError(error.message);
+    },
   });
 
   async function waitForRunToLeaveActiveState(runId: string): Promise<RunDetail> {
@@ -1442,9 +1562,14 @@ function App({ session, onSessionChange }: AppProps) {
   }
 
   async function confirmDeleteProject(projectId: string, projectName: string): Promise<boolean> {
+    const target =
+      (activeProject?.id === projectId ? activeProject : null) ??
+      projectsQuery.data?.find((project) => project.id === projectId) ??
+      null;
+    const sharedProject = isShared || (target !== null && target.member_count > 1);
     const confirmed = await confirm({
-      // In a shared account everyone sees everyone's projects, so there the question says whose project to delete.
-      ...(isShared
+      // In a shared account, or a project shared with others, everyone who can open it loses it too.
+      ...(sharedProject
         ? {
             message: `are you sure you want to delete the project ${projectName}?`,
             detail:
@@ -1985,6 +2110,9 @@ function App({ session, onSessionChange }: AppProps) {
       if (selectedProjectId) {
         await queryClient.invalidateQueries({ queryKey: ['project', selectedProjectId] });
       }
+      if (failedRunIds.size > 0) {
+        await queryClient.invalidateQueries({ queryKey: ['recording'] });
+      }
       await queryClient.invalidateQueries({ queryKey: ['projects'] });
 
       if (deletedCount > 0) {
@@ -2031,6 +2159,40 @@ function App({ session, onSessionChange }: AppProps) {
     setNewProjectDialogOpen(true);
   }
 
+  function openShareDialog(projectId: string) {
+    setCornerPanel(null);
+    setShareProjectId(projectId);
+  }
+
+  function openJoinCodeScreen(raw: string | null = null) {
+    setCornerPanel(null);
+    setManualJoin({ raw });
+  }
+
+  function handleLeftProject(projectId: string) {
+    setShareProjectId(null);
+    setShowUsers(false);
+    if (selectedProjectId === projectId) {
+      if (selectedRecordingId) {
+        queryClient.removeQueries({ queryKey: ['recording', selectedRecordingId] });
+      }
+      if (previewRecordingId) {
+        queryClient.removeQueries({ queryKey: ['recording', previewRecordingId] });
+      }
+      if (selectedRunId) {
+        queryClient.removeQueries({ queryKey: ['run', selectedRunId] });
+      }
+      setSelectedProjectId(null);
+      setPendingAnalysisProjectId(null);
+      setSelectedRecordingId(null);
+      setVideoListFocus(null);
+      setSelectedRunId(null);
+      setPendingTaskNavigation(null);
+      setPreviewRecordingId(null);
+    }
+    setWorkflowStage('projects');
+  }
+
   async function handleCreateNamedProject(name: string): Promise<Project> {
     clearAnalysisMessages();
     const project = await createProjectMutation.mutateAsync(name);
@@ -2051,7 +2213,19 @@ function App({ session, onSessionChange }: AppProps) {
 
   // The command bar's commands of every page (lib/commands.ts); the screens add their own while they are shown.
   const commandProjects = projectsQuery.data ?? [];
+  const shareableProjects = commandProjects.filter(canOpenSharing);
+  const deletableProjects = commandProjects.filter(canDeleteProject);
   const projectChoices = () => commandProjects.map((project) => ({
+    value: project.name,
+    note: `${project.recording_count} ${project.recording_count === 1 ? 'video' : 'videos'}`,
+  }));
+  const shareProjectChoices = () => shareableProjects.map((project) => ({
+    value: project.name,
+    note:
+      formatSharedWith(project.member_count) ??
+      `${project.recording_count} ${project.recording_count === 1 ? 'video' : 'videos'}`,
+  }));
+  const deleteProjectChoices = () => deletableProjects.map((project) => ({
     value: project.name,
     note: `${project.recording_count} ${project.recording_count === 1 ? 'video' : 'videos'}`,
   }));
@@ -2059,6 +2233,20 @@ function App({ session, onSessionChange }: AppProps) {
     const [project, duplicate] = commandProjects.filter((entry) => entry.name === name);
     if (duplicate) return { problem: `more than one project is named ${name}. choose it from the projects list` };
     return project ?? { problem: `there is no project called ${name}` };
+  }
+  function resolveShareProject(name: string): Project | { problem: string } {
+    const project = name ? namedProject(name) : selectedProjectSummary;
+    if (!project) return { problem: 'give a project name' };
+    if ('problem' in project) return project;
+    if (!canOpenSharing(project)) return { problem: `${project.name} cannot be shared` };
+    return project;
+  }
+  function resolveDeleteProject(name: string): Project | { problem: string } {
+    const project = name ? namedProject(name) : selectedProjectSummary;
+    if (!project) return { problem: 'give a project name' };
+    if ('problem' in project) return project;
+    if (!canDeleteProject(project)) return { problem: 'only an owner can delete this project' };
+    return project;
   }
   function resolveRenameProject(arg: string): { project: Project; name: string } | { problem: string } {
     if (updateProjectMutation.isPending) return { problem: 'a project is being renamed' };
@@ -2195,26 +2383,78 @@ function App({ session, onSessionChange }: AppProps) {
         return started ? `downloading ${project.name}` : undefined;
       },
     } : undefined,
-    deleteproject: commandProjects.length || selectedProjectSummary ? {
-      choices: projectChoices,
-      current: () => selectedProjectSummary?.name ?? null,
-      check: (name) => {
-        if (deleteProjectMutation.isPending) return 'a project is being deleted';
-        return !name && !selectedProjectSummary ? 'give a project name' : null;
-      },
-      describe: (name) => {
-        const project = name ? namedProject(name) : selectedProjectSummary;
-        return project && !('problem' in project) ? `delete ${project.name}` : null;
-      },
-      run: async (name) => {
-        if (deleteProjectMutation.isPending) return { problem: 'a project is being deleted' };
-        const project = name ? namedProject(name) : selectedProjectSummary;
-        if (!project) return { problem: 'give a project name' };
-        if ('problem' in project) return project;
-        const deleted = await confirmDeleteProject(project.id, project.name);
-        return deleted ? `deleted ${project.name}` : undefined;
-      },
-    } : undefined,
+    shareproject:
+      shareableProjects.length || (selectedProjectSummary && canOpenSharing(selectedProjectSummary))
+        ? {
+            choices: shareProjectChoices,
+            current: () =>
+              selectedProjectSummary && canOpenSharing(selectedProjectSummary) ? selectedProjectSummary.name : null,
+            check: (name) => {
+              const found = resolveShareProject(name);
+              return 'problem' in found ? found.problem : null;
+            },
+            describe: (name) => {
+              const found = resolveShareProject(name);
+              return 'problem' in found ? null : `share ${found.name}`;
+            },
+            run: (name) => {
+              const found = resolveShareProject(name);
+              if ('problem' in found) return found;
+              openShareDialog(found.id);
+              return undefined;
+            },
+          }
+        : undefined,
+    joinproject: canJoinWithCode
+      ? {
+          check: (arg) => {
+            const trimmed = arg.trim();
+            if (!trimmed) return null;
+            return parsePairingCode(trimmed) ? null : 'give an 8-character pairing code or link';
+          },
+          describe: (arg) => {
+            const trimmed = arg.trim();
+            if (!trimmed) return 'enter a pairing code';
+            const code = parsePairingCode(trimmed);
+            return code ? `join with code ${code}` : null;
+          },
+          run: (arg) => {
+            const trimmed = arg.trim();
+            if (!trimmed) {
+              openJoinCodeScreen(null);
+              return undefined;
+            }
+            const code = parsePairingCode(trimmed);
+            if (!code) return { problem: 'give an 8-character pairing code or link' };
+            openJoinCodeScreen(code);
+            return undefined;
+          },
+        }
+      : undefined,
+    deleteproject:
+      deletableProjects.length || (selectedProjectSummary && canDeleteProject(selectedProjectSummary))
+        ? {
+            choices: deleteProjectChoices,
+            current: () =>
+              selectedProjectSummary && canDeleteProject(selectedProjectSummary) ? selectedProjectSummary.name : null,
+            check: (name) => {
+              if (deleteProjectMutation.isPending) return 'a project is being deleted';
+              const found = resolveDeleteProject(name);
+              return 'problem' in found ? found.problem : null;
+            },
+            describe: (name) => {
+              const found = resolveDeleteProject(name);
+              return 'problem' in found ? null : `delete ${found.name}`;
+            },
+            run: async (name) => {
+              if (deleteProjectMutation.isPending) return { problem: 'a project is being deleted' };
+              const found = resolveDeleteProject(name);
+              if ('problem' in found) return found;
+              const deleted = await confirmDeleteProject(found.id, found.name);
+              return deleted ? `deleted ${found.name}` : undefined;
+            },
+          }
+        : undefined,
     settings: { run: () => setCornerPanel('settings') },
     account: accountUser ? { run: () => setCornerPanel('account') } : undefined,
     users: accountUser?.is_admin ? { run: handleOpenUsers } : undefined,
@@ -2324,6 +2564,9 @@ function App({ session, onSessionChange }: AppProps) {
         id: project.id,
         name: project.name,
         recordingCount: project.recording_count,
+        role: project.role,
+        memberCount: project.member_count,
+        canShare: project.can_share,
       })),
       activeProjectId: selectedProjectId,
       isCreating: createProjectMutation.isPending,
@@ -2337,6 +2580,7 @@ function App({ session, onSessionChange }: AppProps) {
       },
       onCreateProject: openNewProjectDialog,
       onImportProjectFile: openImportProjectChooser,
+      onShareProject: openShareDialog,
       onExportProject: (projectId) => {
         void downloadProjectFile(projectId);
       },
@@ -2444,6 +2688,7 @@ function App({ session, onSessionChange }: AppProps) {
           onClose={() => closeCornerPanel('account')}
           onLogOut={() => void handleLogOut()}
           onOpenUsers={handleOpenUsers}
+          onRenamed={handleOwnNameChanged}
           open={cornerPanel === 'account'}
           user={accountUser}
         />
@@ -2454,6 +2699,22 @@ function App({ session, onSessionChange }: AppProps) {
       ) : null}
       {viewportWarning}
       {confirmDialog}
+      {shareProjectId ? (() => {
+        const shareProject =
+          (activeProject?.id === shareProjectId ? activeProject : null) ??
+          commandProjects.find((project) => project.id === shareProjectId) ??
+          null;
+        return shareProject && accountUser ? (
+          <ShareDialog
+            onClose={() => setShareProjectId(null)}
+            onLeftProject={handleLeftProject}
+            onRenamed={handleOwnNameChanged}
+            projectId={shareProject.id}
+            projectName={shareProject.name}
+            user={accountUser}
+          />
+        ) : null;
+      })() : null}
       {newProjectDialogOpen ? (
         <NewProjectDialog
           isCreating={createProjectMutation.isPending}
@@ -2470,6 +2731,38 @@ function App({ session, onSessionChange }: AppProps) {
       <CommandBar />
     </>
   );
+
+  if (activeJoin) {
+    const closeJoin = () => {
+      if (activeJoin.fromHash) onClearInitialJoin?.();
+      else setManualJoin(null);
+    };
+    return (
+      <>
+        <JoinProjectScreen
+          blockedReason={isShared ? 'shared and visitor accounts cannot join shared projects.' : null}
+          initialRawCode={activeJoin.raw}
+          onCancel={closeJoin}
+          onJoined={(project, savedDisplayName) => {
+            closeJoin();
+            void queryClient.invalidateQueries({ queryKey: ['projects'] });
+            if (savedDisplayName) refreshSession();
+            setShowUsers(false);
+            openProject(project.id, project.recording_count > 0 ? 'analysis' : 'import');
+          }}
+          windowOpen={Boolean(cornerPanel || openGuide)}
+        />
+        <AppWatermark
+          accountLabel={accountUser ? accountUser.display_name ?? accountUser.name : null}
+          onOpenGuide={setOpenGuide}
+          onOpenPanel={setCornerPanel}
+          openGuide={openGuide}
+          openPanel={cornerPanel}
+          withSettings={false}
+        />
+      </>
+    );
+  }
 
   if (showUsers && accountUser?.is_admin) {
     return (
@@ -2497,6 +2790,8 @@ function App({ session, onSessionChange }: AppProps) {
           onCreate={handleCreateProject}
           onDeleteProject={confirmDeleteProject}
           onDownloadProject={downloadProjectFile}
+          onShareProject={openShareDialog}
+          onJoinWithCode={canJoinWithCode ? () => openJoinCodeScreen(null) : undefined}
           onImportProjectFile={handleImportProjectFile}
           onCancelProjectFileUpload={() => projectFileController.current?.abort()}
           onDismissProjectFileUpload={() => setProjectFileUpload(null)}
@@ -2559,6 +2854,7 @@ function App({ session, onSessionChange }: AppProps) {
           analysisActionMessage={analysisActionMessage}
           analysisTaskItems={analysisTaskItems}
           appError={appError}
+          onDismissError={() => setAppError('')}
           bulkDeletePending={bulkDeletePending}
           bulkExportPending={bulkExportPending}
           candidateSimilarityLinks={candidateSimilarityLinks}

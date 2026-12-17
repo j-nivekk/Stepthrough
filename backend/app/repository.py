@@ -6,7 +6,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 from uuid import uuid4
 
-from .database import ADMIN_TAG, LOCAL_USER_ID, VISITOR_TAG, acts_as_shared, connect
+from .database import ADMIN_TAG, LOCAL_USER_ID, SHARED_TAG, VISITOR_TAG, acts_as_shared, connect
 from .models import RunSettings
 from .utils import slugify, utc_now
 
@@ -20,6 +20,7 @@ SELECT
     p.created_at,
     p.modified_at,
     p.modified_by,
+    (SELECT COUNT(*) FROM project_members m WHERE m.project_id = p.id) AS member_count,
     (SELECT COALESCE(u.display_name, u.name) FROM users u WHERE u.id = p.modified_by) AS modified_by_name,
     (
         SELECT COUNT(*)
@@ -296,11 +297,17 @@ def set_password_source(user_id: str, source: str) -> None:
 
 
 def projects_owned_only_by(user_id: str) -> list[dict[str, Any]]:
-    """Projects this user owns and nobody else does (no other user, and no tag, has the owner role)."""
+    """Projects without another owner and the first eligible editor of each, if there is one."""
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT p.id, p.name, p.slug FROM projects p
+            SELECT p.id, p.name, p.slug, (
+                SELECT m.member FROM project_members m JOIN users u ON u.id = m.member
+                WHERE m.project_id = p.id AND m.role = 'editor' AND u.is_disabled = 0
+                    AND NOT EXISTS (SELECT 1 FROM json_each(u.tags) WHERE value IN (?, ?))
+                ORDER BY m.created_at, m.member LIMIT 1
+            ) AS successor
+            FROM projects p
             JOIN project_members mine ON mine.project_id = p.id AND mine.member = ? AND mine.role = 'owner'
             WHERE NOT EXISTS (
                 SELECT 1 FROM project_members other
@@ -308,7 +315,7 @@ def projects_owned_only_by(user_id: str) -> list[dict[str, Any]]:
             )
             ORDER BY p.created_at
             """,
-            (user_id, user_id),
+            (SHARED_TAG, VISITOR_TAG, user_id, user_id),
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -359,8 +366,8 @@ def projects_owned_by(user_id: str) -> list[dict[str, Any]]:
 
 
 def transfer_projects(from_member: str, to_member: str) -> int:
-    """Hand every project ``from_member`` belongs to over to ``to_member``, with the same role (an owner role is
-    never lowered); ``from_member`` leaves them. Returns how many projects were handed over."""
+    """Hand every project ``from_member`` belongs to over to ``to_member``, keeping the higher role if both
+    belong to it; ``from_member`` leaves them. Returns how many projects were handed over."""
     now = utc_now()
     with connect() as conn:
         moved = conn.execute("SELECT COUNT(*) FROM project_members WHERE member = ?", (from_member,)).fetchone()[0]
@@ -369,7 +376,10 @@ def transfer_projects(from_member: str, to_member: str) -> int:
             INSERT INTO project_members (project_id, member, role, created_at)
             SELECT project_id, ?, role, ? FROM project_members WHERE member = ?
             ON CONFLICT (project_id, member) DO UPDATE
-            SET role = CASE WHEN excluded.role = 'owner' THEN 'owner' ELSE project_members.role END
+            SET role = CASE
+                WHEN 'owner' IN (excluded.role, project_members.role) THEN 'owner'
+                WHEN 'editor' IN (excluded.role, project_members.role) THEN 'editor'
+                ELSE 'viewer' END
             """,
             (to_member, now, from_member),
         )
@@ -523,6 +533,7 @@ def delete_expired_sessions_and_links(now: str) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
         conn.execute("DELETE FROM user_links WHERE expires_at <= ?", (now,))
+        conn.execute("DELETE FROM project_invites WHERE expires_at <= ?", (now,))
 
 
 def get_project(project_id: str) -> dict[str, Any] | None:

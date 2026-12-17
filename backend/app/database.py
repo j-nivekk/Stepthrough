@@ -215,14 +215,23 @@ CREATE TABLE IF NOT EXISTS user_links (
     expires_at TEXT NOT NULL
 );
 
--- Who may open a project. `member` is a user id, or `tag:<name>` for everyone with that tag; `role` is `owner`
--- (may change it) or `viewer` (may only look). Recordings, runs, steps and exports follow their project.
+-- Who may open a project. `member` is a user id, or `tag:<name>` for everyone with that tag.
+-- Recordings, runs, steps and exports follow their project.
 CREATE TABLE IF NOT EXISTS project_members (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     member TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner', 'viewer')),
+    role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner', 'editor', 'viewer')),
     created_at TEXT NOT NULL,
     PRIMARY KEY (project_id, member)
+);
+
+-- Owners can look up an open invite again, so its code is kept readable, without the dash.
+CREATE TABLE IF NOT EXISTS project_invites (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
 );
 
 -- Analysis settings that someone saved to start new runs from: their own defaults (`project_id` NULL), or theirs
@@ -350,6 +359,28 @@ def _migrate_export_bundles(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migrate_project_members(conn: sqlite3.Connection) -> None:
+    schema = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'project_members'").fetchone()[0]
+    if "editor" in schema.lower():
+        return
+    conn.executescript("""
+        BEGIN IMMEDIATE;
+        ALTER TABLE project_members RENAME TO legacy_project_members;
+        CREATE TABLE project_members (
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            member TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner', 'editor', 'viewer')),
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (project_id, member)
+        );
+        INSERT INTO project_members (project_id, member, role, created_at)
+            SELECT project_id, member, role, created_at FROM legacy_project_members;
+        DROP TABLE legacy_project_members;
+        CREATE INDEX idx_project_members_member ON project_members(member);
+        COMMIT;
+    """)
+
+
 def _number_runs(conn: sqlite3.Connection) -> None:
     """Give runs made before runs had a stored number one: in the order they were made, after any numbered runs of
     the same recording. That is the number the tasks list showed for them, worked out on the page."""
@@ -419,6 +450,7 @@ def reset_db() -> None:
             DROP TABLE IF EXISTS step_tags;
             DROP TABLE IF EXISTS tags;
             DROP TABLE IF EXISTS tag_dimensions;
+            DROP TABLE IF EXISTS project_invites;
             DROP TABLE IF EXISTS project_members;
             DROP TABLE IF EXISTS export_bundles;
             DROP TABLE IF EXISTS run_events;
@@ -443,6 +475,7 @@ def init_db() -> None:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
         _migrate_export_bundles(conn)
+        _migrate_project_members(conn)
         _ensure_column(conn, "detection_runs", "phase", "TEXT NOT NULL DEFAULT 'queued'")
         _ensure_column(conn, "detection_runs", "analysis_engine", "TEXT NOT NULL DEFAULT 'scene_v1'")
         _ensure_column(conn, "detection_runs", "analysis_preset", "TEXT NOT NULL DEFAULT 'balanced'")

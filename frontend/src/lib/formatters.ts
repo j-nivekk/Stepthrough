@@ -1,4 +1,5 @@
 import type { Project, RecordingSummary, RunPhase, RunSummary } from '../types';
+import { formatSharedWith } from './sharing';
 
 const phaseLabels: Record<RunPhase, string> = {
   queued: 'queued',
@@ -156,7 +157,11 @@ export function formatLastChange(changedAt: string, by?: string | null): string 
 export function formatProjectSummary(project: Project): string {
   const videoLabel = `${project.recording_count} ${project.recording_count === 1 ? 'video' : 'videos'}`;
   const runLabel = `${project.run_count} ${project.run_count === 1 ? 'run' : 'runs'}`;
-  return `${videoLabel} and ${runLabel}, ${formatLastChange(project.modified_at ?? project.last_activity_at, project.modified_by_name)}`;
+  const shared = formatSharedWith(project.member_count);
+  const parts = [`${videoLabel} and ${runLabel}`];
+  if (shared) parts.push(shared);
+  parts.push(formatLastChange(project.modified_at ?? project.last_activity_at, project.modified_by_name));
+  return parts.join(', ');
 }
 
 /** A run's number as the app shows it, `run #3`; it stays the same when the run is renamed. */
