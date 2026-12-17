@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom';
 
 /** The version whose changes the tour shows: it opens once per browser for each. */
-export const WHATS_NEW_VERSION = '1.5.8';
+export const WHATS_NEW_VERSION = '1.5.9';
 const SEEN_KEY = 'stepthrough.whats-new';
 
 /** Whether to open the tour by itself: for someone who saw the tour of an earlier version, so knew the app before.
@@ -42,19 +42,40 @@ const first = (...selectors: string[]) => {
   return [];
 };
 
-// 1.5.7 came out the same day as 1.5.8, so few people saw its tour: its stops stay, behind those of 1.5.8 (the first
-// three). Together they cover what changed since 1.5.1.
+// 1.5.7, 1.5.8 and 1.5.9 came out within a day of each other, so few people saw the earlier tours: their stops stay,
+// behind those of 1.5.9 (the first three). Together they cover what changed since 1.5.1.
 const STOPS: Stop[] = [
+  {
+    title: 'tags in the pathway',
+    text: (
+      <>
+        step tags now appear under the screens in <b>pathway</b> and in saved svg and png figures. under{' '}
+        <b>display</b>, switch between <b>with shorthand</b>, <b>tag only</b> and <b>off</b>, or turn individual
+        dimensions off.
+      </>
+    ),
+    find: () => one('.review-mode-switch'),
+  },
   {
     title: 'code steps with your own tags',
     text: (
       <>
-        give a project a <b>coding scheme</b>: dimensions, such as type of post, each with its own tags and a column in
-        the csv export. a dimension&apos;s <b>shorthand</b> shows before its tags, as in <i>finished yes</i>. click{' '}
+        give a project a <b>coding scheme</b>, or <b>import codebook</b> from a csv (or <b>download a template</b> to
+        start from). a dimension&apos;s <b>shorthand</b> shows before its tags, as in <i>finished yes</i>. click{' '}
         <b>tags</b> or <b>+</b> on a step, or select several and press <code>t</code>.
       </>
     ),
     find: () => first('.coding-scheme-toolbar-btn', '#analysis-review-toolbar'),
+  },
+  {
+    title: 'words marked on the screenshots',
+    text: (
+      <>
+        <b>find text</b> now marks the words it finds straight on the screenshots, with a hit count on each step, and
+        stays below the bar while you scroll.
+      </>
+    ),
+    find: () => first('.run-text-field', '.run-text', '#analysis-review-toolbar'),
   },
   {
     title: 'choose what to export',
@@ -162,7 +183,7 @@ function around(elements: Element[]): Rect | null {
 /**
  * What changed, shown in place: each stop lights up one control, with the rest of the page dimmed, and says what it
  * does now. Next, back and skip (or the arrow keys and Escape); the page cannot be used meanwhile. Opened by itself
- * once per browser for each version, where the changes are (for 1.5.8 the steps of a finished run: AnalysisScreen),
+ * once per browser for each version, where the changes are (for 1.5.9 the steps of a finished run: AnalysisScreen),
  * and from about at any time. Without them on the page, the notes are shown in the middle of the window, with a word
  * to open them.
  */
