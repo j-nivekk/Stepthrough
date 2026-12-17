@@ -740,9 +740,7 @@ export function PathwayPanel({
               type="button"
             >
               {pathwayDisplaySummary(view, hasDetours)}
-              <span aria-hidden="true" className="pathway-display-caret">
-                ▾
-              </span>
+              <span aria-hidden="true" className="pathway-display-caret" />
             </button>
             {displayOpen ? (
               <div

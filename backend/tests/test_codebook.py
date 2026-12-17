@@ -226,7 +226,7 @@ def test_read_codebook_row_rules_and_collecting_all_problems() -> None:
     assert 2 in by_row
     assert len(by_row[6]) == 4
     assert by_row[6] == [
-        "Another short name for “gesture” than in row 3.",
+        "Another shorthand for “gesture” than in row 3.",
         "Another description of “gesture” than in row 3.",
         "Another tags_per_step for “gesture” than in row 3.",
         "The tag “TAP” is already in “gesture”, in row 3.",

@@ -33,7 +33,6 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | add a title and notes | **annotate** on a card, or type directly in the list or gallery view |
 | tag a step, or several | **tags** on a step, or `t` for the selected steps or the one in focus, once the project has a [coding scheme](#coding-steps) |
 | show only some steps | **all**, **pending**, **accepted** or **rejected** above the steps |
-| show the strip of accepted steps | it starts folded away: click **accepted steps** above the timeline to show it, and again to fold it |
 | hide steps with a certain label | click the label in the legend above the timeline; click again to show them |
 | change the layout | **grid**, **list** or **gallery**; the slider sets the size of the images, and **fit** goes back to fitting the view to the window |
 | select several steps | tick or drag across their boxes; shift-click a box (or shift/⌘/ctrl-click thumbnails in gallery view) to select a range or toggle items. **select all**, **clear** and **invert** above the steps act on the steps shown, as does the box above the list; `x` (and `shift+x`) does the same for the step in focus |
@@ -72,18 +71,22 @@ each dimension has **tags** (what a step can be on that point). In the export, e
 
 Click **coding scheme** above the steps to make or change it:
 
-- **Dimensions** have a name, an optional **short name** (up to 24 characters), a description if you like, and the choice between **several tags per step** and **one tag
-  per step**. With one tag per step, choosing another tag replaces the first. A dimension with a short name shows it before its tags in one chip on steps (for example `finished yes`, or `gesture tap, swipe`), which helps when the full name is a question or when two dimensions share tag names such as `yes` and `no`. A dimension without a short name shows only its tags, one chip each.
-  Click **short name** or **describe** beside the name to write one; a dimension you have just added opens on its description, which you can leave empty.
+- **Dimensions** have a name, an optional **shorthand** (up to 24 characters), a description if you like, and the choice between **several tags per step** and **one tag
+  per step**. With one tag per step, choosing another tag replaces the first. A dimension with a shorthand shows it before its tags in one chip on steps (for example `finished yes`, or `gesture tap, swipe`), which helps when the full name is a question or when two dimensions share tag names such as `yes` and `no`. A dimension without a shorthand shows only its tags, one chip each.
+  Click **shorthand** or **describe** beside the name to write one; a dimension you have just added opens on its description, which you can leave empty.
 - **Tags** belong to one dimension. Type a name and press `Enter`, and the field is ready for the next. With **describe**
   you write down what a tag means and when to use it; it shows when the pointer rests on the tag, and `coding_scheme.csv` and `steps.json` have it.
 - **Order:** drag a dimension or a tag by the dots at its left. It is also the order of the columns, and of the tags within a
   cell. A tag stays in its own dimension. Without a mouse, press `Tab` until the dots have the focus, then `↑` or `↓`.
-- Renaming a dimension or a tag keeps it on the steps that have it. Deleting one takes it off them, in every run of the
+- **Renaming:** double-click a dimension or a tag, or click **rename** beside it. It stays on the steps that have it. Deleting one takes it off them, in every run of the
   project, and asks first when any step has it.
 
 The scheme belongs to the project: every video and run in it uses the same one. Without one, the steps look as they did
 before.
+
+A project file with a coding scheme only opens in Stepthrough 1.5.7 and later. So the first time you open the coding scheme
+of a project that has none yet, Stepthrough says so and offers to export the project first, as it is without one. It asks
+once for each project, until you close the browser tab.
 
 To tag a step, click **tags** on it, or press `t` for the step in focus. Type a few letters to find a tag, and press `Enter`
 to give it or take it away; the list stays open for the next. A tag that does not exist yet can be added from there
@@ -101,8 +104,8 @@ window (or run `/import codebook`) and choose or drop a CSV file. Stepthrough ch
 happen; nothing changes until you confirm **import**.
 
 - **Matched by name:** dimensions and tags are matched by name ignoring letter case. New dimensions and tags are added after
-  the existing ones, and any empty short name or description is filled in from the file.
-- **Differences are your choice:** when both the project and the file have a name with different letter case, a short name, a
+  the existing ones, and any empty shorthand or description is filled in from the file.
+- **Differences are your choice:** when both the project and the file have a name with different letter case, a shorthand, a
   description or a `tags_per_step` setting and they differ, each one is shown for you to choose, with the project's version
   selected by default. Switching a dimension from `several` to `one` is blocked while any step already carries several of its tags.
 - **Nothing is removed:** dimensions and tags not in the file stay in the project, and no tag is ever taken off a step.
@@ -115,7 +118,7 @@ CSV with example dimensions and tags:
 | column | needed | what goes in |
 | --- | --- | --- |
 | `dimension` | yes | name of the dimension; an empty cell belongs to the dimension of the row above |
-| `short_name` | no | optional short name shown before the dimension's tags on steps (up to 24 characters) |
+| `short_name` | no | optional shorthand shown before the dimension's tags on steps (up to 24 characters) |
 | `dimension_description` | no | optional description of the dimension (only needed on one row of the dimension) |
 | `tags_per_step` | no | `several` or `one` (left empty, a new dimension allows `several`) |
 | `tag` | yes | name of a tag in that dimension; leave empty for a dimension with no tags yet |

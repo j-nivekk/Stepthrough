@@ -251,8 +251,9 @@ export function ExportMenu({
                   <input checked disabled readOnly type="checkbox" />
                   <span className="export-menu-part-copy">
                     <span className="export-menu-part-label">steps</span>
-                    <span className="export-menu-part-desc">steps.csv, always included</span>
+                    <span className="export-menu-part-desc">one row per step, always included</span>
                   </span>
+                  <span className="export-menu-part-type">.csv</span>
                 </label>
 
                 {EXPORT_PART_LIST.map((item) => {
@@ -273,6 +274,7 @@ export function ExportMenu({
                         <span className="export-menu-part-label">{item.label}</span>
                         <span className="export-menu-part-desc">{desc}</span>
                       </span>
+                      <span className="export-menu-part-type">{item.fileTypes}</span>
                     </label>
                   );
                 })}

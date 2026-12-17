@@ -42,7 +42,7 @@ export function fieldLabel(field: CodebookFilled['field'] | CodebookDifference['
     case 'name':
       return 'name';
     case 'short_name':
-      return 'short name';
+      return 'shorthand';
     case 'description':
       return 'description';
     case 'tags_per_step':

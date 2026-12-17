@@ -87,7 +87,7 @@ test('describeNewDimension, describeNewTags and describeFilled format plain sent
   );
   assert.equal(
     describeFilled({ dimension: 'type of post', tag: null, field: 'short_name', value: 'post' }),
-    'short name of type of post: post',
+    'shorthand of type of post: post',
   );
   assert.equal(
     describeFilled({ dimension: 'type of post', tag: 'video', field: 'description', value: 'a video that plays' }),

@@ -98,7 +98,7 @@ function useSchemeItemEditing(projectId: string, itemId: string) {
 }
 
 /**
- * An optional text of a dimension or tag (short name, description): a field only while it is being edited. Holds the
+ * An optional text of a dimension or tag (shorthand, description): a field only while it is being edited. Holds the
  * draft, saves it, and handles a change made elsewhere meanwhile; a live reload updates a field nothing was typed in.
  */
 function useSchemeTextField({
@@ -733,11 +733,6 @@ export function CodingSchemeDialog({
               <h2 className="coding-scheme-title" id={titleId}>
                 {view === 'import' ? 'import a codebook' : 'coding scheme'}
               </h2>
-              {view === 'scheme' ? (
-                <p className="coding-scheme-intro">
-                  each dimension becomes a column in the csv export.
-                </p>
-              ) : null}
               {view === 'scheme' && importStatus ? (
                 <p className="coding-scheme-status" role="status">
                   {importStatus}
@@ -962,7 +957,7 @@ function DimensionSection({
         short_name: next,
         previous_short_name: previous,
       }),
-    fallbackError: 'could not save the short name.',
+    fallbackError: 'could not save the shorthand.',
     onSchemeChange,
     onSchemeRefusal,
   });
@@ -1128,6 +1123,7 @@ function DimensionSection({
             onEditingChange={dimEditing.onRenamingChange}
             onSave={(next, previous) => saveName(next, previous)}
             renameLabel={`rename dimension ${dimension.name}`}
+            renameOnDoubleClick={!dimEditing.lockedElsewhere && !busy}
             saveButtonClassName="analysis-pill success coding-scheme-field-btn"
             saveLabel="save"
             showRenameButton={!dimEditing.lockedElsewhere}
@@ -1140,7 +1136,7 @@ function DimensionSection({
             <>
               {shortNameField.isOpen ? null : (
                 <button
-                  aria-label={`${dimension.short_name ? 'edit' : 'add a'} short name of ${dimension.name}`}
+                  aria-label={`${dimension.short_name ? 'edit' : 'add a'} shorthand of ${dimension.name}`}
                   className="coding-scheme-describe-btn"
                   disabled={busy}
                   onClick={shortNameField.open}
@@ -1148,7 +1144,7 @@ function DimensionSection({
                   title="shown before its tags on steps"
                   type="button"
                 >
-                  {dimension.short_name ? 'edit short name' : 'short name'}
+                  {dimension.short_name ? 'edit shorthand' : 'shorthand'}
                 </button>
               )}
               {descField.isOpen ? null : (
@@ -1216,16 +1212,16 @@ function DimensionSection({
           {shortNameField.isOpen ? (
             <SchemeTextEdit
               field={shortNameField}
-              label={`short name of ${dimension.name}`}
+              label={`shorthand of ${dimension.name}`}
               locked={dimEditing.lockedElsewhere}
               maxLength={SHORT_NAME_MAX}
               onEditingChange={dimEditing.onShortNamingChange}
               onDone={() => shortNameWordRef.current?.focus()}
-              placeholder="short name"
+              placeholder="shorthand"
             />
           ) : dimension.short_name ? (
-            <span className="coding-scheme-on-steps" title="its short name, shown before its tags on steps">
-              on steps: <span className="coding-scheme-short-name">{dimension.short_name}</span>
+            <span className="coding-scheme-shorthand" title="shown before its tags on steps">
+              shorthand: <span className="coding-scheme-shorthand-text">{dimension.short_name}</span>
             </span>
           ) : null}
         </div>
@@ -1437,6 +1433,7 @@ function TagRow({
               onEditingChange={tagEditing.onRenamingChange}
               onSave={(next, previous) => saveName(next, previous)}
               renameLabel={`rename tag ${tag.name}`}
+              renameOnDoubleClick={!tagEditing.lockedElsewhere && !busy}
               saveButtonClassName="analysis-pill success coding-scheme-field-btn"
               saveLabel="save"
               showRenameButton={!tagEditing.lockedElsewhere}

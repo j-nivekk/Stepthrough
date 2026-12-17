@@ -20,6 +20,8 @@ export interface EditableNameProps {
   onEditingChange?: (editing: boolean) => void;
   onSave: (nextValue: string, previousValue: string) => Promise<void> | void;
   renameLabel: string;
+  /** Double-clicking the name starts renaming too (for names that a click does not open). */
+  renameOnDoubleClick?: boolean;
   saveButtonClassName?: string;
   /** When set, renders a save button inside the edit wrapper; elsewhere the component stays unchanged. */
   saveLabel?: string;
@@ -43,6 +45,7 @@ export function EditableName({
   onEditingChange,
   onSave,
   renameLabel,
+  renameOnDoubleClick = false,
   saveButtonClassName,
   saveLabel,
   showRenameButton = true,
@@ -145,6 +148,7 @@ export function EditableName({
     }
   }
 
+  const canDoubleClick = renameOnDoubleClick && !disabled;
   const rootClassName = [
     'editable-name',
     containerClassName,
@@ -223,7 +227,13 @@ export function EditableName({
               </span>
             </button>
           ) : (
-            <span className={textClassName ? `editable-name-text ${textClassName}` : 'editable-name-text'} title={value}>
+            <span
+              className={textClassName ? `editable-name-text ${textClassName}` : 'editable-name-text'}
+              onDoubleClick={canDoubleClick ? startEditing : undefined}
+              // The second press would select a word of the name just before the field takes its place.
+              onMouseDown={canDoubleClick ? (event) => event.detail > 1 && event.preventDefault() : undefined}
+              title={value}
+            >
               {value}
             </span>
           )}

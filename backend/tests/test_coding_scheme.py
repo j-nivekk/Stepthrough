@@ -156,7 +156,7 @@ def test_dimension_and_tag_name_and_description_rules(client: TestClient) -> Non
         json={"short_name": "s" * 25},
     )
     assert too_long_short.status_code == 422
-    assert too_long_short.json()["detail"] == "Short name may be at most 24 characters."
+    assert too_long_short.json()["detail"] == "Shorthand may be at most 24 characters."
     assert (
         client.post(
             f"/projects/{project_id}/coding-scheme/dimensions",

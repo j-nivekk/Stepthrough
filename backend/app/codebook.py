@@ -485,7 +485,7 @@ def read_codebook(data: bytes) -> Codebook:
                     problems.append(
                         Problem(
                             record_num,
-                            f"Another short name for “{dim_builder.name}” than in row {dim_builder.short_name_row}.",
+                            f"Another shorthand for “{dim_builder.name}” than in row {dim_builder.short_name_row}.",
                         )
                     )
             if cleaned_dim_desc is not None:

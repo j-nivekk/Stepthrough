@@ -5,6 +5,7 @@ import { barState, parseLine, type CommandHandler } from '../src/lib/commands';
 import {
   EXPORT_PARTS,
   EXPORT_PARTS_STORAGE_KEY,
+  EXPORT_PART_LIST,
   buildExportSubmenuItems,
   defaultExportParts,
   exportIncludeForRequest,
@@ -251,4 +252,9 @@ test('export commands parse steps, codebook and pathway csv/svg/png forms', () =
   assert.equal(barState('/export svg', stepsLookup).ready, false);
   assert.equal(barState('/export svg', stepsLookup).problem, 'open the pathway to export its figure');
   assert.equal(barState('/export steps choose', stepsLookup).ready, true);
+});
+
+test('every part says which kinds of file it puts in the zip', () => {
+  assert.deepEqual(EXPORT_PART_LIST.map((item) => item.part), [...EXPORT_PARTS]);
+  for (const { fileTypes } of EXPORT_PART_LIST) assert.match(fileTypes, /^\.[a-z]+( \.[a-z]+)*$/);
 });

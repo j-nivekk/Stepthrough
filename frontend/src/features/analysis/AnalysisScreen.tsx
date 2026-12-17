@@ -148,7 +148,6 @@ import { rememberStep, stepToReturnTo } from '../../lib/lastStep';
 
 
 export interface AnalysisScreenProps {
-  acceptedStepSimilarityLinks: Map<string, SimilarLink>;
   analysisMetadata: AnalysisMetadata | null;
   abortRunPending: boolean;
   activeProject: Project | null;
@@ -323,7 +322,6 @@ function measureLetterWidth(letter: string): number {
 }
 
 export function AnalysisScreen({
-  acceptedStepSimilarityLinks,
   analysisMetadata,
   abortRunPending,
   activeProject,
@@ -471,12 +469,6 @@ export function AnalysisScreen({
     ms: number;
     candidate: CandidateFrame | null;
     dragging: boolean;
-  } | null>(null);
-  const [acceptedStripPanning, setAcceptedStripPanning] = useState(false);
-  const acceptedStripDragRef = useRef<{
-    startX: number;
-    startScroll: number;
-    moved: boolean;
   } | null>(null);
   const paintSelectRef = useRef<{
     mode: 'select' | 'deselect';
@@ -4516,122 +4508,6 @@ export function AnalysisScreen({
                 screens={screenByCandidateId}
               >
                 <TextHitsProvider value={reviewMode === 'steps' ? textFound : null}>
-                {selectedRun.accepted_steps.length > 0 && (
-                  <div
-                    className={`accepted-strip-shell ${stepLayout.hideAccepted ? 'collapsed' : ''}`}
-                    id="analysis-accepted-steps"
-                  >
-                    <button
-                      aria-controls="analysis-accepted-strip"
-                      aria-expanded={!stepLayout.hideAccepted}
-                      className="accepted-strip-toggle"
-                      onClick={() => setStepLayout((current) => ({ ...current, hideAccepted: !current.hideAccepted }))}
-                      title={stepLayout.hideAccepted ? 'show the accepted steps' : 'hide the accepted steps'}
-                      type="button"
-                    >
-                      <span aria-hidden="true" className="analysis-task-group-chevron" />
-                      <span className="accepted-strip-title">accepted steps</span>
-                      <small>{selectedRun.accepted_steps.length}</small>
-                    </button>
-                    <div
-                      className={`accepted-strip ${acceptedStripPanning ? 'is-panning' : ''}`}
-                      hidden={stepLayout.hideAccepted}
-                      id="analysis-accepted-strip"
-                      onPointerDown={(event) => {
-                        if (event.button !== 0) return;
-                        if (event.target instanceof Element && event.target.closest('button')) return;
-                        const strip = event.currentTarget;
-                        if (strip.scrollWidth <= strip.clientWidth) return;
-                        acceptedStripDragRef.current = {
-                          startX: event.clientX,
-                          startScroll: strip.scrollLeft,
-                          moved: false,
-                        };
-                      }}
-                      onPointerMove={(event) => {
-                        const drag = acceptedStripDragRef.current;
-                        if (!drag) return;
-                        const dx = event.clientX - drag.startX;
-                        if (!drag.moved && Math.abs(dx) < 5) return;
-                        if (!drag.moved) {
-                          drag.moved = true;
-                          event.currentTarget.setPointerCapture(event.pointerId);
-                          setAcceptedStripPanning(true);
-                        }
-                        event.currentTarget.scrollLeft = drag.startScroll - dx;
-                      }}
-                      onPointerUp={(event) => {
-                        const drag = acceptedStripDragRef.current;
-                        if (!drag) return;
-                        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                          event.currentTarget.releasePointerCapture(event.pointerId);
-                        }
-                        if (drag.moved) {
-                          // Swallow the trailing click caused by pointer release after panning.
-                          window.setTimeout(() => {
-                            acceptedStripDragRef.current = null;
-                          }, 0);
-                        } else {
-                          acceptedStripDragRef.current = null;
-                        }
-                        setAcceptedStripPanning(false);
-                      }}
-                      onPointerCancel={() => {
-                        acceptedStripDragRef.current = null;
-                        setAcceptedStripPanning(false);
-                      }}
-                    >
-                      {selectedRun.accepted_steps.map((step) => {
-                        const similarityLink = acceptedStepSimilarityLinks.get(step.step_id);
-                        return (
-                          <div
-                            className={`accepted-step-chip ${hoveredCandidateId === step.source_candidate_id ? 'is-cross-hovered' : ''}`}
-                            id={`accepted-step-${step.step_id}`}
-                            key={step.step_id}
-                            onClick={() => {
-                              if (acceptedStripDragRef.current?.moved) return;
-                              activateCandidate(step.source_candidate_id, { reveal: true });
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                activateCandidate(step.source_candidate_id, { reveal: true });
-                              }
-                            }}
-                            onMouseEnter={() => setHoveredCandidateId(step.source_candidate_id)}
-                            onMouseLeave={() => setHoveredCandidateId((id) => (id === step.source_candidate_id ? null : id))}
-                            role="button"
-                            tabIndex={0}
-                          >
-                            <div className="accepted-step-topline">
-                              <span className="accepted-step-id">{step.step_id}</span>
-                              <small>{step.timestamp_tc}</small>
-                            </div>
-                            <strong className="accepted-step-title" title={step.title}>
-                              {step.title}
-                            </strong>
-                            {similarityLink ? (
-                              <div className="linked-scene-row">
-                                <span className="accepted-step-link-label">returning screen</span>
-                                <button
-                                  className="inline-link-button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    jumpToAnchor(similarityLink.targetId);
-                                  }}
-                                  type="button"
-                                >
-                                  {similarityLink.label}
-                                </button>
-                              </div>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 {canShowTimeline ? (
                   <div className="candidate-timeline-wrapper" id="analysis-timeline" tabIndex={-1}>
                     <div className="timeline-legend" aria-hidden="false">
@@ -4956,7 +4832,7 @@ export function AnalysisScreen({
                   <div className="candidate-view-controls">
                     <button
                       className="analysis-task-link subtle coding-scheme-toolbar-btn"
-                      onClick={() => coding.openSchemeDialog()}
+                      onClick={() => void coding.openSchemeDialog()}
                       title="edit the project's coding scheme"
                       type="button"
                     >

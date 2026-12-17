@@ -606,7 +606,7 @@ a {
   border-color: rgba(var(--ink-rgb), 0.45);
 }
 
-/* For what costs others something (ReadTextQuestion): marked like a crash-test dummy. */
+/* For what is worth a second thought (ReadTextQuestion, CodebookQuestion): marked like a crash-test dummy. */
 .confirm-dialog.is-caution {
   --caution-yellow: #efc739;
   width: min(444px, 100%);
@@ -665,20 +665,14 @@ a {
   margin-left: 1px;
 }
 
-/* Echoes the crash-test mark's top-right and bottom-left black quarters. */
-.analysis-pill.caution {
-  background-color: #efc739;
-  background-image:
-    linear-gradient(#000, #000),
-    linear-gradient(#000, #000);
-  background-size: 9px 9px;
-  background-position: top right, bottom left;
-  background-repeat: no-repeat;
-  color: #000;
+.confirm-dialog-detail .confirm-dialog-note:empty {
+  display: none;
 }
 
-.confirm-dialog-actions .analysis-pill.caution {
-  padding-inline: 18px;
+/* The yellow of the crash-test mark. */
+.analysis-pill.caution {
+  background: #efc739;
+  color: #000;
 }
 
 /* ── "how it works" demo ─────────────────────────────────────────────── */
@@ -2608,8 +2602,9 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .app-menubar-item {
+  --menubar-item-pad: 6px;
   display: inline-block;
-  padding: 4px 6px;
+  padding: 4px var(--menubar-item-pad);
   border: none;
   border-radius: 4px;
   background: transparent;
@@ -2649,6 +2644,36 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 
 .app-menubar-item.has-menu.is-active {
   cursor: pointer;
+}
+
+/* Held down, the word gets the line of the page you are on, from left to right; complete, that page opens
+   (StageNavigator). It is the same underline, on an unseen copy of the word, so that it ends up exactly there. */
+.app-menubar-item[data-label] {
+  position: relative;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.app-menubar-item[data-label]::after {
+  content: attr(data-label);
+  content: attr(data-label) / '';
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  color: transparent;
+  text-decoration: inherit;
+  text-decoration-color: var(--ink);
+  text-underline-offset: inherit;
+  clip-path: inset(0 calc(100% - var(--menubar-item-pad)) -4px 0);
+  transition: clip-path var(--motion-fast) var(--ease-out);
+  pointer-events: none;
+}
+
+.app-menubar-item[data-label].is-held::after {
+  clip-path: inset(0 var(--menubar-item-pad) -4px 0);
+  transition: clip-path var(--hold-draws, 450ms) linear;
 }
 
 .app-menubar-item:disabled:not(.is-active) {
@@ -3664,6 +3689,22 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   font-size: 12px;
   line-height: 1.2;
   cursor: pointer;
+  transition:
+    transform var(--motion-base) var(--ease-out),
+    filter var(--motion-base) var(--ease-out);
+}
+
+/* Pressed, with the pointer or with enter (lib/pressResponse.ts): down at once, and easing back. */
+.analysis-pill[data-pressed] {
+  transform: scale(var(--pressed-scale, 0.96));
+  filter: brightness(0.86);
+  transition-duration: 40ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-pill[data-pressed] {
+    transform: none;
+  }
 }
 
 .analysis-pill:focus-visible,
@@ -4678,10 +4719,23 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .export-menu-part-copy {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
+}
+
+/* Which files an entry puts in the zip: at the right, as ".zip" in the name field above. */
+.export-menu-part-type {
+  flex: none;
+  font-size: 11.5px;
+  line-height: calc(12.5px * 1.25); /* level with the label */
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+.export-menu-part.is-disabled .export-menu-part-type {
+  color: rgba(var(--ink-rgb), 0.42);
 }
 
 .export-menu-part-label {
@@ -6103,7 +6157,6 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .analysis-screen .summary-block,
-.analysis-screen .accepted-step-chip,
 .analysis-screen .disclosure-card,
 .analysis-screen .log-row,
 .analysis-screen .banner {
@@ -6208,9 +6261,7 @@ small {
 .run-title-row,
 .field-headline,
 .management-row,
-.log-meta,
-.accepted-step-topline,
-.linked-scene-row {
+.log-meta {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -6667,16 +6718,6 @@ button:disabled {
   gap: 12px;
 }
 
-.accepted-strip-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-}
-
 /* The filters, the selection and the layout stay docked right below the pinned menu bar while the steps scroll
    under them, as the pathway's controls do (.pathway-sticky). One pixel of the bar crosses the menu bar's bottom
    edge when it sticks, which is how the page knows (useStuck); the padding and margins cancel out, so the bar sits
@@ -6750,38 +6791,6 @@ button:disabled {
   color: rgba(var(--ink-rgb), 0.6);
   font-size: 12px;
   line-height: 1.2;
-}
-
-.accepted-strip {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 6px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  overscroll-behavior-x: contain;
-  scrollbar-gutter: stable both-edges;
-  scroll-snap-type: x proximity;
-  cursor: grab;
-}
-
-.accepted-strip.is-panning {
-  cursor: grabbing;
-  scroll-snap-type: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.accepted-step-chip {
-  transition: transform var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
-}
-
-.accepted-step-chip:hover,
-.accepted-step-chip.is-cross-hovered {
-  box-shadow: inset 0 0 0 1.5px rgba(205, 109, 30, 0.65);
 }
 
 .candidate-filter-tabs {
@@ -7013,23 +7022,6 @@ button:disabled {
   text-decoration-color: currentColor;
 }
 
-.accepted-step-chip {
-  flex: 0 0 220px;
-  max-width: 220px;
-  min-width: 0;
-  padding: 12px;
-  border-radius: 0;
-  border: none;
-  background: var(--analysis-surface-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  overflow: hidden;
-  scroll-margin: 100px;
-  scroll-snap-align: start;
-  cursor: pointer;
-}
-
 .candidate-timeline-shell {
   --timeline-segment-stripe-size: 4px;
   display: flex;
@@ -7205,26 +7197,6 @@ button:disabled {
   opacity: 1;
 }
 
-.accepted-step-id,
-.accepted-step-link-label {
-  color: rgba(var(--ink-rgb), 0.6);
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.accepted-step-title {
-  min-width: 0;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.2;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-
 .inline-link-button {
   border: none;
   background: transparent;
@@ -7262,7 +7234,6 @@ button:disabled {
   color: #1d4566;
 }
 
-.accepted-step-chip:focus-visible,
 .candidate-card:focus-visible {
   outline: 2px solid rgba(72, 175, 124, 0.32);
   outline-offset: 3px;
@@ -7647,50 +7618,6 @@ button:disabled {
   font-size: 20px;
 }
 
-/* The heading of the accepted steps folds the strip away, like a group in the task list. */
-.accepted-strip-toggle {
-  display: inline-flex;
-  align-items: baseline;
-  align-self: flex-start;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.accepted-strip-toggle:focus-visible {
-  outline: 2px solid rgba(205, 109, 30, 0.6);
-  outline-offset: 2px;
-}
-
-.accepted-strip-title {
-  font-size: 16px;
-  line-height: 1.2;
-}
-
-.accepted-strip-toggle small {
-  color: rgba(var(--ink-rgb), 0.5);
-  font-size: 12px;
-}
-
-.accepted-strip-shell.collapsed .analysis-task-group-chevron {
-  transform: rotate(-90deg);
-}
-
-.accepted-strip-toggle:hover .analysis-task-group-chevron,
-.accepted-strip-toggle:focus-visible .analysis-task-group-chevron {
-  border-top-color: #000;
-}
-
-.accepted-strip[hidden] {
-  display: none;
-}
-
 .pathway-panel {
   display: grid;
   gap: 14px;
@@ -7868,9 +7795,17 @@ button:disabled {
   position: relative;
 }
 
+/* Drawn rather than typed: the "▾" of a font sits too low, and differs per font. "middle" is half the height of
+   lowercase letters, so it stays level with the word. */
 .pathway-display-caret {
-  font-size: 10px;
-  text-decoration: none;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-left: 6px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  vertical-align: middle;
 }
 
 .pathway-display-popover {
@@ -10849,7 +10784,8 @@ button:disabled {
   }
 
   .app-menubar-item {
-    padding: 0 7px;
+    --menubar-item-pad: 7px;
+    padding: 0 var(--menubar-item-pad);
     font-size: 12px;
   }
 
@@ -10880,11 +10816,6 @@ button:disabled {
 
   .run-row-status {
     align-items: flex-start;
-  }
-
-  .accepted-step-chip {
-    flex-basis: 190px;
-    max-width: 190px;
   }
 
   .secondary-button,
@@ -15172,12 +15103,6 @@ button:disabled {
   line-height: 1.3;
 }
 
-.coding-scheme-intro {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  color: rgba(var(--ink-rgb), 0.6);
-}
-
 .coding-scheme-close {
   flex: none;
   width: 28px;
@@ -15328,7 +15253,7 @@ button:disabled {
   flex: 1 1 auto;
 }
 
-/* Centred elsewhere; here "rename" flows directly after a wrapping name while short names stay on one line. */
+/* Centred elsewhere; here "rename" flows directly after a wrapping name while short ones stay on one line. */
 .editable-name.coding-scheme-editable {
   align-items: baseline;
   flex-wrap: wrap;
@@ -15596,7 +15521,7 @@ button:disabled {
 .coding-scheme-dim-facts {
   flex: 1 1 0%;
   min-width: 0;
-  min-height: 28px; /* as high as the switch beside it, also with the field for the short name in it */
+  min-height: 28px; /* as high as the switch beside it, also with the field for the shorthand in it */
   display: flex;
   align-items: center;
   gap: 10px;
@@ -15606,14 +15531,14 @@ button:disabled {
   flex: 0 0 200px;
 }
 
-.coding-scheme-on-steps {
+.coding-scheme-shorthand {
   flex: none;
   font-size: 12px;
   color: rgba(var(--ink-rgb), 0.58);
   white-space: nowrap;
 }
 
-.coding-scheme-short-name {
+.coding-scheme-shorthand-text {
   color: var(--ink);
 }
 

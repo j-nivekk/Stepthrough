@@ -176,7 +176,7 @@ _STEPS_PATHWAY_REFS: dict[str, str] = {
 
 _CODING_SCHEME_NOTES: dict[str, str] = {
     "dimension": "name of the coding dimension, in scheme order",
-    "short_name": "optional short name shown before this dimension's tags on steps",
+    "short_name": "optional shorthand shown before this dimension's tags on steps",
     "dimension_description": "optional description of the coding dimension",
     "tags_per_step": "whether a step may carry one tag (one) or several tags (several) in this dimension",
     "column": "column name for this dimension in steps.csv",

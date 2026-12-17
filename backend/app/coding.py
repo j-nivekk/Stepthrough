@@ -66,7 +66,7 @@ def clean_short_name(raw: str | None) -> str | None:
     if not name:
         return None
     if len(name) > MAX_SHORT_NAME_LENGTH:
-        raise CodingError(422, f"Short name may be at most {MAX_SHORT_NAME_LENGTH} characters.")
+        raise CodingError(422, f"Shorthand may be at most {MAX_SHORT_NAME_LENGTH} characters.")
     return name
 
 
@@ -220,7 +220,7 @@ def _check_text_not_changed(
         if updates["short_name"] != current_short_name and seen_short_name != current_short_name:
             raise CodingError(
                 409,
-                f"The short name of this {kind} was changed in another browser meanwhile, so yours was not saved.",
+                f"The shorthand of this {kind} was changed in another browser meanwhile, so yours was not saved.",
             )
     if "description" in updates and previous_description is not None:
         seen_description = previous_description.strip() or None

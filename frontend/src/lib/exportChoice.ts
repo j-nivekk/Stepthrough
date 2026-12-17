@@ -10,6 +10,8 @@ export interface ExportPartMeta {
   part: ExportPart;
   label: string;
   description: string;
+  /** The kinds of file it puts in the zip, as file name endings. */
+  fileTypes: string;
   disabledDescription?: string;
   leftOutLabel: string;
 }
@@ -19,6 +21,7 @@ export const EXPORT_PART_LIST: readonly ExportPartMeta[] = [
     part: 'codebook',
     label: 'codebook',
     description: 'dimensions, tags and descriptions',
+    fileTypes: '.csv',
     disabledDescription: 'no coding scheme yet',
     leftOutLabel: 'codebook',
   },
@@ -26,25 +29,29 @@ export const EXPORT_PART_LIST: readonly ExportPartMeta[] = [
     part: 'pathway',
     label: 'pathway tables',
     description: 'screens, moves and phases',
+    fileTypes: '.csv',
     leftOutLabel: 'pathway tables',
   },
   {
     part: 'images',
     label: 'screenshots',
-    description: 'one png per step',
+    description: 'one per step',
+    fileTypes: '.png',
     leftOutLabel: 'screenshots',
   },
   {
     part: 'text',
     label: 'text on the screens',
     description: 'text columns and page xml',
+    fileTypes: '.csv .xml',
     disabledDescription: 'no text was read',
     leftOutLabel: 'text',
   },
   {
     part: 'json',
-    label: 'json for scripts',
+    label: 'data for scripts',
     description: 'the same data, with settings',
+    fileTypes: '.json',
     leftOutLabel: 'json',
   },
 ];

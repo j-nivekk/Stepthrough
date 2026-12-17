@@ -50,7 +50,7 @@ const STOPS: Stop[] = [
     text: (
       <>
         give a project a <b>coding scheme</b>: dimensions, such as type of post, each with its own tags and a column in
-        the csv export. a dimension&apos;s <b>short name</b> shows before its tags, as in <i>finished yes</i>. click{' '}
+        the csv export. a dimension&apos;s <b>shorthand</b> shows before its tags, as in <i>finished yes</i>. click{' '}
         <b>tags</b> or <b>+</b> on a step, or select several and press <code>t</code>.
       </>
     ),

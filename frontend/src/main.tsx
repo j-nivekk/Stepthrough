@@ -3,11 +3,14 @@ import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Root } from './Root';
 import { watchActivity } from './lib/activity';
+import { installPressResponse } from './lib/pressResponse';
 import './styles.css';
 
 const client = new QueryClient();
 // for the usage report: whether someone is using the page (lib/activity.ts)
 watchActivity();
+// the filled buttons show that they were pressed, with the pointer or with enter (lib/pressResponse.ts)
+installPressResponse();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

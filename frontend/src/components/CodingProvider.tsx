@@ -21,14 +21,18 @@ import {
   withCandidateTags,
   type TagDelta,
 } from '../lib/coding';
+import { codebookNoticeAnswered, keepCodebookNoticeAnswered } from '../lib/codebookNotice';
 import { useCommands, type CommandHandlers } from '../lib/commandRegistry';
 import { lowerOutsideQuotes } from '../lib/formatters';
 import { reviewNumbers } from '../lib/stepNumbers';
 import type { CandidateFrame, CodingScheme, CodingTag, RunDetail } from '../types';
+import { codebookQuestion } from './CodebookQuestion';
 import { CodingSchemeDialog } from './CodingSchemeDialog';
+import { useConfirm } from './ConfirmDialog';
 import { TagChoice, type TagPopoverAnchor } from './TagChoice';
 
 const SETTLE_MS = 600;
+const NO_CODEBOOK = { problem: 'the project stays without a codebook' };
 
 export interface TagStepsOptions {
   /** Where to surface a refusal: 'popover' falls back to appError only if the popover closed before the answer;
@@ -46,7 +50,8 @@ export interface CodingContextValue {
   hasDimensions: boolean;
   tagSteps: (candidateIds: string[], delta: TagDelta, options?: TagStepsOptions) => Promise<void>;
   openTagPopover: (candidateIds: string[], anchor: TagPopoverAnchor) => void;
-  openSchemeDialog: (options?: OpenSchemeDialogOptions) => void;
+  /** False when the question about codebooks was answered with cancel, and the window stays closed. */
+  openSchemeDialog: (options?: OpenSchemeDialogOptions) => Promise<boolean>;
 }
 
 const NO_CODING: CodingContextValue = {
@@ -54,7 +59,7 @@ const NO_CODING: CodingContextValue = {
   hasDimensions: false,
   tagSteps: async () => undefined,
   openTagPopover: () => undefined,
-  openSchemeDialog: () => undefined,
+  openSchemeDialog: async () => false,
 };
 
 const CodingContext = createContext<CodingContextValue>(NO_CODING);
@@ -296,10 +301,32 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
     setPopover(null);
   }, []);
 
+  const { confirm, dialog: codebookDialog } = useConfirm();
+  /** Asked before what gives a project a codebook, once per project and tab. One that has a codebook already only
+   *  opens in versions that know them, whatever the answer: nothing to ask then, and too late to export it first. */
+  const mayAddCodebook = useCallback(async (): Promise<boolean> => {
+    const id = projectIdRef.current;
+    if (!id) return false;
+    if (codebookNoticeAnswered(id)) return true;
+    try {
+      const queryKey = ['coding-scheme', id];
+      const current =
+        queryClient.getQueryData<CodingScheme>(queryKey) ??
+        (await queryClient.fetchQuery<CodingScheme>({ queryKey, queryFn: () => getCodingScheme(id) }));
+      if (current.dimensions.length > 0) return true;
+    } catch {
+      return true; // what was asked for says itself that the scheme could not be loaded
+    }
+    if (!(await confirm(codebookQuestion(id)))) return false;
+    keepCodebookNoticeAnswered(id);
+    return projectIdRef.current === id;
+  }, [confirm, queryClient]);
+
   const openSchemeDialog = useCallback(
-    (options?: OpenSchemeDialogOptions) => {
+    async (options?: OpenSchemeDialogOptions): Promise<boolean> => {
       popoverOpenRef.current = false;
       setPopover(null);
+      if (!(await mayAddCodebook())) return false;
       setSchemeDialog((current) => ({
         view: options?.import ? 'import' : 'scheme',
         nonce: (current?.nonce ?? 0) + 1,
@@ -308,8 +335,9 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
       if (projectId) {
         void queryClient.invalidateQueries({ queryKey: ['coding-scheme', projectId] });
       }
+      return true;
     },
-    [projectId, queryClient],
+    [mayAddCodebook, projectId, queryClient],
   );
 
   const handlePopoverTag = useCallback(
@@ -386,14 +414,10 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
     if (!projectId) return null;
     return {
       codingscheme: {
-        run: () => {
-          openSchemeDialog();
-        },
+        run: async () => ((await openSchemeDialog()) ? undefined : NO_CODEBOOK),
       },
       importcodebook: {
-        run: () => {
-          openSchemeDialog({ import: true });
-        },
+        run: async () => ((await openSchemeDialog({ import: true })) ? undefined : NO_CODEBOOK),
       },
       exportcodebook:
         scheme.dimensions.length > 0
@@ -423,6 +447,7 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
         run: async (arg: string) => {
           const checked = validateDimensionName(scheme, arg);
           if ('problem' in checked) return checked;
+          if (!(await mayAddCodebook())) return NO_CODEBOOK;
           try {
             const updated = await createCodingDimension(projectId, { name: checked.name });
             await acceptScheme(projectId, updated);
@@ -457,7 +482,7 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
         },
       },
     };
-  }, [acceptScheme, openSchemeDialog, projectId, reloadScheme, scheme]);
+  }, [acceptScheme, mayAddCodebook, openSchemeDialog, projectId, reloadScheme, scheme]);
   useCommands(schemeCommands);
 
   const popoverSteps = useMemo<CandidateFrame[]>(() => {
@@ -487,7 +512,7 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
           anchor={popover.anchor}
           onClose={closeTagPopover}
           onCreateAndApplyTag={handleCreateAndApplyTag}
-          onOpenScheme={openSchemeDialog}
+          onOpenScheme={() => void openSchemeDialog()}
           onTag={handlePopoverTag}
           returnFocusTo={popover.returnFocusTo}
           scheme={scheme}
@@ -515,6 +540,7 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
           viewRequestNonce={schemeDialog.nonce}
         />
       ) : null}
+      {codebookDialog}
     </CodingContext.Provider>
   );
 }

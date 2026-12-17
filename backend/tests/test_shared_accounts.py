@@ -374,7 +374,7 @@ def test_coding_scheme_text_saved_meanwhile_is_not_written_over(group, logins):
     assert refused_short.status_code == 409
     assert (
         refused_short.json()["detail"]
-        == "The short name of this dimension was changed in another browser meanwhile, so yours was not saved."
+        == "The shorthand of this dimension was changed in another browser meanwhile, so yours was not saved."
     )
     after_short = ok(b.get(f"/projects/{project_id}/coding-scheme"))["dimensions"][0]
     assert (after_short["name"], after_short["short_name"]) == ("Format", "fmt")

@@ -758,29 +758,6 @@ function App({ session, onSessionChange }: AppProps) {
 
     return links;
   }, [selectedRun]);
-  const acceptedStepSimilarityLinks = useMemo(() => {
-    const links = new Map<string, SimilarLink>();
-    if (!selectedRun) {
-      return links;
-    }
-
-    const acceptedStepsById = new Map(selectedRun.accepted_steps.map((step) => [step.step_id, step]));
-    selectedRun.accepted_steps.forEach((step) => {
-      if (!step.similar_to_step_id) {
-        return;
-      }
-      const target = acceptedStepsById.get(step.similar_to_step_id);
-      if (!target || target.step_id === step.step_id) {
-        return;
-      }
-      links.set(step.step_id, {
-        targetId: `accepted-step-${target.step_id}`,
-        label: `returns to ${target.step_id}`,
-      });
-    });
-
-    return links;
-  }, [selectedRun]);
 
   const createProjectMutation = useMutation({
     mutationFn: createProject,
@@ -2571,7 +2548,6 @@ function App({ session, onSessionChange }: AppProps) {
     <AppMenuProvider actions={menuActions}>
       <CodingProvider onError={setAppError} projectId={selectedProjectId} run={selectedRun}>
         <AnalysisScreen
-          acceptedStepSimilarityLinks={acceptedStepSimilarityLinks}
           analysisMetadata={analysisMetadata}
           abortRunPending={abortRunMutation.isPending}
           activeProject={activeProject}
