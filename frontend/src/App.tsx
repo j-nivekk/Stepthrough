@@ -116,6 +116,7 @@ import {
   serializeRunPresetText,
 } from './lib/runSettings';
 import { workflowViewportMinimums, type ProjectEntryTarget, type WorkflowStage } from './lib/workflow';
+import { GONE, isGone, isOutOfDate, refusalMessage } from './lib/refusals';
 import { track } from './lib/usage';
 import type {
   AnalysisMetadata,
@@ -154,10 +155,6 @@ function deletionNotice(deleteAfter: string | null | undefined): string | null {
   const daysLeft = (new Date(`${deleteAfter}T00:00:00`).getTime() - Date.now()) / 86_400_000;
   if (daysLeft > DELETION_NOTICE_DAYS) return null;
   return `your account and the projects only it owns are deleted on ${formatCalendarDate(deleteAfter)}, unless someone else is an editor in them. export what you want to keep before then.`;
-}
-
-function isConflict(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 409;
 }
 
 export interface AppProps {
@@ -394,7 +391,11 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
     setVideoListFocus(null);
     setSelectedRunId(null);
     setPendingTaskNavigation(null);
-    setAppError('This project is no longer available.');
+    setAppError((current) => {
+      // text that was not saved any more is given back
+      const text = /Your text: “[^]*”$/.exec(current)?.[0];
+      return `This project is no longer available.${text ? ` ${text}` : ''}`;
+    });
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
   }, [projectDetailQuery.error, queryClient]);
 
@@ -493,15 +494,37 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
     return () => globalThis.clearTimeout(timeoutId);
   }, [importSelectionFeedback]);
 
+  // A run or a video that is gone: look again at what it was in, which then leaves it.
+  useEffect(() => {
+    if (isGone(runDetailQuery.error)) void queryClient.invalidateQueries({ queryKey: ['recording'] });
+  }, [queryClient, runDetailQuery.error]);
+  useEffect(() => {
+    if (isGone(recordingDetailQuery.error)) void queryClient.invalidateQueries({ queryKey: ['project'] });
+  }, [queryClient, recordingDetailQuery.error]);
+
+  // What was here the last time, to tell "deleted by someone else" from "not loaded yet".
+  const lastRecordingsRef = useRef<{ projectId: string | null; ids: string[] }>({ projectId: null, ids: [] });
+  const lastRunsRef = useRef<{ recordingId: string | null; ids: string[] }>({ recordingId: null, ids: [] });
+  const tellGone = (what: string) =>
+    // more precise than "this was deleted", but not in place of a message that gives back someone's text
+    setAppError((current) => (current.includes(`${GONE}. `) ? current : `This ${what} was ${GONE}.`));
+
   useEffect(() => {
     const recordings = projectDetailQuery.data?.recordings ?? [];
     const stillSelected = recordings.some((recording) => recording.id === selectedRecordingId);
+    const last = lastRecordingsRef.current;
+    if (projectDetailQuery.data) {
+      lastRecordingsRef.current = { projectId: selectedProjectId, ids: recordings.map(({ id }) => id) };
+      if (!stillSelected && selectedRecordingId && last.projectId === selectedProjectId && last.ids.includes(selectedRecordingId)) {
+        tellGone('video');
+      }
+    }
     if (!stillSelected) {
       setSelectedRecordingId(null);
       setVideoListFocus(null);
       setSelectedRunId(null);
     }
-  }, [projectDetailQuery.data, selectedRecordingId]);
+  }, [projectDetailQuery.data, selectedProjectId, selectedRecordingId]);
 
   useEffect(() => {
     if (!previewRecordingId) {
@@ -518,11 +541,16 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
     }
     const runs = recordingDetailQuery.data.runs ?? [];
     const stillSelected = runs.some((run) => run.id === selectedRunId);
+    const last = lastRunsRef.current;
+    lastRunsRef.current = { recordingId: selectedRecordingId, ids: runs.map(({ id }) => id) };
+    if (!stillSelected && selectedRunId && last.recordingId === selectedRecordingId && last.ids.includes(selectedRunId)) {
+      tellGone('run');
+    }
     if (!stillSelected) {
       setSelectedRunId(null);
       setPendingTaskNavigation(null);
     }
-  }, [recordingDetailQuery.data, selectedRunId]);
+  }, [recordingDetailQuery.data, selectedRecordingId, selectedRunId]);
 
   const selectedRunRecordingId = runDetailQuery.data?.summary.recording_id ?? null;
   const selectedRunIsActive = runDetailQuery.data
@@ -806,11 +834,11 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       queryClient.invalidateQueries({ queryKey: ['project', project.id] });
     },
     onError: (error: Error, { projectId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         void queryClient.invalidateQueries({ queryKey: ['project', projectId] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -847,11 +875,11 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       void queryClient.invalidateQueries({ queryKey: ['recording'] });
     },
     onError: (error: Error, { targetRunId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['run', targetRunId] });
         void queryClient.invalidateQueries({ queryKey: ['recording'] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -915,11 +943,11 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       if (isVisitor(accountUser)) refreshSession();
     },
     onError: (error: Error, { projectId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         void queryClient.invalidateQueries({ queryKey: ['project', projectId] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1052,14 +1080,14 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       queryClient.invalidateQueries({ queryKey: ['recording', recording.id] });
     },
     onError: (error: Error, { recordingId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         if (selectedProjectIdRef.current) {
           void queryClient.invalidateQueries({ queryKey: ['project', selectedProjectIdRef.current] });
         }
         void queryClient.invalidateQueries({ queryKey: ['recording', recordingId] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1071,7 +1099,7 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       return refreshRunQueries(run.id, run.recording_id);
     },
     onError: (error: Error, { runId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         const recordingId = analysisTaskItemByRunId.get(runId)?.run.recording_id ?? selectedRecordingIdRef.current;
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         void queryClient.invalidateQueries({ queryKey: ['run', runId] });
@@ -1093,11 +1121,11 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       await refreshRunQueries(run.id, run.recording_id);
     },
     onError: (error: Error, runId) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['run', runId] });
         void queryClient.invalidateQueries({ queryKey: ['recording'] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1119,14 +1147,14 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       queryClient.removeQueries({ queryKey: ['recording', variables.recordingId] });
     },
     onError: (error: Error, { recordingId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['projects'] });
         if (selectedProjectIdRef.current) {
           void queryClient.invalidateQueries({ queryKey: ['project', selectedProjectIdRef.current] });
         }
         void queryClient.invalidateQueries({ queryKey: ['recording', recordingId] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1140,10 +1168,10 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       void refreshRunQueries(run.id, run.recording_id);
     },
     onError: (error: Error, { recordingId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void refreshRecordingQueries(recordingId);
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1153,11 +1181,11 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       void refreshRunQueries(run.id, run.recording_id);
     },
     onError: (error: Error, runId) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['run', runId] });
         void queryClient.invalidateQueries({ queryKey: ['recording'] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1186,11 +1214,11 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
     mutationFn: ({ runId, stop }: { runId: string; stop: boolean }) => (stop ? stopReadingRunText(runId) : readRunText(runId)),
     onSuccess: (summary) => refreshRunQueries(summary.id, summary.recording_id),
     onError: (error: Error, { runId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['run', runId] });
         void queryClient.invalidateQueries({ queryKey: ['recording'] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1255,18 +1283,18 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       // Text saved elsewhere meanwhile is kept and shown here; this browser's text goes into the message,
       // and the run reloads at once so the other person's version is visible before trying again.
       const text = payload.title ?? payload.notes;
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         const runId = context?.before?.run_id ?? selectedRunId;
         const recordingId = context?.before?.recording_id ?? selectedRecordingIdRef.current;
         if (runId && recordingId) void refreshRunQueries(runId, recordingId);
         else if (runId) void queryClient.invalidateQueries({ queryKey: ['run', runId] });
         if (runId) void queryClient.invalidateQueries({ queryKey: ['pathway', runId] });
         if (text) {
-          setAppError(`${error.message} Your text: “${text}”`);
+          setAppError(`${refusalMessage(error)} Your text: “${text}”`);
           return;
         }
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1282,12 +1310,12 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       ]);
     },
     onError: (error: Error, { runId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['run', runId] });
         void queryClient.invalidateQueries({ queryKey: ['pathway', runId] });
         void queryClient.invalidateQueries({ queryKey: ['recording'] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1299,10 +1327,10 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       await refreshRunQueries(run.id, run.recording_id);
     },
     onError: (error: Error, recordingId) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void refreshRecordingQueries(recordingId);
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1336,11 +1364,11 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       }
     },
     onError: (error: Error, { runId }) => {
-      if (isConflict(error)) {
+      if (isOutOfDate(error)) {
         void queryClient.invalidateQueries({ queryKey: ['run', runId] });
         void queryClient.invalidateQueries({ queryKey: ['recording'] });
       }
-      setAppError(error.message);
+      setAppError(refusalMessage(error));
     },
   });
 
@@ -1916,7 +1944,9 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       );
     }
     if (failedCandidateIds.length > 0) {
-      setAppError(
+      // Deleted: the page may have said so by now, and in more detail.
+      if (isGone(failure)) setAppError((current) => current || refusalMessage(failure as Error));
+      else setAppError(
         failure instanceof ApiError && (failure.status === 409 || failure.status === 422)
           ? failure.message
           : `Could not update ${
@@ -1939,7 +1969,7 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       }
       setAnalysisActionMessage(`changed ${done} ${done === 1 ? 'step' : 'steps'}.`);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : 'Could not update the selected steps.';
+      const reason = error instanceof Error ? refusalMessage(error) : 'Could not update the selected steps.';
       setAppError(done ? `${reason} ${done} of ${changes.length} steps were changed.` : reason);
     } finally {
       await refreshRunQueries(runId, recordingId);
@@ -2083,7 +2113,10 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       const deletableTasks = tasks.filter((item) => !failedRunIds.has(item.run.id));
       const deleteResults = await Promise.allSettled(
         deletableTasks.map(async (item) => {
-          await deleteRun(item.run.id);
+          await deleteRun(item.run.id).catch((error: unknown) => {
+            // deleted by someone else meanwhile: gone is what was asked for
+            if (!isGone(error)) throw error;
+          });
           if (selectedRunId === item.run.id) {
             setSelectedRunId(null);
             setPendingTaskNavigation(null);

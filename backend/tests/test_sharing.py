@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 import logging
 import re
+import sqlite3
 from threading import Barrier
 
 import pytest
@@ -28,7 +29,7 @@ def login(client, monkeypatch):
     monkeypatch.setattr(main.app.state, "auth_mode", "password")
     monkeypatch.setattr(accounts, "PASSWORD_ITERATIONS", 1000)
     monkeypatch.setattr(account_routes, "login_limiter", accounts.LoginLimiter())
-    monkeypatch.setattr(sharing, "invite_limiter", accounts.LoginLimiter(per_name=10))
+    monkeypatch.setattr(sharing, "invite_limiter", accounts.LoginLimiter(**sharing.INVITE_LIMITS))
     tabs = []
 
     def open_account(name, **options):
@@ -275,6 +276,16 @@ def test_guessing_limit_across_addresses_and_accounts(login, monkeypatch):
     assert owner.post("/invites/join", json={"code": "wrong"}).status_code == 429
 
 
+def test_a_class_at_one_address_can_still_join_after_trying_an_old_code(login):
+    owner, _ = login("anne")
+    tab, _ = login("bob")
+    code = invite(owner, project(owner))
+    for person in range(40):
+        for _ in range(5):
+            sharing.invite_limiter.failed(f"student {person}", "testclient")
+    join(tab, code)
+
+
 def task(tab, pid, video_factory):
     video = video_factory("walkthrough.mp4", ["red", "blue"])
     recording = ok(tab.post(
@@ -283,6 +294,75 @@ def task(tab, pid, video_factory):
     run = ok(tab.post(f"/recordings/{recording}/runs/manual"))["id"]
     steps = [ok(tab.post(f"/runs/{run}/candidates/manual", json={"timestamp_ms": t}))["id"] for t in (400, 1400)]
     return recording, run, steps
+
+
+def test_of_people_renaming_at_the_same_moment_one_is_saved_and_the_others_are_told(login, video_factory):
+    owner, _ = login("anne")
+    pid = project(owner)
+    code = invite(owner, pid)
+    tabs = [owner, *(login(f"student{i}")[0] for i in range(5))]
+    for tab in tabs[1:]:
+        join(tab, code)
+    recording, run, _steps = task(owner, pid, video_factory)
+    for path, field, name in (
+        (f"/projects/{pid}", "name", "name {}"),
+        (f"/recordings/{recording}", "filename", "name-{}.mp4"),
+        (f"/runs/{run}", "name", "name {}"),
+    ):
+        before = "start.mp4" if field == "filename" else "start"
+        ok(owner.patch(path, json={field: before}))
+        for _ in range(5):
+            gate = Barrier(len(tabs))
+
+            def rename(i):
+                gate.wait()
+                return tabs[i].patch(path, json={field: name.format(i), f"previous_{field}": before})
+
+            with ThreadPoolExecutor(len(tabs)) as pool:
+                answers = list(pool.map(rename, range(len(tabs))))
+            saved = [i for i, answer in enumerate(answers) if answer.status_code == 200]
+            assert len(saved) == 1 and {a.status_code for a in answers} == {200, 409}, (path, answers)
+            kept = name.format(saved[0])
+            assert all(f"“{kept}”" in a.json()["detail"] for a in answers if a.status_code == 409)
+            ok(owner.patch(path, json={field: before}))
+
+
+@pytest.mark.parametrize("work, last_part", [
+    ("export", "create_export_bundle"), ("duplicate", "duplicate_run_record"), ("candidates/manual", "extract_frame"),
+])
+@pytest.mark.parametrize("what", ["projects", "recordings"])
+def test_work_in_something_deleted_meanwhile_ends_with_a_clear_answer(
+    login, video_factory, monkeypatch, work, last_part, what
+):
+    owner, _ = login("anne")
+    editor, _ = login("bob")
+    pid = project(owner)
+    join(editor, invite(owner, pid))
+    recording, run, steps = task(owner, pid, video_factory)
+    ok(owner.post(f"/runs/{run}/candidates/status", json={"candidate_ids": steps, "status": "accepted"}))
+    finish = getattr(main, last_part)
+
+    def delete_first(*args, **kwargs):
+        ok(owner.delete(f"/{what}/{pid if what == 'projects' else recording}"))
+        return finish(*args, **kwargs)
+
+    monkeypatch.setattr(main, last_part, delete_first)
+    body = {"timestamp_ms": 900} if work == "candidates/manual" else {}
+    answer = editor.post(f"/runs/{run}/{work}", json=body)
+    assert (answer.status_code, answer.json()["detail"]) == (404, main.DELETED_MEANWHILE)
+
+
+def test_other_database_errors_stay_errors(login, monkeypatch):
+    owner, _ = login("anne")
+    pid = project(owner)
+
+    def broken(*_args):
+        with database.connect() as conn:
+            conn.execute("INSERT INTO projects SELECT * FROM projects WHERE id = ?", (pid,))
+
+    monkeypatch.setattr(main, "list_recordings", broken)
+    with pytest.raises(sqlite3.IntegrityError):
+        owner.get(f"/projects/{pid}")
 
 
 def test_editor_can_work_on_every_part_of_the_project(login, video_factory, fake_reader, wait_for_text, monkeypatch):

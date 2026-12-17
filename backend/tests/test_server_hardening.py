@@ -107,3 +107,12 @@ def test_runs_use_the_working_copy_and_serve_it_for_preview(client: TestClient, 
     assert preview.status_code == 200
     assert preview.headers['content-type'] == 'video/mp4'
     assert len(preview.content) > 0
+
+
+def test_a_file_that_is_no_video_gets_a_plain_answer_without_the_servers_folders(client: TestClient) -> None:
+    project = client.post('/projects', json={'name': 'Films'}).json()['id']
+    for name in ('broken.mp4', 'broken.mov'):
+        answer = client.post('/recordings/import', data={'project_id': project}, files={'file': (name, b'not a video' * 50)})
+        assert answer.status_code == 400
+        assert answer.json()['detail'] == 'This file cannot be read as a video. It may be damaged or incomplete, or another kind of file.'
+    assert client.get(f'/projects/{project}').json()['recordings'] == []

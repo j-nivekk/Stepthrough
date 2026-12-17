@@ -32,7 +32,10 @@ from .utils import utc_now
 
 router = APIRouter()
 logger = logging.getLogger("stepthrough.accounts")
-invite_limiter = LoginLimiter(per_name=10)
+# Guessing is stopped for each person. The count for an address is generous: a class shares one address, and an
+# expired code that everyone tries a few times must not keep the whole room out of the next one.
+INVITE_LIMITS = {"per_name": 10, "per_address": 1000}
+invite_limiter = LoginLimiter(**INVITE_LIMITS)
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 BAD_CODE = "This code does not work. It may have expired: ask for a new one."
 

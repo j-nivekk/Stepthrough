@@ -548,14 +548,18 @@ def get_project(project_id: str) -> dict[str, Any] | None:
     return _row_to_dict(row)
 
 
-def update_project_name(project_id: str, name: str) -> dict[str, Any] | None:
-    payload = {
-        "id": project_id,
-        "name": name.strip(),
-    }
+def _rename(table: str, column: str, row_id: str, name: str | None, previous: str | None) -> bool:
+    """Save a name; with ``previous`` only if that is still the name, checked and saved in one go, so that of two
+    people who rename something at the same moment one is told. Whether it was saved."""
     with connect() as conn:
-        conn.execute("UPDATE projects SET name = :name WHERE id = :id", payload)
-    return get_project(project_id)
+        return conn.execute(
+            f"UPDATE {table} SET {column} = :name WHERE id = :id AND (:previous IS NULL OR COALESCE({column}, '') = :previous)",
+            {"id": row_id, "name": name, "previous": previous},
+        ).rowcount > 0
+
+
+def update_project_name(project_id: str, name: str, previous: str | None = None) -> bool:
+    return _rename("projects", "name", project_id, name.strip(), previous)
 
 
 def delete_project_record(project_id: str) -> None:
@@ -634,14 +638,8 @@ def list_recordings(project_id: str) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def update_recording_filename(recording_id: str, filename: str) -> dict[str, Any] | None:
-    payload = {
-        "id": recording_id,
-        "filename": filename.strip(),
-    }
-    with connect() as conn:
-        conn.execute("UPDATE recordings SET filename = :filename WHERE id = :id", payload)
-    return get_recording(recording_id)
+def update_recording_filename(recording_id: str, filename: str, previous: str | None = None) -> bool:
+    return _rename("recordings", "filename", recording_id, filename.strip(), previous)
 
 
 def update_recording_media(
@@ -976,11 +974,10 @@ def duplicate_run_record(
     return get_run(new_run_id)
 
 
-def rename_run(run_id: str, name: str | None) -> dict[str, Any] | None:
-    """Give a run a name, or with ``None`` take it away; its number stays as it is."""
-    with connect() as conn:
-        conn.execute("UPDATE detection_runs SET name = ? WHERE id = ?", (name, run_id))
-    return get_run(run_id)
+def rename_run(run_id: str, name: str | None, previous: str | None = None) -> bool:
+    """Give a run a name, or with ``None`` take it away; its number stays as it is. An unnamed run's ``previous``
+    is an empty text."""
+    return _rename("detection_runs", "name", run_id, name, previous)
 
 
 def record_change(user_id: str, project_id: str | None = None, run_id: str | None = None) -> None:

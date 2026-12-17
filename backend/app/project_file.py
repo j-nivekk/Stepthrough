@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import re
 import shutil
 import sqlite3
@@ -731,7 +732,9 @@ def _unpack_recording(
     try:
         metadata = probe_video(video)
     except VideoToolError as error:
-        raise ProjectFileError(f"The video {filename} in the project file cannot be read: {error}") from None
+        # the reason names the folder on the server, so it is for the log only
+        logging.getLogger("stepthrough").warning("A video in a project file cannot be read: %s", error)
+        raise ProjectFileError(f"The video {filename} in the project file cannot be read.") from None
     rows: list[tuple[str, dict[str, Any]]] = [
         (
             "recordings",

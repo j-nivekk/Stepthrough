@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import tempfile
 import time
 from contextlib import contextmanager
@@ -295,6 +296,23 @@ async def add_security_headers(request: Request, call_next):
     for header, value in SECURITY_HEADERS.items():
         response.headers.setdefault(header, value)
     return response
+
+
+DELETED_MEANWHILE = "This was deleted meanwhile, so nothing was saved."
+UNREADABLE_VIDEO = "This file cannot be read as a video. It may be damaged or incomplete, or another kind of file."
+
+
+@app.exception_handler(sqlite3.IntegrityError)
+@app.exception_handler(FileNotFoundError)
+def deleted_meanwhile(request: Request, exc: Exception) -> JSONResponse:
+    """Someone deleted the project, video or run that this request was still working in: its row or its files are
+    gone halfway. Anything else that goes wrong this way stays an error."""
+    found = {"project_id": get_project, "recording_id": get_recording, "run_id": get_run, "candidate_id": get_candidate}
+    gone = any(key in found and found[key](value) is None for key, value in request.path_params.items())
+    if not gone and getattr(exc, "sqlite_errorname", None) != "SQLITE_CONSTRAINT_FOREIGNKEY":
+        raise exc
+    logger.warning("%s %s: deleted meanwhile (%s)", request.method, request.url.path, exc)
+    return JSONResponse(status_code=404, content={"detail": DELETED_MEANWHILE})
 
 
 # Outermost of all: what the others send is compressed when it is worth it and an administrator has not switched it off.
@@ -1295,9 +1313,9 @@ def projects_update(
     project_id: str, payload: ProjectUpdate, user: CurrentUser, client: SharedClient = None
 ) -> ProjectResponse:
     project = _project_for(project_id, user, "editor")
-    if _several_people(project, user) and payload.previous_name is not None and payload.previous_name != project["name"]:
+    if not update_project_name(project_id, payload.name, payload.previous_name if _several_people(project, user) else None):
+        project = _project_for(project_id, user, "editor")  # 404 if it was deleted meanwhile
         raise HTTPException(409, f"This project was renamed to “{project['name']}” in another browser meanwhile.")
-    update_project_name(project_id, payload.name)
     _announce("projects", project_id=project_id, user=user, client=client)
     return _serialize_project(get_project(project_id), user)
 
@@ -1693,7 +1711,11 @@ async def recordings_import(
         detail = str(exc) if not user.is_visitor else f"{str(exc)[:-1]} of this account."
         raise HTTPException(status_code=413, detail=detail) from exc
     except VideoToolError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if get_project(project_id) is None:
+            raise HTTPException(status_code=404, detail=DELETED_MEANWHILE) from exc
+        # ffprobe's own words name the folder on the server, so they are for the log only
+        logger.warning("Upload is not a readable video: %s", exc)
+        raise HTTPException(status_code=400, detail=UNREADABLE_VIDEO) from exc
     finally:
         if recording is None:
             # nothing half-uploaded stays behind, whatever went wrong (a cancelled upload included)
@@ -1718,9 +1740,11 @@ def recordings_update(
     recording_id: str, payload: RecordingUpdate, user: CurrentUser, client: SharedClient = None
 ) -> RecordingImportResponse:
     project, recording = _recording_for(recording_id, user, "editor")
-    if _several_people(project, user) and payload.previous_filename is not None and payload.previous_filename != recording["filename"]:
-        raise HTTPException(409, f"This video was renamed to “{recording['filename']}” in another browser meanwhile.")
-    renamed = update_recording_filename(recording_id, sanitize_filename(payload.filename))
+    previous = payload.previous_filename if _several_people(project, user) else None
+    saved = update_recording_filename(recording_id, sanitize_filename(payload.filename), previous)
+    _project, renamed = _recording_for(recording_id, user, "editor")  # 404 if it was deleted meanwhile
+    if not saved:
+        raise HTTPException(409, f"This video was renamed to “{renamed['filename']}” in another browser meanwhile.")
     _announce("project", project_id=project["id"], recording_id=recording_id, user=user, client=client)
     return _serialize_recording(renamed)
 
@@ -1782,11 +1806,11 @@ def runs_summary(run_id: str, user: CurrentUser) -> DetectionRunSummary:
 def runs_update(run_id: str, payload: RunUpdate, user: CurrentUser, client: SharedClient = None) -> DetectionRunSummary:
     """Name a run, or take its name away; its number stays."""
     project, recording, run = _run_for(run_id, user, "editor")
-    current = run.get("name") or ""
-    if _several_people(project, user) and payload.previous_name is not None and payload.previous_name.strip() != current:
-        shown = f"“{current}”" if current else f"run #{run.get('run_number')} again"
+    previous = payload.previous_name.strip() if _several_people(project, user) and payload.previous_name is not None else None
+    if not rename_run(run_id, payload.name.strip() or None, previous):
+        _project, _recording, run = _run_for(run_id, user, "editor")  # 404 if it was deleted meanwhile
+        shown = f"“{run['name']}”" if run.get("name") else f"run #{run.get('run_number')} again"
         raise HTTPException(409, f"This run was renamed to {shown} in another browser meanwhile.")
-    rename_run(run_id, payload.name.strip() or None)
     _announce("run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
     return _serialize_run_summary(get_run(run_id))
 
@@ -2274,6 +2298,8 @@ def _insert_manual_candidate(project: dict, recording: dict, run: dict, timestam
         fingerprint = fingerprint_image(image_path)
     except (VideoToolError, FileNotFoundError, OSError) as exc:
         image_path.unlink(missing_ok=True)
+        if get_run(run_id) is None:
+            raise HTTPException(status_code=404, detail=DELETED_MEANWHILE) from exc
         raise HTTPException(status_code=500, detail=f"Could not add a manual step at {timestamp_tc}. Try seeking to a nearby frame.") from exc
     now = utc_now()
     manual_candidate = {
