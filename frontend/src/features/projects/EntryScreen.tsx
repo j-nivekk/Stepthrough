@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { FloatingActionMenu, type ActionItem } from '../../components/ActionMenu';
 import { AppMenuBar } from '../../components/AppMenuBar';
 import {
@@ -12,7 +12,8 @@ import { EntryBackdrop } from '../../components/EntryBackdrop';
 import { PlaceholderRows } from '../../components/Placeholders';
 import { SharedMark } from '../../components/SharedMark';
 import { StageNavigator } from '../../components/StageNavigator';
-import { formatProjectSummary } from '../../lib/formatters';
+import { UploadBar, uploadLabel } from '../../components/UploadBar';
+import { formatLastChange, formatProjectContents } from '../../lib/formatters';
 import { projectImportsElsewhere } from '../../lib/live';
 import { describeSharing } from '../../lib/sharedMark';
 import { canDeleteProject, canOpenSharing } from '../../lib/sharing';
@@ -112,6 +113,9 @@ export function EntryScreen({
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [renameRequest, setRenameRequest] = useState<{ id: string; nonce: number } | null>(null);
 
+  const listRef = useRef<HTMLDivElement>(null);
+  const [searchHeight, setSearchHeight] = useState<number>();
+  const isEmpty = !projects.length && !projectsLoading && !projectsStatusMessage;
   const menuProject = menu ? projects.find((project) => project.id === menu.id) ?? null : null;
 
   function handleRowContextMenu(event: MouseEvent<HTMLDivElement>, projectId: string) {
@@ -185,7 +189,6 @@ export function EntryScreen({
   }
   const showImport = importOpen || Boolean(projectFileUpload);
   const uploading = projectFileUpload?.status === 'uploading';
-  const percent = Math.round((projectFileUpload?.progress ?? 0) * 100);
   const visibleProjects = useMemo(() => {
     const searchValue = projectSearch.trim().toLowerCase();
     const filteredProjects = projects.filter((project) => project.name.toLowerCase().includes(searchValue));
@@ -226,52 +229,188 @@ export function EntryScreen({
           />
         }
       />
-      <div className="entry-shell">
+      <main className={`entry-stage${isEmpty ? ' is-empty' : ''}`}>
+        {(accountNotice || healthMessage || ocrStatusMessage || appError) && (
+          <div className="entry-notices">
+            {accountNotice && <p className="entry-notice warning">{accountNotice}</p>}
+            {healthMessage && <p className="entry-notice warning">{healthMessage}</p>}
+            {ocrStatusMessage && <p className="entry-notice warning">{ocrStatusMessage}</p>}
+            {appError && <p className="entry-notice error">{appError}</p>}
+          </div>
+        )}
 
-        <div className="entry-stage">
-          {(accountNotice ||
-            healthMessage ||
-            ocrStatusMessage ||
-            appError) && (
-            <div className="entry-notices">
-              {accountNotice && <p className="entry-notice warning">{accountNotice}</p>}
-              {healthMessage && <p className="entry-notice warning">{healthMessage}</p>}
-              {ocrStatusMessage && <p className="entry-notice warning">{ocrStatusMessage}</p>}
-              {appError && <p className="entry-notice error">{appError}</p>}
+        <section className="entry-project-browser">
+          <div className="analysis-column-head">
+            <p>projects</p>
+            {!isEmpty && !projectsLoading && (
+              <span className="entry-project-count">
+                {projectSearch.trim() ? `${visibleProjects.length} of ${projects.length}` : projects.length}
+              </span>
+            )}
+          </div>
+          <div className="analysis-divider" />
+          {!isEmpty && (
+            <div className="entry-project-tools">
+              <div className="coding-scheme-field coding-scheme-field-lg">
+                <input
+                  aria-label="search projects"
+                  className="coding-scheme-field-input"
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!projectSearch && value) setSearchHeight(listRef.current?.getBoundingClientRect().height);
+                    onProjectSearchChange(value);
+                  }}
+                  placeholder="search projects"
+                  value={projectSearch}
+                />
+              </div>
+              <div aria-label="order projects" className="coding-scheme-mode-switch" role="group">
+                <button
+                  aria-pressed={projectSort === 'recent'}
+                  className={`coding-scheme-mode-btn${projectSort === 'recent' ? ' active' : ''}`}
+                  onClick={() => onProjectSortChange('recent')}
+                  type="button"
+                >
+                  recent
+                </button>
+                <button
+                  aria-pressed={projectSort === 'name'}
+                  className={`coding-scheme-mode-btn${projectSort === 'name' ? ' active' : ''}`}
+                  onClick={() => onProjectSortChange('name')}
+                  type="button"
+                >
+                  a–z
+                </button>
+              </div>
             </div>
           )}
+          <div
+            className="entry-project-list"
+            ref={listRef}
+            style={{ minHeight: projectSearch && !isEmpty ? searchHeight : undefined }}
+          >
+            {visibleProjects.map((project) => {
+              const isMenuOpen = menu?.id === project.id;
+              const sharingLabel = describeSharing(project);
+              return (
+                <div
+                  className={`coding-scheme-dimension entry-project-row ${project.id === selectedProjectId ? 'selected' : ''} ${
+                    isMenuOpen ? 'menu-open' : ''
+                  }`}
+                  key={project.id}
+                  onContextMenu={(event) => handleRowContextMenu(event, project.id)}
+                  onKeyDown={(event) => handleRowKeyDown(event, project.id)}
+                >
+                  <EditableName
+                    containerClassName="entry-project-name"
+                    displayButtonClassName="entry-project-select-button coding-scheme-dim-name"
+                    editClassName="coding-scheme-field coding-scheme-field-sm coding-scheme-rename-field"
+                    editRequestToken={renameRequest?.id === project.id ? renameRequest.nonce : null}
+                    inputClassName="coding-scheme-field-input coding-scheme-dim-name-input"
+                    onDisplayClick={() => onOpenProject(project.id, entryTarget(project))}
+                    onSave={(nextValue, previousValue) => onRenameProject(project.id, nextValue, previousValue)}
+                    renameLabel={`rename project ${project.name}`}
+                    saveButtonClassName="analysis-pill success coding-scheme-field-btn"
+                    saveLabel="save"
+                    showRenameButton={false}
+                    textSuffix={
+                      sharingLabel ? (
+                        <span aria-label={sharingLabel} className="entry-project-shared" role="img" title={sharingLabel}>
+                          <SharedMark role={project.role} size="list" />
+                        </span>
+                      ) : undefined
+                    }
+                    value={project.name}
+                  />
+                  <div className="entry-project-actions">
+                    <button
+                      aria-label={`import videos into ${project.name}`}
+                      className="analysis-task-link"
+                      onClick={() => onOpenProject(project.id, 'import')}
+                      type="button"
+                    >
+                      import
+                    </button>
+                    <button
+                      aria-expanded={isMenuOpen}
+                      aria-haspopup="menu"
+                      aria-label={`more actions for ${project.name}`}
+                      className={`analysis-task-link analysis-task-more ${isMenuOpen ? 'is-open' : ''}`}
+                      data-project-menu-trigger={project.id}
+                      disabled={deletingProjectId === project.id}
+                      onClick={(event) => handleMoreClick(event, project.id)}
+                      title="more actions"
+                      type="button"
+                    >
+                      ⋯
+                    </button>
+                  </div>
+                  <button
+                    className="entry-project-summary-button"
+                    onClick={() => onOpenProject(project.id, entryTarget(project))}
+                    type="button"
+                  >
+                    <span>{formatProjectContents(project)}</span>
+                    <span>
+                      {formatLastChange(project.modified_at ?? project.last_activity_at, project.modified_by_name)}
+                    </span>
+                  </button>
+                  {project.deletes_at ? (
+                    <small
+                      className={`entry-project-deletion ${deletionIsNear(project.deletes_at) ? 'is-near' : ''}`}
+                      title={deletionDate(project.deletes_at)}
+                    >
+                      {deletionLine(project.deletes_at)}
+                    </small>
+                  ) : null}
+                </div>
+              );
+            })}
+            {projectsLoading && !projects.length ? (
+              <PlaceholderRows count={4} label="loading projects" />
+            ) : null}
+            {projectsStatusMessage && <p className="entry-empty-copy">{projectsStatusMessage}</p>}
+            {isEmpty && <p className="entry-empty-copy">no existing projects yet.</p>}
+            {Boolean(projects.length) && !visibleProjects.length && !projectsLoading && (
+              <p className="entry-empty-copy">no projects match that search.</p>
+            )}
+          </div>
+        </section>
 
-          <form className="entry-create-form" onSubmit={onCreate}>
+        <section className="entry-start">
+          {!isEmpty && (
+            <>
+              <div className="analysis-column-head">
+                <p>start</p>
+              </div>
+              <div className="analysis-divider" />
+            </>
+          )}
+          <form className="coding-scheme-field coding-scheme-field-lg" onSubmit={onCreate}>
             <input
-              className="entry-project-input"
+              aria-label="create a project"
+              className="coding-scheme-field-input"
               onChange={(event) => onProjectNameChange(event.target.value)}
               placeholder="create a project"
               value={projectName}
             />
-            <button className="entry-enter-button" disabled={!projectName.trim() || isCreating} type="submit">
+            <button
+              className="analysis-pill success coding-scheme-field-btn"
+              disabled={!projectName.trim() || isCreating}
+              type="submit"
+            >
               {isCreating ? 'entering…' : 'enter'}
             </button>
           </form>
-
-          <div className="entry-side">
-            <p className="entry-helper-copy">or select an existing project…</p>
+          <div className="entry-start-options">
             <button
               aria-expanded={showImport}
-              className="entry-helper-copy entry-helper-link"
+              className="analysis-task-link entry-helper-link"
               onClick={() => setImportOpen((open) => !open)}
               type="button"
             >
               or import a project…
             </button>
-            {onJoinWithCode ? (
-              <button
-                className="entry-helper-copy entry-helper-link"
-                onClick={onJoinWithCode}
-                type="button"
-              >
-                or join with a code…
-              </button>
-            ) : null}
             {showImport ? (
               <label
                 className={`import-dropzone entry-project-dropzone ${uploading ? 'disabled' : ''} ${dragging ? 'dragging' : ''}`}
@@ -313,167 +452,42 @@ export function EntryScreen({
             {importsElsewhere.map((upload) => (
               <div className="entry-project-upload" key={upload.key}>
                 <span className="import-row-title">{upload.name}</span>
-                <span className="live-pill">
+                <span className="live-pill coding-scheme-live-pill">
                   importing in another browser{upload.progress !== null ? ` ${Math.round(upload.progress * 100)}%` : ''}
                 </span>
               </div>
             ))}
             {projectFileUpload ? (
               <div className={`entry-project-upload ${projectFileUpload.status}`}>
-                <span className="import-row-title">{projectFileUpload.name}</span>
+                <span className="import-row-title" title={projectFileUpload.name}>
+                  {projectFileUpload.name}
+                </span>
                 {uploading ? (
-                  <div className="entry-project-upload-progress">
-                    <span
-                      aria-label={`uploading, ${percent} percent`}
-                      aria-valuemax={100}
-                      aria-valuemin={0}
-                      aria-valuenow={percent}
-                      className="import-progress"
-                      role="progressbar"
-                    >
-                      <span className="import-progress-fill" style={{ width: `${percent}%` }} />
-                      <span className="import-progress-label">{percent >= 100 ? 'unpacking…' : `uploading ${percent}%`}</span>
-                    </span>
-                    <button className="analysis-task-link subtle" onClick={onCancelProjectFileUpload} type="button">
+                  <>
+                    <span className="coding-scheme-count">{uploadLabel(projectFileUpload.progress, 'unpacking…')}</span>
+                    <button className="analysis-task-link danger" onClick={onCancelProjectFileUpload} type="button">
                       cancel
                     </button>
-                  </div>
+                    <UploadBar progress={projectFileUpload.progress} />
+                  </>
                 ) : (
                   <>
-                    <p className="import-row-note error">{projectFileUpload.error}</p>
-                    <button className="analysis-task-link subtle" onClick={onDismissProjectFileUpload} type="button">
+                    <button className="analysis-task-link" onClick={onDismissProjectFileUpload} type="button">
                       dismiss
                     </button>
+                    <p className="import-row-note error">{projectFileUpload.error}</p>
                   </>
                 )}
               </div>
             ) : null}
+            {onJoinWithCode ? (
+              <button className="analysis-task-link entry-helper-link" onClick={onJoinWithCode} type="button">
+                or join with a code…
+              </button>
+            ) : null}
           </div>
-
-          <div className="entry-project-browser">
-            <div className="entry-project-tools">
-              <input
-                className="entry-project-search"
-                onChange={(event) => onProjectSearchChange(event.target.value)}
-                placeholder="search projects"
-                value={projectSearch}
-              />
-              <div className="entry-project-sort">
-                <button
-                  className={`entry-project-sort-button ${projectSort === 'recent' ? 'active' : ''}`}
-                  onClick={() => onProjectSortChange('recent')}
-                  type="button"
-                >
-                  recent
-                </button>
-                <button
-                  className={`entry-project-sort-button ${projectSort === 'name' ? 'active' : ''}`}
-                  onClick={() => onProjectSortChange('name')}
-                  type="button"
-                >
-                  a–z
-                </button>
-              </div>
-            </div>
-
-            <div className="entry-project-list">
-              {visibleProjects.map((project) => {
-                const isMenuOpen = menu?.id === project.id;
-                const sharingLabel = describeSharing(project);
-                return (
-                <div
-                  className={`entry-project-row-shell ${project.id === selectedProjectId ? 'selected' : ''} ${
-                    isMenuOpen ? 'menu-open' : ''
-                  }`}
-                  key={project.id}
-                  onContextMenu={(event) => handleRowContextMenu(event, project.id)}
-                  onKeyDown={(event) => handleRowKeyDown(event, project.id)}
-                >
-                  <div className="entry-project-row">
-                    <div className="entry-project-row-copy">
-                      <EditableName
-                        buttonClassName="entry-rename-button"
-                        containerClassName="entry-project-name"
-                        displayButtonClassName="entry-project-select-button"
-                        editRequestToken={renameRequest?.id === project.id ? renameRequest.nonce : null}
-                        onDisplayClick={() => onOpenProject(project.id, entryTarget(project))}
-                        onSave={(nextValue, previousValue) => onRenameProject(project.id, nextValue, previousValue)}
-                        renameLabel={`rename project ${project.name}`}
-                        textClassName="entry-project-name-text"
-                        textSuffix={
-                          sharingLabel ? (
-                            <span aria-hidden="true" className="entry-project-shared" title={sharingLabel}>
-                              <SharedMark role={project.role} size="list" />
-                            </span>
-                          ) : undefined
-                        }
-                        value={project.name}
-                      />
-                      <button
-                        className="entry-project-summary-button"
-                        onClick={() => onOpenProject(project.id, entryTarget(project))}
-                        type="button"
-                      >
-                        <small>{formatProjectSummary(project)}</small>
-                      </button>
-                      {project.deletes_at ? (
-                        <small
-                          className={`entry-project-deletion ${deletionIsNear(project.deletes_at) ? 'is-near' : ''}`}
-                          title={deletionDate(project.deletes_at)}
-                        >
-                          {deletionLine(project.deletes_at)}
-                        </small>
-                      ) : null}
-                    </div>
-                    <div className="entry-project-actions">
-                      <button
-                        className="analysis-task-link subtle entry-project-action-pill"
-                        onClick={() => onOpenProject(project.id, 'import')}
-                        type="button"
-                      >
-                        import
-                      </button>
-                      {project.recording_count > 0 ? (
-                        <button
-                          className="analysis-task-link subtle entry-project-action-pill"
-                          onClick={() => onOpenProject(project.id, 'analysis')}
-                          type="button"
-                        >
-                          analysis
-                        </button>
-                      ) : null}
-                      <button
-                        aria-expanded={isMenuOpen}
-                        aria-haspopup="menu"
-                        aria-label={`more actions for ${project.name}`}
-                        className={`analysis-task-link subtle analysis-task-more ${isMenuOpen ? 'is-open' : ''}`}
-                        data-project-menu-trigger={project.id}
-                        disabled={deletingProjectId === project.id}
-                        onClick={(event) => handleMoreClick(event, project.id)}
-                        title="more actions"
-                        type="button"
-                      >
-                        ⋯
-                      </button>
-                    </div>
-                  </div>
-                </div>
-                );
-              })}
-              {projectsLoading && !projects.length ? (
-                <PlaceholderRows count={4} label="loading projects" />
-              ) : null}
-              {projectsStatusMessage && <p className="entry-empty-copy">{projectsStatusMessage}</p>}
-              {!projectsStatusMessage && !projects.length && !projectsLoading && (
-                <p className="entry-empty-copy">no existing projects yet.</p>
-              )}
-              {Boolean(projects.length) && !visibleProjects.length && !projectsLoading && (
-                <p className="entry-empty-copy">no projects match that search.</p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+        </section>
+      </main>
       {menu && menuProject ? (
         <FloatingActionMenu
           alignRight={menu.alignRight}

@@ -8,8 +8,8 @@ On the start screen, type a name under **create a project** and press **enter**.
 app: a project keeps its recordings, runs and preferred settings together.
 
 To come back to a project later, pick it from the list: a project with videos opens on the analysis page, and an
-empty one on the import page. When you point at a project, you see **import**, **analysis**, **download** (the
-whole project as one file, see [The project file](Exports-and-Project-Files.md#the-project-file)) and **delete**.
+empty one on the import page. Beside each project, **import** adds videos, and **⋯** opens a menu to rename, download
+(the whole project as one file, see [The project file](Exports-and-Project-Files.md#the-project-file)) or delete it.
 
 ## Step 2: import the recording
 
@@ -19,7 +19,7 @@ then **uploaded**. **cancel** stops a video that is still on its way, and **retr
 failed. Press **done** to go to the analysis; videos still uploading carry on and appear in the videos column when
 they are in. Keep the page open until then.
 
-To delete a video, point at it here or in the videos column of the analysis and press **delete**. Every run,
+To delete a video, press **delete** beside it here, or point at it in the videos column of the analysis. Every run,
 screenshot and export made from it goes with it, so Stepthrough asks first.
 
 In the background, Stepthrough now makes a *working copy* of each recording (see

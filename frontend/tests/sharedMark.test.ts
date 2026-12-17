@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { formatProjectSummary } from '../src/lib/formatters';
+import { formatProjectContents, formatProjectSummary } from '../src/lib/formatters';
 import { describeSharing } from '../src/lib/sharedMark';
 import type { Project, ProjectRole } from '../src/types';
 
@@ -43,6 +43,11 @@ test('describeSharing wording for every role and member count', () => {
   assert.equal(describeSharing({ role: 'viewer', member_count: 2 }), 'shared with you');
   assert.equal(describeSharing({ role: 'viewer', member_count: 3 }), 'shared with you and 1 other');
   assert.equal(describeSharing({ role: 'viewer', member_count: 5 }), 'shared with you and 3 others');
+});
+
+test('formatProjectContents gives only the video and run counts', () => {
+  assert.equal(formatProjectContents(makeProject({ member_count: 4 })), '1 video and 2 runs');
+  assert.equal(formatProjectContents(makeProject({ recording_count: 2, run_count: 1 })), '2 videos and 1 run');
 });
 
 test('formatProjectSummary reflects own shared, joined and unshared projects', () => {

@@ -2359,13 +2359,6 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   color: #a24b44;
 }
 
-.entry-shell {
-  width: min(100%, 820px);
-  display: flex;
-  flex-direction: column;
-  gap: 42px;
-}
-
 /* ── Stage pill navigation ────────────────────────────────────── */
 
 .stage-pill {
@@ -2881,29 +2874,24 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .entry-stage {
   position: relative;
   z-index: 1;
-  width: fit-content;
-  max-width: 100%;
+  width: 100%;
+  max-width: 864px;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 282px minmax(0, 502px);
-  column-gap: 36px;
-  row-gap: 30px;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  gap: 20px 52px;
   align-items: start;
-  align-self: center;
+  overflow-wrap: anywhere;
 }
 
-.entry-stage-nav {
-  position: absolute;
-  top: 24px;
-  left: 24px;
-  right: 24px;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.entry-stage.is-empty {
+  max-width: 520px;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 12px;
 }
 
 .entry-notices {
-  grid-column: 1 / 3;
+  grid-column: 1 / -1;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -2911,7 +2899,6 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .entry-notice,
-.entry-helper-copy,
 .entry-empty-copy {
   margin: 0;
 }
@@ -2942,21 +2929,19 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   color: #a24b44;
 }
 
-.entry-create-form {
-  grid-column: 1 / 3;
-  display: grid;
-  grid-template-columns: 282px max-content;
-  gap: 36px;
-  align-items: center;
-  width: fit-content;
-  justify-self: start;
+.entry-start,
+.entry-project-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 .entry-project-input {
   width: 282px;
   height: 36px;
   border: none;
-  border-radius: 0;
+  border-radius: var(--radius-control);
   padding: 0 20px;
   background: var(--analysis-surface);
   color: rgba(var(--ink-rgb), 0.72);
@@ -2989,52 +2974,35 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: rgba(72, 175, 124, 0.5);
 }
 
-.entry-helper-copy {
-  margin-top: 8px;
-  font-size: 20px;
-  line-height: 1.2;
-  color: var(--ink);
-  justify-self: start;
-}
-
-.entry-project-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 0;
-  margin-left: -10px;
-  width: calc(100% + 10px);
-  justify-self: start;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 8px;
-  scrollbar-gutter: stable;
-}
-
-.entry-project-list > .entry-empty-copy,
-.entry-project-list > .placeholder-rows {
-  padding-left: 10px;
-  padding-top: 8px;
-}
-
 .entry-project-browser {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  width: 100%;
-  max-width: 502px;
-  max-height: min(430px, calc(100dvh - 320px));
-  min-height: 0;
+  container-type: inline-size;
+  max-height: min(640px, 100dvh - 200px);
+}
+
+.entry-project-browser > :not(.entry-project-list) {
+  flex: none;
+}
+
+.entry-project-count,
+.entry-project-summary-button {
+  color: rgba(var(--ink-rgb), 0.58);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .entry-project-tools {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.entry-project-tools .coding-scheme-mode-switch {
+  flex: none;
+  height: 34px;
+  padding: 4px;
 }
 
 .entry-project-search {
+  border-radius: var(--radius-control);
   width: 220px;
   height: 30px;
   border: none;
@@ -3053,106 +3021,86 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   box-shadow: 0 0 0 2px rgba(72, 175, 124, 0.28);
 }
 
-.entry-project-sort {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.entry-project-sort-button {
-  border: none;
-  background: transparent;
-  padding: 0;
-  color: rgba(var(--ink-rgb), 0.6);
-  font-size: 14px;
-  line-height: 1.2;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  text-decoration-color: transparent;
-  cursor: pointer;
-}
-
-.entry-project-sort-button.active {
-  color: var(--ink);
-  text-decoration-color: currentColor;
-}
-
-.entry-project-sort-button:focus-visible,
 .analysis-task-filter-button:focus-visible,
 .candidate-timeline-pin:focus-visible {
   outline: 2px solid rgba(72, 175, 124, 0.32);
   outline-offset: 4px;
 }
 
-.entry-project-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
-  text-align: left;
-  color: var(--ink);
-  min-width: 0;
-}
-
-.entry-project-row-shell {
-  display: flex;
-  flex-direction: column;
+/* Size cards against the heading, leaving the scrollbar in the gap between columns. */
+.entry-project-list {
+  margin: -4px -24px -4px -4px;
+  padding: 4px;
+  overflow-y: auto;
+  min-height: 0;
+  display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 6px;
-  padding: 8px 10px;
-  border-radius: 4px;
-  transition: background-color var(--motion-fast) var(--ease-out);
 }
 
-.entry-project-row-shell:hover,
-.entry-project-row-shell:focus-within,
-.entry-project-row-shell.menu-open {
-  background: rgba(var(--ink-rgb), 0.04);
+/* A long list fades out below, so it does not seem to end there. The fade lies over the list's own padding, outside
+   the column: the last row stays whole, and the page stays centred. */
+.entry-stage:not(.is-empty) .entry-project-list {
+  padding-bottom: 20px;
+  margin-bottom: -20px;
+  mask-image: linear-gradient(to top, transparent, #000 20px);
+}
+
+.entry-project-list > * {
+  width: 100cqi;
+}
+
+.entry-project-row.coding-scheme-dimension {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 16px;
+  padding: 9px 12px;
+  transition: border-color var(--motion-fast) var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .entry-project-row-shell {
+  .entry-project-row.coding-scheme-dimension {
     transition: none;
   }
 }
 
-.entry-project-row-copy {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
+.entry-project-select-button {
+  color: var(--ink);
 }
 
-.entry-project-name {
-  gap: 10px;
-  min-width: 0;
+.entry-project-select-button:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--link-underline);
+  text-underline-offset: 2px;
 }
 
-.entry-project-name-text {
-  font-size: 20px;
-  font-weight: 400;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
+.entry-project-row.selected .entry-project-select-button {
+  color: #48af7c;
 }
 
 .entry-project-shared {
   display: inline-flex;
-  align-items: center;
-  height: 12px;
-  line-height: 0;
-  margin-left: 7px;
+  margin-left: 6px;
   vertical-align: -0.03em;
   color: rgba(var(--ink-rgb), 0.5);
 }
 
-.entry-project-name .editable-name-input,
-.import-project-name .editable-name-input,
+.entry-project-row:is(:hover, :focus-within) .entry-project-shared {
+  color: rgba(var(--ink-rgb), 0.78);
+}
+
+.entry-project-name {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
 .analysis-project-name .editable-name-input {
   font-size: 20px;
   line-height: 1.15;
 }
 
-.entry-project-row small,
 .entry-empty-copy {
   font-size: 12px;
   line-height: 1.2;
@@ -3160,182 +3108,133 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .entry-project-summary-button {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  width: 100%;
   border: none;
   background: transparent;
   padding: 0;
   text-align: left;
+  line-height: 1.35;
   cursor: pointer;
-  min-width: 0;
 }
 
-.entry-project-summary-button small {
-  display: block;
+.entry-stage .analysis-task-link:focus-visible,
+.entry-project-select-button:focus-visible,
+.entry-project-summary-button:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.42);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
 }
 
 .entry-project-actions {
-  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(2px);
-  transition:
-    opacity var(--motion-fast) var(--ease-out),
-    transform var(--motion-fast) var(--ease-out);
+  gap: 8px;
 }
 
-.entry-project-action-pill {
-  white-space: nowrap;
+.entry-project-actions .analysis-task-link {
+  min-height: 20px;
+  border-radius: var(--radius-small);
 }
 
-.entry-project-action-pill:focus-visible {
-  outline: 2px solid rgba(72, 175, 124, 0.32);
-  outline-offset: 3px;
+.entry-project-actions .analysis-task-more {
+  padding: 0 6px;
+  text-decoration: none;
 }
 
-.entry-project-select-button,
 .entry-rename-button {
   font-size: 14px;
   line-height: 1.2;
-}
-
-.entry-project-select-button {
-  color: inherit;
-}
-
-.entry-rename-button {
   opacity: 0;
   transition: opacity var(--motion-fast) var(--ease-out);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.entry-project-row-shell:hover .entry-rename-button,
-.entry-project-row-shell:focus-within .entry-rename-button,
-.import-row:hover .entry-rename-button,
-.import-row:focus-within .entry-rename-button,
-.analysis-video-row:hover .entry-rename-button,
-.analysis-video-row:focus-within .entry-rename-button,
-.analysis-pill-project:hover .entry-rename-button,
-.analysis-pill-project:focus-within .entry-rename-button,
-.import-project-name:hover .entry-rename-button,
-.import-project-name:focus-within .entry-rename-button {
-  opacity: 1;
-}
-
-.entry-project-row-shell:hover .entry-project-actions,
-.entry-project-row-shell:focus-within .entry-project-actions,
-.entry-project-row-shell.menu-open .entry-project-actions {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
-.entry-project-row-shell.selected .entry-project-name-text {
-  color: #48af7c;
-}
-
-.import-shell {
-  gap: 36px;
-}
-
-.import-shell > .entry-notices {
-  position: relative;
-  z-index: 1;
-}
-
 .import-stage {
   position: relative;
   z-index: 1;
-  width: min(100%, 520px);
+  width: min(100%, 640px);
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  margin: 0 auto;
-  align-self: center;
+  gap: 16px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .import-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-.import-header-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-}
-
-.import-project-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.import-project-title,
-.import-section-title,
-.import-row-title {
-  margin: 0;
-  color: var(--ink);
-  font-size: 20px;
-  font-weight: 400;
-  line-height: 1.2;
-}
-
-.import-project-name {
+  display: grid;
   gap: 10px;
 }
 
+.import-heading,
+.import-project-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.import-heading {
+  align-items: flex-start;
+}
+
+.import-heading > .analysis-pill {
+  flex: none;
+  margin-top: 2px; /* in the middle of the name's first line */
+}
+
+.import-project-name,
+.import-row-copy {
+  min-width: 0;
+}
+
+.import-project-name {
+  flex: 1;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 24px;
+}
+
+.import-project-meta {
+  flex-wrap: wrap;
+}
+
 .import-project-meta,
-.import-row-note {
+.import-row-note,
+.import-feedback-copy {
   margin: 0;
   color: rgba(var(--ink-rgb), 0.6);
   font-size: 12px;
-  line-height: 1.2;
+  line-height: 1.35;
 }
 
 .import-row-note.error {
+  margin-top: 4px;
   color: #a24b44;
-}
-
-.import-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.import-done-button {
-  flex: 0 0 auto;
-}
-
-.import-done-hint {
-  margin: 0;
-  font-size: 0.78rem;
-  color: rgba(var(--ink-rgb), 0.45);
-  text-align: right;
 }
 
 .import-dropzone {
   position: relative;
   min-height: 107px;
   border: 1px dashed rgba(var(--ink-rgb), 0.34);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--analysis-surface);
-  padding: 20px 28px;
+  width: 100%;
+  padding: 20px 18px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
   color: rgba(var(--ink-rgb), 0.8);
-  font-size: 12px;
-  line-height: 1.25;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.35;
   text-align: center;
   cursor: pointer;
   transition:
@@ -3355,6 +3254,8 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .import-dropzone input {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0;
   cursor: pointer;
 }
@@ -3374,148 +3275,68 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .import-queue {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.import-row {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  min-width: 0;
-  overflow: visible;
-}
-
-.import-row-copy {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 4px;
 }
 
-.import-row-title {
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.import-row.coding-scheme-tag-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.import-row-copy,
+.import-row > .import-row-title {
+  flex: 1 1 120px;
+}
+
+.import-row-copy .editable-name {
+  font-size: 13px;
+}
+
+.import-stage .editable-name-editing {
+  display: flex;
+}
+
+.import-row-copy .editable-name-suffix {
+  align-self: center;
   white-space: nowrap;
+  margin-right: 4px;
 }
 
-.import-row-name {
-  min-width: 0;
-  width: 100%;
-  gap: 8px;
+.import-row .live-pill {
+  margin-left: auto;
 }
 
-.import-row-input {
-  width: min(220px, 100%);
-  font-size: 14px;
-  line-height: 1.2;
-}
-
-/* Status and action sit in fixed columns, so a row does not shift while its video uploads. */
+/* Reserve room for the progress bar so the name wraps the same way throughout the upload. */
 .import-row-actions {
   display: grid;
-  grid-template-columns: 132px 52px;
+  grid-template-columns: 132px 40px;
+  justify-items: end;
   align-items: center;
-  column-gap: 10px;
+  min-height: 20px;
+  gap: 6px;
   margin-left: auto;
-  flex: 0 0 auto;
+}
+
+.import-row.error .import-row-actions {
+  grid-template-columns: auto auto;
 }
 
 .import-row-status {
+  justify-self: stretch;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
 }
 
-.import-pill {
-  height: 20px;
-  border: none;
-  border-radius: 0;
-  padding: 0 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1;
-  white-space: nowrap;
+.import-row-status .analysis-task-bar {
+  flex: 1 1 0%;
 }
 
-.import-pill.neutral {
-  background: var(--analysis-surface);
-  color: var(--ink);
-}
-
-.import-pill.muted {
-  color: rgba(var(--ink-rgb), 0.55);
-}
-
-.import-progress {
-  position: relative;
-  width: 132px;
-  height: 20px;
-  background: var(--analysis-surface);
-  overflow: hidden;
-}
-
-.import-progress-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: rgba(72, 175, 124, 0.55);
-  transition: width var(--motion-base) linear;
-}
-
-.import-progress-label {
-  position: relative;
-  display: flex;
-  height: 100%;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.import-delete-button {
-  justify-self: start;
-}
-
-/* Deleting an uploaded video shows on hover, as elsewhere; cancel and remove are always there. */
-.import-row.uploaded .import-delete-button {
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-out);
-}
-
-.import-row.uploaded:hover .import-delete-button,
-.import-row.uploaded:focus-within .import-delete-button {
-  opacity: 1;
-}
-
-.import-row.error {
-  background: rgba(191, 39, 37, 0.05);
-  box-shadow: 0 0 0 6px rgba(191, 39, 37, 0.05);
-}
-
-.import-empty-copy {
-  margin-top: 8px;
-}
-
-.import-status-copy,
-.import-feedback-copy {
-  margin: 0;
-  color: rgba(var(--ink-rgb), 0.6);
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.import-format-copy {
-  margin: -8px 0 0;
-  color: rgba(var(--ink-rgb), 0.6);
-  font-size: 12px;
-  line-height: 1.2;
+.import-row-status .coding-scheme-count {
+  min-width: 28px; /* the line keeps its length from 1% to 99% */
+  text-align: right;
 }
 
 .analysis-screen {
@@ -3958,8 +3779,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   line-height: 1.2;
 }
 
-.analysis-video-name .editable-name-input,
-.import-row-name .editable-name-input {
+.analysis-video-name .editable-name-input {
   font-size: 14px;
   line-height: 1.2;
 }
@@ -4564,6 +4384,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .analysis-task-bar {
+  display: block;
   width: 100%;
   height: 6px;
   background: rgba(var(--ink-rgb), 0.1);
@@ -4571,6 +4392,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .analysis-task-bar-fill {
+  display: block;
   height: 100%;
   background: #48af7c;
   transition: width var(--motion-slow) var(--ease-out);
@@ -10808,60 +10630,34 @@ button:disabled {
 }
 
 @media (max-width: 720px) {
-  .entry-shell {
-    gap: 24px;
+  .entry-stage {
+    width: calc(100% - 20px);
+    max-width: 548px;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 32px;
   }
 
-  .entry-stage-nav {
-    top: 16px;
-    left: 16px;
+  .entry-project-browser {
+    max-height: max(280px, 100dvh - 420px);
   }
 
-  .entry-stage,
-  .entry-create-form {
-    grid-template-columns: 1fr;
-    gap: 18px;
+  .import-stage .coding-scheme-dimension {
+    padding-inline: 7px;
   }
 
-  .entry-notices,
-  .entry-create-form {
-    grid-column: auto;
+  .import-row-actions {
+    grid-template-columns: 90px 40px;
   }
 
   .entry-project-input,
-  .entry-enter-button {
-    width: 100%;
-  }
-
-  .entry-project-browser,
-  .entry-project-tools,
-  .candidate-review-toolbar,
-  .candidate-review-nav-group {
-    width: 100%;
-  }
-
-  .entry-project-tools,
-  .candidate-review-toolbar,
-  .candidate-review-nav-group {
-    justify-content: flex-start;
-  }
-
   .entry-project-search {
     width: 100%;
   }
 
-  .entry-project-row {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .entry-project-actions {
+  .candidate-review-toolbar,
+  .candidate-review-nav-group {
     width: 100%;
-    min-width: 0;
     justify-content: flex-start;
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateY(0);
   }
 
   .workspace,
@@ -10873,7 +10669,6 @@ button:disabled {
     padding: 32px 20px;
   }
 
-  .entry-stage-nav,
   .analysis-stage-nav {
     top: 16px;
     left: 16px;
@@ -10899,8 +10694,6 @@ button:disabled {
     display: none;
   }
 
-  .import-header,
-  .import-row,
   .upload-form,
   .topbar,
   .section-header,
@@ -10911,8 +10704,7 @@ button:disabled {
   }
 
   .row-actions,
-  .action-row,
-  .import-row-actions {
+  .action-row {
     width: 100%;
   }
 
@@ -10923,25 +10715,8 @@ button:disabled {
   .secondary-button,
   .danger-button,
   .primary-button,
-  .entry-enter-button,
-  .import-pill {
+  .entry-enter-button {
     width: 100%;
-  }
-
-  .import-stage {
-    width: 100%;
-  }
-
-  .import-row-title {
-    white-space: normal;
-  }
-
-  .import-row-actions {
-    margin-left: 0;
-  }
-
-  .import-header-actions {
-    align-items: flex-start;
   }
 
   .analysis-log-popover {
@@ -10999,15 +10774,8 @@ button:disabled {
 }
 
 @media (hover: none), (pointer: coarse) {
-  .entry-project-actions {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateY(0);
-  }
-
-  .import-delete-button {
-    opacity: 1;
-    pointer-events: auto;
+  .entry-project-actions .analysis-task-link {
+    min-height: 28px;
   }
 
   .analysis-video-hover-link,
@@ -13114,7 +12882,7 @@ button:disabled {
 
 /* The deletion time on the list of projects, under a visitor's project. */
 .entry-project-row .entry-project-deletion {
-  display: block;
+  grid-column: 1 / -1;
   color: #a85a52;
   font-size: 12px;
 }
@@ -13123,72 +12891,57 @@ button:disabled {
   color: #8e3d36;
 }
 
-/* The project list's left column: "or select an existing project..." and "or import a project...", which opens a
-   dropzone for a project file, with its upload under it. */
-.entry-side {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
-  width: 282px;
+.entry-start-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px 20px;
 }
 
-.entry-side .entry-helper-copy {
-  margin-top: 0;
+.is-empty .entry-start-options {
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
-.entry-side > .entry-helper-copy:first-child {
-  margin-top: 8px;
+.is-empty .entry-helper-link {
+  order: -1;
 }
 
-.entry-helper-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 20px;
-  line-height: 1.2;
-  text-align: left;
-  cursor: pointer;
+.entry-start .entry-helper-link {
+  justify-self: start;
+  line-height: 1.3;
+  color: rgba(var(--ink-rgb), 0.72);
+  text-decoration-color: var(--link-underline);
 }
 
-.entry-helper-link:hover,
-.entry-helper-link:focus-visible,
 .entry-helper-link[aria-expanded='true'] {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  color: var(--ink);
+  text-decoration-color: currentColor;
 }
 
 .entry-project-dropzone {
-  min-height: 0;
-  padding: 16px 18px;
-  text-align: center;
+  grid-column: 1 / -1;
+  min-height: 92px;
+  padding: 16px 14px;
 }
 
 .entry-project-upload {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-  min-width: 0;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
 }
 
 .entry-project-upload .import-row-title {
-  max-width: 100%;
+  flex: 1 1 0%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.entry-project-upload-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-}
-
-.entry-project-upload-progress .import-progress {
-  flex: 1 1 auto;
-  width: auto;
+.entry-project-upload > :is(.live-pill, .import-row-note) {
+  flex: 0 0 100%;
+  margin-top: 0;
 }
 
 /* Placeholders (components/Placeholders.tsx): grey shapes where content is loading, as big as what will come. They fade
@@ -14397,14 +14150,8 @@ button:disabled {
   color: #6ee0a4;
 }
 
-[data-theme="dark"] .entry-project-row-shell:hover,
-[data-theme="dark"] .entry-project-row-shell:focus-within,
-[data-theme="dark"] .entry-project-row-shell.menu-open {
-  background: rgba(var(--ink-rgb), 0.055);
-}
-
 [data-theme="dark"] .candidate-status-copy.accepted,
-[data-theme="dark"] .entry-project-row-shell.selected .entry-project-name-text,
+[data-theme="dark"] .entry-project-row.selected .entry-project-select-button,
 [data-theme="dark"] .account-gate-name,
 [data-theme="dark"] .users-row-you,
 [data-theme="dark"] .analysis-task-group-live {
@@ -15191,10 +14938,15 @@ button:disabled {
   user-select: none;
 }
 
-.coding-scheme-dialog {
+.coding-scheme-dialog,
+.entry-stage,
+.import-stage {
   /* Fields with a button inside: the room between the button and the border. */
   --cs-field-border: 1px;
   --cs-field-pad: 3px;
+}
+
+.coding-scheme-dialog {
   width: min(640px, 100%);
   max-width: 100%;
   min-width: 0;
@@ -15442,7 +15194,7 @@ button:disabled {
   flex-basis: 100%;
 }
 
-.coding-scheme-dialog .editable-name-button,
+:is(.coding-scheme-dialog, .import-stage) .editable-name-button,
 .coding-scheme-describe-btn {
   border: none;
   background: transparent;
@@ -15454,20 +15206,21 @@ button:disabled {
   cursor: pointer;
 }
 
-.coding-scheme-dialog .editable-name-button:hover:not(:disabled),
-.coding-scheme-dialog .editable-name-button:focus-visible:not(:disabled),
+:is(.coding-scheme-dialog, .import-stage) .editable-name-button:hover:not(:disabled),
+:is(.coding-scheme-dialog, .import-stage) .editable-name-button:focus-visible:not(:disabled),
 .coding-scheme-describe-btn:hover:not(:disabled),
 .coding-scheme-describe-btn:focus-visible:not(:disabled) {
   color: var(--ink);
 }
 
-.coding-scheme-dialog .editable-name-button:focus-visible,
+:is(.coding-scheme-dialog, .import-stage) .editable-name-button:focus-visible,
 .coding-scheme-describe-btn:focus-visible {
   outline: 2px solid rgba(72, 175, 124, 0.45);
   outline-offset: 2px;
   border-radius: var(--radius-small);
 }
 
+.import-stage .editable-name-button:disabled,
 .coding-scheme-describe-btn:disabled {
   opacity: 0.4;
   cursor: default;
@@ -15575,7 +15328,7 @@ button:disabled {
 
 /* Borderless input inside .coding-scheme-field: width: 0 lets flex shrink it cleanly so long text scrolls inside. */
 .coding-scheme-field-input,
-.coding-scheme-dialog .editable-name-input.coding-scheme-field-input {
+:is(.coding-scheme-dialog, .entry-stage, .import-stage) .editable-name-input.coding-scheme-field-input {
   flex: 1 1 0%;
   min-width: 0;
   width: 0;
@@ -15593,8 +15346,12 @@ button:disabled {
   line-height: 1;
 }
 
-.coding-scheme-dialog .editable-name-input.coding-scheme-field-input:focus-visible {
+:is(.coding-scheme-dialog, .entry-stage, .import-stage) .editable-name-input.coding-scheme-field-input:focus-visible {
   box-shadow: none;
+}
+
+.import-stage .editable-name-input.import-project-title {
+  font-size: 20px;
 }
 
 .coding-scheme-desc-input {
@@ -15639,10 +15396,16 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.coding-scheme-dialog .editable-name-input.coding-scheme-dim-name-input {
+:is(.coding-scheme-dialog, .entry-stage) .editable-name-input.coding-scheme-dim-name-input {
   font-size: 14px;
   font-weight: 600;
   padding: 0 5px;
+}
+
+/* A whole page of project names is calmer in a lighter weight than the few dimensions of the editor. */
+.entry-stage .entry-project-select-button,
+.entry-stage .editable-name-input.coding-scheme-dim-name-input {
+  font-weight: 500;
 }
 
 .coding-scheme-column {
@@ -15669,6 +15432,9 @@ button:disabled {
   flex: none;
 }
 
+.entry-project-actions .analysis-task-link,
+.entry-project-upload .analysis-task-link,
+.import-row-actions .analysis-task-link,
 .coding-scheme-delete-btn {
   font-size: 12px;
 }
@@ -15833,13 +15599,14 @@ button:disabled {
   max-width: 100%;
 }
 
-.coding-scheme-tag-name {
+.coding-scheme-tag-name,
+.import-row-title {
   font-size: 13px;
   line-height: 20px;
   overflow-wrap: anywhere;
 }
 
-.coding-scheme-dialog .editable-name-input.coding-scheme-tag-name-input {
+:is(.coding-scheme-dialog, .import-stage) .editable-name-input.coding-scheme-tag-name-input {
   font-size: 13px;
   padding: 0 5px;
 }
@@ -15902,16 +15669,7 @@ button:disabled {
   gap: 10px;
 }
 
-.codebook-dropzone {
-  width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-  font-size: 12.5px;
-  line-height: 1.35;
-  padding: 20px 18px;
-  border-radius: var(--radius-control);
-}
-
+label.import-dropzone:focus-within,
 .codebook-dropzone:focus-visible {
   outline: 2px solid rgba(72, 175, 124, 0.48);
   outline-offset: 2px;
@@ -15928,11 +15686,15 @@ button:disabled {
   padding: 10px 12px;
   border: 1px solid rgba(177, 69, 60, 0.35);
   border-radius: var(--radius-control);
-  background: rgba(177, 69, 60, 0.08);
   color: var(--danger);
   font-size: 12.5px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+.import-row.error,
+.codebook-problems {
+  background: rgba(177, 69, 60, 0.08);
 }
 
 .codebook-problems-lead {
@@ -16135,6 +15897,7 @@ button:disabled {
     background-color var(--motion-fast) var(--ease-out);
 }
 
+.entry-project-row:is(:hover, :focus-within, .menu-open),
 .codebook-choice:hover {
   border-color: rgba(var(--ink-rgb), 0.28);
 }
@@ -16785,6 +16548,7 @@ button:disabled {
   border-color: rgba(255, 255, 255, 0.14);
 }
 
+[data-theme="dark"] .entry-project-row:is(:hover, :focus-within, .menu-open),
 [data-theme="dark"] .codebook-choice:hover {
   border-color: rgba(255, 255, 255, 0.28);
 }
@@ -16794,6 +16558,7 @@ button:disabled {
   background: rgba(72, 175, 124, 0.18);
 }
 
+[data-theme="dark"] .import-row.error,
 [data-theme="dark"] .codebook-problems {
   border-color: rgba(224, 108, 98, 0.42);
   background: rgba(224, 108, 98, 0.12);

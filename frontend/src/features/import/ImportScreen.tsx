@@ -4,6 +4,7 @@ import { EditableName } from '../../components/EditableName';
 import { EntryBackdrop } from '../../components/EntryBackdrop';
 import { MenuBarProject } from '../../components/MenuBarProject';
 import { StageNavigator } from '../../components/StageNavigator';
+import { UploadBar, uploadLabel } from '../../components/UploadBar';
 import { formatProjectSummary } from '../../lib/formatters';
 import type { ImportQueueItem } from '../../lib/importQueue';
 import { uploadsElsewhere } from '../../lib/live';
@@ -56,6 +57,15 @@ export function ImportScreen({
   const onTheWay = rows.filter((row) => row.status === 'queued' || row.status === 'uploading').length;
   const failedCount = rows.filter((row) => row.status === 'error').length;
 
+  const uploadingCount = onTheWay + elsewhere.length;
+  const counts = [
+    uploadedCount && `${uploadedCount} imported`,
+    uploadingCount && `${uploadingCount} uploading`,
+    failedCount && `${failedCount} failed`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   return (
     <div className="entry-screen import-screen has-menubar">
       <EntryBackdrop />
@@ -69,8 +79,7 @@ export function ImportScreen({
         }
         left={<StageNavigator activeStage="import" onNavigate={onNavigateStage} />}
       />
-      <div className="entry-shell import-shell">
-
+      <main className="import-stage">
         {(healthMessage || ocrStatusMessage || appError) && (
           <div className="entry-notices">
             {healthMessage && <p className="entry-notice warning">{healthMessage}</p>}
@@ -79,177 +88,158 @@ export function ImportScreen({
           </div>
         )}
 
-        <div className="import-stage">
-          <div className="import-header">
-            <div className="import-project-copy">
-              {project ? (
+        <header className="import-header">
+          <div className="import-heading">
+            {project ? (
+              <div className="import-project-name">
                 <EditableName
-                  buttonClassName="entry-rename-button"
-                  containerClassName="import-project-name"
+                  containerClassName="coding-scheme-editable"
+                  editClassName="coding-scheme-field coding-scheme-field-lg coding-scheme-rename-field"
+                  inputClassName="coding-scheme-field-input import-project-title"
                   onSave={(nextValue, previousValue) => onRenameProject(project.id, nextValue, previousValue)}
                   renameLabel={`rename project ${project.name}`}
-                  textClassName="import-project-title"
+                  saveButtonClassName="analysis-pill success coding-scheme-field-btn"
+                  saveLabel="save"
                   value={project.name}
                 />
-              ) : (
-                <p className="import-project-title">loading project…</p>
-              )}
-              <p className="import-project-meta">
-                {project ? formatProjectSummary(project) : 'loading project details…'}
-              </p>
-            </div>
-            <div className="import-header-actions">
-              <button className="entry-enter-button import-done-button" disabled={!canComplete} onClick={onDone} type="button">
-                done
-              </button>
-              {!canComplete ? (
-                <p className="import-done-hint">add a video first</p>
-              ) : onTheWay > 0 ? (
-                <p className="import-done-hint">uploads carry on in the background</p>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="import-section-head">
-            <p className="import-section-title">import videos</p>
-            <p className="import-status-copy">
-              {uploadedCount} {uploadedCount === 1 ? 'video' : 'videos'} imported
-              {onTheWay ? ` · ${onTheWay} uploading` : ''}
-              {failedCount ? ` · ${failedCount} failed` : ''}
-            </p>
-          </div>
-
-          <label
-            className={`import-dropzone ${isUploadBlocked ? 'disabled' : ''} ${isDropzoneActive ? 'dragging' : ''}`}
-            onDragEnter={(event) => {
-              event.preventDefault();
-              setIsDropzoneActive(true);
-            }}
-            onDragLeave={(event) => {
-              event.preventDefault();
-              if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                return;
-              }
-              setIsDropzoneActive(false);
-            }}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setIsDropzoneActive(true);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              setIsDropzoneActive(false);
-              onFilesSelected(event.dataTransfer.files);
-            }}
-          >
-            <input
-              accept="video/*,.zip"
-              disabled={isUploadBlocked}
-              multiple
-              onChange={(event) => {
-                if (event.target.files) {
-                  onFilesSelected(event.target.files);
-                }
-                event.target.value = '';
-              }}
-              type="file"
-            />
-            <span>drag-and-drop your videos here,</span>
-            <span>or click it to select your videos.</span>
-            <span className="import-dropzone-note">they upload straight away, one after the other.</span>
-          </label>
-          {selectionFeedback ? <p className="import-feedback-copy">{selectionFeedback}</p> : null}
-          <p className="import-format-copy">
-            supports .mp4, .mov, .m4v, .webm, .mkv, and project files (.stepthrough.zip), whose videos join this project
-            with their runs.
-          </p>
-
-          <div className="import-queue">
-            {rows.map((row) => (
-              <div className={`import-row ${row.status}`} key={row.localId}>
-                <div className="import-row-copy">
-                  <EditableName
-                    buttonClassName="entry-rename-button"
-                    containerClassName="import-row-name"
-                    disabled={row.status === 'uploading'}
-                    inputClassName="import-row-input"
-                    lockedExtension
-                    onSave={(nextValue, previousValue) => onRenameRow(row.localId, nextValue, previousValue)}
-                    renameLabel={`rename video ${row.filename}`}
-                    textClassName="import-row-title"
-                    value={row.filename}
-                  />
-                  {row.error && <p className="import-row-note error">{row.error}</p>}
-                </div>
-                <div className="import-row-actions">
-                  <span className="import-row-status">
-                    {row.status === 'uploaded' ? (
-                      <span className="import-pill neutral">uploaded</span>
-                    ) : row.status === 'uploading' ? (
-                      <span
-                        aria-label={`uploading, ${Math.round((row.progress ?? 0) * 100)} percent`}
-                        className="import-progress"
-                        role="progressbar"
-                        aria-valuemax={100}
-                        aria-valuemin={0}
-                        aria-valuenow={Math.round((row.progress ?? 0) * 100)}
-                      >
-                        <span className="import-progress-fill" style={{ width: `${Math.round((row.progress ?? 0) * 100)}%` }} />
-                        <span className="import-progress-label">
-                          {(row.progress ?? 0) >= 1 ? 'processing…' : `uploading ${Math.round((row.progress ?? 0) * 100)}%`}
-                        </span>
-                      </span>
-                    ) : row.status === 'queued' ? (
-                      <span className="import-pill neutral muted">waiting</span>
-                    ) : (
-                      <button
-                        className="analysis-task-link subtle"
-                        disabled={isUploadBlocked}
-                        onClick={() => onRetryRow(row.localId)}
-                        type="button"
-                      >
-                        retry
-                      </button>
-                    )}
-                  </span>
-                  <button
-                    className="analysis-task-link danger import-delete-button"
-                    disabled={row.status === 'uploaded' && isDeleting}
-                    onClick={() => onDeleteRow(row.localId)}
-                    title={
-                      row.status === 'uploaded'
-                        ? 'delete this video and everything made from it'
-                        : row.status === 'error'
-                          ? 'take this video off the list'
-                          : 'stop this upload'
-                    }
-                    type="button"
-                  >
-                    {row.status === 'uploaded' ? 'delete' : row.status === 'error' ? 'remove' : 'cancel'}
-                  </button>
-                </div>
               </div>
-            ))}
-            {elsewhere.map((upload) => (
-              <div className="import-row live-row" key={upload.key}>
-                <div className="import-row-copy">
-                  <span className="import-row-title">{upload.name}</span>
-                </div>
-                <div className="import-row-actions">
-                  <span className="import-row-status">
-                    <span className="live-pill">
-                      uploading in another browser{upload.progress !== null ? ` ${Math.round(upload.progress * 100)}%` : ''}
-                    </span>
-                  </span>
-                </div>
-              </div>
-            ))}
-            {!rows.length && !elsewhere.length && (
-              <p className="entry-empty-copy import-empty-copy">selected and uploaded videos will appear here.</p>
+            ) : (
+              <span className="import-project-name">loading project…</span>
             )}
+            <button className="analysis-pill success" disabled={!canComplete} onClick={onDone} type="button">
+              done
+            </button>
           </div>
-        </div>
-      </div>
+          <div className="analysis-divider" />
+          <div className="import-project-meta">
+            <span>{project ? formatProjectSummary(project) : 'loading project details…'}</span>
+            {!canComplete ? (
+              <span>add a video first</span>
+            ) : onTheWay > 0 ? (
+              <span>uploads carry on in the background</span>
+            ) : null}
+          </div>
+        </header>
+
+        <label
+          className={`import-dropzone ${isUploadBlocked ? 'disabled' : ''} ${isDropzoneActive ? 'dragging' : ''}`}
+          onDragEnter={(event) => {
+            event.preventDefault();
+            setIsDropzoneActive(true);
+          }}
+          onDragLeave={(event) => {
+            event.preventDefault();
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              return;
+            }
+            setIsDropzoneActive(false);
+          }}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setIsDropzoneActive(true);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setIsDropzoneActive(false);
+            onFilesSelected(event.dataTransfer.files);
+          }}
+        >
+          <input
+            accept="video/*,.zip"
+            disabled={isUploadBlocked}
+            multiple
+            onChange={(event) => {
+              if (event.target.files) {
+                onFilesSelected(event.target.files);
+              }
+              event.target.value = '';
+            }}
+            type="file"
+          />
+          <span>drop videos here, or click to choose them</span>
+          <span className="import-dropzone-note">
+            .mp4, .mov, .m4v, .webm, .mkv, or a project file (.stepthrough.zip) with its videos and runs
+          </span>
+        </label>
+        {selectionFeedback ? <p className="import-feedback-copy">{selectionFeedback}</p> : null}
+
+        {(rows.length > 0 || elsewhere.length > 0) && (
+          <section className="coding-scheme-dimension">
+            <div className="coding-scheme-dim-top">
+              <span className="coding-scheme-dim-name">videos</span>
+              <span className="coding-scheme-count">{counts}</span>
+            </div>
+            <div className="import-queue">
+              {rows.map((row) => (
+                <div className={`coding-scheme-tag-row import-row ${row.status}`} key={row.localId}>
+                  <div className="import-row-copy">
+                    <EditableName
+                      containerClassName="coding-scheme-editable"
+                      disabled={row.status === 'uploading'}
+                      editClassName="coding-scheme-field coding-scheme-field-sm coding-scheme-rename-field"
+                      inputClassName="coding-scheme-field-input coding-scheme-tag-name-input"
+                      lockedExtension
+                      onSave={(nextValue, previousValue) => onRenameRow(row.localId, nextValue, previousValue)}
+                      renameLabel={`rename video ${row.filename}`}
+                      saveButtonClassName="analysis-pill success coding-scheme-field-btn"
+                      saveLabel="save"
+                      textClassName="import-row-title"
+                      value={row.filename}
+                    />
+                    {row.error && <p className="import-row-note error">{row.error}</p>}
+                  </div>
+                  <div className="import-row-actions">
+                    <span className="import-row-status">
+                      {row.status === 'uploaded' ? (
+                        <span className="coding-scheme-count">uploaded</span>
+                      ) : row.status === 'uploading' ? (
+                        <>
+                          <UploadBar progress={row.progress} />
+                          <span className="coding-scheme-count">{uploadLabel(row.progress)}</span>
+                        </>
+                      ) : row.status === 'queued' ? (
+                        <span className="coding-scheme-count">waiting</span>
+                      ) : (
+                        <button
+                          className="analysis-task-link"
+                          disabled={isUploadBlocked}
+                          onClick={() => onRetryRow(row.localId)}
+                          type="button"
+                        >
+                          retry
+                        </button>
+                      )}
+                    </span>
+                    <button
+                      className="analysis-task-link danger"
+                      disabled={row.status === 'uploaded' && isDeleting}
+                      onClick={() => onDeleteRow(row.localId)}
+                      title={
+                        row.status === 'uploaded'
+                          ? 'delete this video and everything made from it'
+                          : row.status === 'error'
+                            ? 'take this video off the list'
+                            : 'stop this upload'
+                      }
+                      type="button"
+                    >
+                      {row.status === 'uploaded' ? 'delete' : row.status === 'error' ? 'remove' : 'cancel'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {elsewhere.map((upload) => (
+                <div className="coding-scheme-tag-row import-row live-row" key={upload.key}>
+                  <span className="import-row-title">{upload.name}</span>
+                  <span className="live-pill coding-scheme-live-pill">
+                    uploading in another browser{upload.progress !== null ? ` ${Math.round(upload.progress * 100)}%` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </main>
     </div>
   );
 }
