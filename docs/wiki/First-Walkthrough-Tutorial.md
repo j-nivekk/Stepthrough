@@ -38,6 +38,10 @@ The analysis screen has three columns: **videos**, **parameters** and **tasks**.
 The run appears under **tasks** and shows its progress. A recording of a few minutes usually takes seconds. The
 first run on a new recording can take longer, because it also waits for the working copy.
 
+Four small lights beside the run show what it is doing, from top to bottom: preparing the video, looking for still
+screens, taking the screenshots and comparing them. The one that flashes is the work at hand. A flashing amber light
+means that the run waits for its turn, and a red one shows where it failed.
+
 ## Step 4: review the steps
 
 When the run is done, click its name under **tasks** and scroll down to its steps. The page switches to **review**

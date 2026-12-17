@@ -3653,8 +3653,9 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   gap: 10px;
   max-height: var(--analysis-list-max-height);
   overflow-y: auto;
-  margin-inline: -8px;
-  padding-inline: 8px;
+  /* Beyond the column: the colour of a selected or working run, and to the left of it its lights. */
+  margin-inline: -24px -8px;
+  padding-inline: 24px 8px;
   scrollbar-gutter: stable;
 }
 
@@ -4029,6 +4030,12 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   color: #fff;
 }
 
+/* Also where the dark theme has a red of its own, which cannot be read on orange. */
+.analysis-task-row.selected :is(.analysis-task-link.danger, .analysis-task-progress.error),
+.analysis-video-row.selected .analysis-task-link.danger {
+  color: #fff;
+}
+
 .analysis-task-row.selected :is(.analysis-task-link, .analysis-task-title),
 .analysis-video-row.selected .analysis-task-link {
   text-decoration-color: rgba(255, 255, 255, 0.6);
@@ -4111,10 +4118,110 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .analysis-task-head {
+  position: relative;
   display: flex;
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
+}
+
+/* Four small lights to the left of a run that waits, works or failed (lib/runLights.ts), like those on a router: one
+   for each kind of work, each with a rhythm of its own. A dark lens, and behind it a lamp that shines past its edge. */
+.run-lights {
+  position: absolute;
+  top: 3px;
+  right: calc(100% + 11px);
+  padding-inline: 3px; /* easier to point at */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.run-lights i {
+  --lamp: #48af7c;
+  position: relative;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: rgba(var(--ink-rgb), 0.16);
+}
+
+.run-lights i:not(.is-off)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.5), transparent 80%) var(--lamp);
+}
+
+.run-lights :is(.is-working, .is-waiting, .is-failed)::after {
+  box-shadow: 0 0 5px var(--lamp);
+}
+
+.run-lights .is-done::after {
+  opacity: 0.6;
+}
+
+.run-lights .is-waiting {
+  --lamp: #e0962e;
+}
+
+.run-lights .is-failed {
+  --lamp: #d8403a;
+}
+
+.run-lights .is-waiting::after {
+  animation: run-light-blink 2.4s infinite;
+}
+
+/* Preparing: an even blink. Looking for still screens: the flicker of reading. Screenshots: two short flashes, like a
+   shutter. Comparing: quick and even. */
+.run-lights .is-working:nth-child(1)::after {
+  animation: run-light-blink 1.2s infinite;
+}
+
+.run-lights .is-working:nth-child(2)::after {
+  animation: run-light-flicker 1.3s infinite;
+}
+
+.run-lights .is-working:nth-child(3)::after {
+  animation: run-light-shutter 1s infinite;
+}
+
+.run-lights .is-working:nth-child(4)::after {
+  animation: run-light-blink 0.44s infinite;
+}
+
+/* On at once, out a little slower, and never quite dark while there is work. */
+@keyframes run-light-blink {
+  0%, 46% { opacity: 1; }
+  60%, 94% { opacity: 0.22; }
+}
+
+@keyframes run-light-flicker {
+  0%, 7% { opacity: 1; }
+  12%, 17% { opacity: 0.25; }
+  19%, 24% { opacity: 0.9; }
+  30%, 38% { opacity: 0.22; }
+  40%, 55% { opacity: 1; }
+  59%, 62% { opacity: 0.35; }
+  64%, 68% { opacity: 1; }
+  74%, 86% { opacity: 0.22; }
+  88%, 91% { opacity: 0.85; }
+  96% { opacity: 0.25; }
+}
+
+@keyframes run-light-shutter {
+  0%, 8% { opacity: 1; }
+  15%, 20% { opacity: 0.25; }
+  22%, 30% { opacity: 1; }
+  42%, 98% { opacity: 0.22; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-lights i::after {
+    animation: none !important;
+  }
 }
 
 .analysis-task-head-primary {

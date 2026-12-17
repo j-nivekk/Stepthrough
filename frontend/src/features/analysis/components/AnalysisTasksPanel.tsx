@@ -22,6 +22,7 @@ import {
   formatRunShortTimestamp,
   formatRunTitle,
 } from '../../../lib/formatters';
+import { runLights } from '../../../lib/runLights';
 import { formatRecordingTypeLabel, getEffectiveStableValues } from '../../../lib/stableSettings';
 import {
   createTaskGroupFoldState,
@@ -413,6 +414,7 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     const isLive = liveRunStatuses.includes(run.status);
     // the expanded, unselected row already shows the full progress bar
     const showLiveLine = isLive && !(isExpanded && !isSelected);
+    const lights = runLights(run);
     const isMenuOpen = menu?.id === run.id;
     const rowClassName = [
       'analysis-task-row',
@@ -440,6 +442,13 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
         tabIndex={-1}
       >
         <div className="analysis-task-head">
+          {lights ? (
+            <span aria-label={lights.label} className="run-lights" role="img" title={lights.label}>
+              {lights.lights.map((light, index) => (
+                <i className={`is-${light}`} key={index} />
+              ))}
+            </span>
+          ) : null}
           <div className="analysis-task-head-primary">
             {taskSelectMode && (
               <label className="analysis-task-select-toggle">
