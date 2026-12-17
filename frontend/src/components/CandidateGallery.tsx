@@ -24,6 +24,7 @@ import { ScreenChoice } from './ScreenChoice';
 import { useStepNumbers, useStepPathway } from './StepNumbers';
 import { StepGalleryTags } from './StepTags';
 import { CopyTextButton, StepTextBody, StepTextLayer, useStepText } from './StepText';
+import { TextHitCount, TextHits } from './TextHits';
 
 export interface CandidateGalleryProps {
   candidates: CandidateFrame[];
@@ -344,6 +345,7 @@ export function CandidateGallery({
                           loading="lazy"
                           src={screenshotUrl(candidate.image_url, sizing.thumbWidth)}
                         />
+                        <TextHits candidateId={candidate.id} crop />
                         <label
                           className="candidate-gallery-thumb-check"
                           onClick={(event) => event.stopPropagation()}
@@ -431,6 +433,7 @@ function GalleryStage({
           <span className="candidate-gallery-counter">
             {activeIndex + 1} / {total}
           </span>
+          <TextHitCount candidateId={candidate.id} />
         </div>
         <label
           className="candidate-gallery-stage-select"
@@ -476,6 +479,7 @@ function GalleryStage({
               draggable={false}
               src={screenshotUrl(candidate.image_url)}
             />
+            <TextHits candidateId={candidate.id} />
             <div aria-hidden="true" className="candidate-live-slot" ref={liveSlotRef} />
             <span aria-hidden="true" className="candidate-hover-progress" />
             {text ? <StepTextLayer detail={text} highlighted={highlightedLine} onHighlight={onHighlightLine} /> : null}

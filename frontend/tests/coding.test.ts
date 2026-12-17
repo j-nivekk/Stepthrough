@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { oneParagraph } from '../src/components/GrowingText';
 import {
   DESCRIPTION_MAX,
   SHORT_NAME_MAX,
@@ -660,4 +661,9 @@ test('reconcileSavedDraft keeps text typed while saving and rebases it on the sa
     base: 'first',
     typing: true,
   });
+});
+
+test('oneParagraph: pasted line breaks become single spaces', () => {
+  assert.equal(oneParagraph('one \r\n two\n\nthree'), 'one two three');
+  assert.equal(oneParagraph('as it was, with  two spaces'), 'as it was, with  two spaces');
 });

@@ -289,10 +289,23 @@ export interface RunText {
   seconds_left?: number | null;
 }
 
-/** The text of every step of a run, each in one piece: to look for words in. */
+/** One line of text on a screenshot in compact form: text, x, y, width and height, in pixels of the screenshot. */
+export type RunTextLine = [string, number, number, number, number];
+
+/** The text of one step of a run, with the places of its lines when known. */
+export interface RunStepText {
+  candidate_id: string;
+  state: TextState | null;
+  text: string | null;
+  width: number | null;
+  height: number | null;
+  lines: RunTextLine[];
+}
+
+/** The text of every step of a run, with where its lines are: to look for words in and mark them. */
 export interface RunTextDetail {
   summary: RunText;
-  steps: Array<{ candidate_id: string; state: TextState | null; text: string | null }>;
+  steps: RunStepText[];
 }
 
 /** A line of text on a screenshot, and where it is, in pixels of the screenshot. */

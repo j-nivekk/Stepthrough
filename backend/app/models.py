@@ -358,9 +358,18 @@ class StepText(BaseModel):
     text: str | None = None
 
 
+class RunStepText(StepText):
+    """A step's text and where its lines are, in pixels of the screenshot: text, x, y, width, height.
+    Compact on purpose, without scores, as a run can have tens of thousands of lines."""
+
+    width: int | None = None
+    height: int | None = None
+    lines: list[tuple[str, int, int, int, int]] = Field(default_factory=list)
+
+
 class RunTextResponse(BaseModel):
     summary: RunText
-    steps: list[StepText]
+    steps: list[RunStepText]
 
 
 class TextLine(BaseModel):

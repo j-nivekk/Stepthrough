@@ -80,13 +80,13 @@ from .models import (
     RecordingUpdate,
     RunEventResponse,
     RunSettings,
+    RunStepText,
     RunText,
     RunTextResponse,
     RunUpdate,
     SavedRunSettingsResponse,
     StepTagsResponse,
     StepTagsUpdate,
-    StepText,
     StepTextDetail,
     TagCreate,
     TagDimensionCreate,
@@ -1958,15 +1958,24 @@ def runs_stop_reading_text(run_id: str, user: CurrentUser, client: SharedClient 
 
 @app.get("/runs/{run_id}/text", response_model=RunTextResponse)
 def runs_text(run_id: str, user: CurrentUser) -> RunTextResponse:
-    """The text of every step of the run, in one piece each: to look for words in."""
+    """The text of every step of the run, with where its lines are: to look for words in and mark them."""
     _project, _recording, run = _run_for(run_id, user, "viewer")
-    return RunTextResponse(
-        summary=_serialize_run_summary(run).text,
-        steps=[
-            StepText(candidate_id=step["id"], state=text_state(step), text=step.get("ocr_text"))
-            for step in list_candidates(run_id)
-        ],
-    )
+    steps = []
+    for step in list_candidates(run_id):
+        reading = parse_reading(step.get("text_reading"))
+        steps.append(
+            RunStepText(
+                candidate_id=step["id"],
+                state=text_state(step),
+                text=step.get("ocr_text"),
+                width=reading["width"] if reading else None,
+                height=reading["height"] if reading else None,
+                lines=[
+                    (line[0], line[1], line[2], line[3], line[4]) for line in reading["lines"]
+                ] if reading else [],
+            )
+        )
+    return RunTextResponse(summary=_serialize_run_summary(run).text, steps=steps)
 
 
 @app.get("/candidates/{candidate_id}/text", response_model=StepTextDetail)

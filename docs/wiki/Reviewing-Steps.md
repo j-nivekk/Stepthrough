@@ -41,7 +41,7 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | do any of this from a menu | right-click a step, in any of the three views (or `shift+F10` for the step in focus). On one of several selected steps, the menu is for all of them |
 | see the details and detection scores of a step | right-click the step and choose **details...**, or run `/open step details` (or `/open scores`) in the command bar |
 | read the text on a screen | **text** on a card or beside the screenshot in the gallery view, once it has been read (see [Text recognition (OCR)](Text-Recognition.md)) |
-| show only the steps with certain words on the screen | **find text**, in the middle above the steps |
+| show only the steps with certain words on the screen | **find text**, in the middle above the steps. The words found are marked on the screenshots, and each step says how many hits it has. The field stays in sight while you scroll, so you can change the words from anywhere in the steps and go on from there |
 | go to an earlier visit of the same screen | **similar to step N** (the same picture) or **same screen as step N** (scrolled, or with something changed) |
 | go to the screen someone went back to | **then back to step N**, on a step you said so of |
 | say that someone went back to an earlier screen where no step shows it | right-click the step they went back after, **return to** (see [Pathways](Pathways.md)) |
@@ -74,6 +74,7 @@ Click **coding scheme** above the steps to make or change it:
 
 - **Dimensions** have a name, an optional **short name** (up to 24 characters), a description if you like, and the choice between **several tags per step** and **one tag
   per step**. With one tag per step, choosing another tag replaces the first. A dimension with a short name shows it before its tags in one chip on steps (for example `finished yes`, or `gesture tap, swipe`), which helps when the full name is a question or when two dimensions share tag names such as `yes` and `no`. A dimension without a short name shows only its tags, one chip each.
+  Click **short name** or **describe** beside the name to write one; a dimension you have just added opens on its description, which you can leave empty.
 - **Tags** belong to one dimension. Type a name and press `Enter`, and the field is ready for the next. With **describe**
   you write down what a tag means and when to use it; it shows when the pointer rests on the tag, and `coding_scheme.csv` and `steps.json` have it.
 - **Order:** drag a dimension or a tag by the dots at its left. It is also the order of the columns, and of the tags within a

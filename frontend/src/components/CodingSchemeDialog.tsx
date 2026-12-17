@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
@@ -33,6 +33,7 @@ import type { CodingDimension, CodingScheme, CodingTag } from '../types';
 import { EDITED_ELSEWHERE } from './CandidateCard';
 import { useConfirm, type ConfirmRequest } from './ConfirmDialog';
 import { EditableName } from './EditableName';
+import { GrowingText } from './GrowingText';
 import { useSortByDrag, type DragGripHandlers } from './useSortByDrag';
 
 export interface CodingSchemeDialogProps {
@@ -93,10 +94,10 @@ function useSchemeItemEditing(projectId: string, itemId: string) {
 }
 
 /**
- * Shared draft, optimistic save and 409 conflict handling for inline dimension text fields
- * (short name and description). Live reloads update the field only while it is untouched.
+ * An optional text of a dimension or tag (short name, description): a field only while it is being edited. Holds the
+ * draft, saves it, and handles a change made elsewhere meanwhile; a live reload updates a field nothing was typed in.
  */
-function useDimensionTextField({
+function useSchemeTextField({
   projectId,
   savedValue,
   clean,
@@ -115,6 +116,8 @@ function useDimensionTextField({
   onSchemeChange: (projectId: string, scheme: CodingScheme) => Promise<void> | void;
   onSchemeRefusal: (projectId: string) => void;
 }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const openRef = useRef(false); // as isOpen, but known at once
   const [draft, setDraft] = useState(savedValue);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -131,6 +134,29 @@ function useDimensionTextField({
     }
   }, [savedValue]);
 
+  function putBack() {
+    typingRef.current = false;
+    baseRef.current = savedValue;
+    draftRef.current = savedValue;
+    setDraft(savedValue);
+  }
+
+  function close() {
+    openRef.current = false;
+    setIsOpen(false);
+  }
+
+  const open = useCallback(() => {
+    if (lockedElsewhere) return;
+    typingRef.current = false;
+    baseRef.current = savedValue;
+    draftRef.current = savedValue;
+    setDraft(savedValue);
+    setError('');
+    openRef.current = true;
+    setIsOpen(true);
+  }, [lockedElsewhere, savedValue]);
+
   function onChange(value: string) {
     if (lockedElsewhere) return;
     typingRef.current = true;
@@ -139,17 +165,19 @@ function useDimensionTextField({
     if (error) setError('');
   }
 
-  async function commit() {
+  /** Saves the draft and closes the field; one that could not be saved stays open with the reason. */
+  async function commit({ leaving = false }: { leaving?: boolean } = {}) {
     if (savingRef.current) return;
     const sent = draftRef.current;
     const typed = clean(sent);
     const current = clean(savedValue);
     const previous = baseRef.current;
     if (typed === current) {
-      typingRef.current = false;
-      baseRef.current = savedValue;
-      draftRef.current = savedValue;
-      setDraft(savedValue);
+      putBack();
+      // Going elsewhere does not take away a message that has the text someone typed.
+      if (leaving && error) return;
+      setError('');
+      close();
       return;
     }
     savingRef.current = true;
@@ -164,14 +192,12 @@ function useDimensionTextField({
       draftRef.current = next.draft;
       setDraft(next.draft);
       await onSchemeChange(projectId, updated);
+      if (!typingRef.current) close();
     } catch (saveError) {
       if (saveError instanceof ApiError && saveError.status === 409) {
         // Put the current saved text back in the field (and reload the latest), keeping what was typed in the message.
         const lost = clean(draftRef.current) || typed;
-        typingRef.current = false;
-        baseRef.current = savedValue;
-        draftRef.current = savedValue;
-        setDraft(savedValue);
+        putBack();
         onSchemeRefusal(projectId);
         setError(conflictDescriptionError(saveError, lost));
       } else {
@@ -184,18 +210,147 @@ function useDimensionTextField({
     }
   }
 
-  function cancel(): boolean {
-    if (draftRef.current === savedValue) return false;
-    typingRef.current = false;
-    baseRef.current = savedValue;
-    draftRef.current = savedValue;
-    setDraft(savedValue);
-    if (error) setError('');
-    return true;
+  function cancel() {
+    putBack();
+    setError('');
+    close();
   }
 
   const dirty = clean(draft) !== clean(savedValue);
-  return { draft, saving, error, dirty, onChange, commit, cancel };
+  return { isOpen, openRef, draft, saving, error, dirty, open, onChange, commit, cancel };
+}
+
+/**
+ * The field of an optional text, there only while it is open. Enter saves, escape leaves the text as it was, and going
+ * elsewhere saves too. Closed from within, the focus goes where `onDone` puts it.
+ */
+function SchemeTextEdit({
+  field,
+  grows = false,
+  label,
+  locked,
+  maxLength,
+  onEditingChange,
+  onDone,
+  placeholder,
+}: {
+  field: ReturnType<typeof useSchemeTextField>;
+  grows?: boolean;
+  label: string;
+  locked: boolean;
+  maxLength: number;
+  onEditingChange: (editing: boolean) => void;
+  onDone: () => void;
+  placeholder: string;
+}) {
+  const inputRef = useRef<(HTMLInputElement & HTMLTextAreaElement) | null>(null);
+  const handOnFocusRef = useRef(false);
+  const pressedRef = useRef(false);
+  const waitingRef = useRef(false);
+  const latest = { field, locked, onEditingChange, onDone };
+  const latestRef = useRef(latest);
+  useLayoutEffect(() => {
+    latestRef.current = latest;
+  });
+
+  function save() {
+    const { field: current, locked: readOnly } = latestRef.current;
+    waitingRef.current = false;
+    if (!readOnly) void current.commit({ leaving: true });
+  }
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    });
+    // The field closes when something else is clicked, and what is below moves up: not before that click has landed.
+    let timer: number | undefined;
+    const press = () => {
+      pressedRef.current = true;
+    };
+    const release = () => {
+      timer = window.setTimeout(() => {
+        pressedRef.current = false;
+        if (waitingRef.current) save();
+      }, 0);
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      const { field: last, onEditingChange: report, onDone: done } = latestRef.current;
+      report(false);
+      if (handOnFocusRef.current) window.requestAnimationFrame(done);
+      // The whole editor was closed with something typed here.
+      if (last.openRef.current && last.dirty) save();
+    };
+  }, []);
+
+  const control = {
+    'aria-label': label,
+    className: 'coding-scheme-field-input coding-scheme-desc-input',
+    maxLength,
+    onBlur: () => {
+      handOnFocusRef.current = false;
+      onEditingChange(false);
+      if (pressedRef.current) waitingRef.current = true;
+      else save();
+    },
+    onFocus: () => {
+      waitingRef.current = false;
+      if (!locked) onEditingChange(true);
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+      if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+      event.preventDefault();
+      handOnFocusRef.current = true;
+      if (event.key === 'Escape') field.cancel();
+      else if (!locked) void field.commit();
+    },
+    placeholder,
+    readOnly: locked,
+    ref: inputRef,
+    title: locked ? EDITED_ELSEWHERE : undefined,
+    value: field.draft,
+  };
+
+  return (
+    <div className="coding-scheme-text-edit">
+      <div className={`coding-scheme-field coding-scheme-field-sm ${grows ? 'is-growing' : ''} ${locked ? 'is-readonly' : ''}`}>
+        {grows ? (
+          <GrowingText {...control} onValueChange={field.onChange} />
+        ) : (
+          <input {...control} onChange={(event) => field.onChange(event.target.value)} type="text" />
+        )}
+        {locked ? null : (
+          <button
+            className="analysis-pill success coding-scheme-field-btn"
+            disabled={field.saving}
+            onClick={() => {
+              handOnFocusRef.current = true;
+              void field.commit();
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+            onPointerDown={(event) => event.preventDefault()}
+            type="button"
+          >
+            save
+          </button>
+        )}
+      </div>
+      {field.error ? (
+        <span className="editable-name-error" role="alert">
+          {field.error}
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 /** Six-dot grip: dragged with the pointer, or moved with the arrow keys when it has the focus. It is never
@@ -291,6 +446,8 @@ export function CodingSchemeDialog({
   const [newDimName, setNewDimName] = useState('');
   const [addingDim, setAddingDim] = useState(false);
   const [newDimError, setNewDimError] = useState('');
+  /** The dimension just added here: it opens on its description, which folds away when left empty. */
+  const [addedDimId, setAddedDimId] = useState<string | null>(null);
   const [downloadingCodebook, setDownloadingCodebook] = useState(false);
   const [codebookError, setCodebookError] = useState('');
   const [sorting, setSorting] = useState(false);
@@ -458,9 +615,9 @@ export function CodingSchemeDialog({
     setNewDimError('');
     try {
       const updated = await createCodingDimension(projectId, { name: checked.name });
+      setAddedDimId(updated.dimensions.find((dimension) => dimension.name === checked.name)?.id ?? null);
       await onSchemeChange(projectId, updated);
       setNewDimName((current) => clearIfUnchanged(current, sent));
-      window.requestAnimationFrame(() => newDimInputRef.current?.focus());
     } catch (error) {
       if (isSchemeRefusal(error)) onSchemeRefusal(projectId);
       setNewDimError(errorText(error, 'could not add the dimension.'));
@@ -562,6 +719,7 @@ export function CodingSchemeDialog({
                     grip={scheme.dimensions.length > 1 ? dimensionDrag.gripProps(dimension.id, index) : null}
                     index={index}
                     isDragged={dimensionDrag.draggedIndex === index}
+                    justAdded={dimension.id === addedDimId}
                     key={dimension.id}
                     moveError={moveErrors[dimension.id] ?? ''}
                     moving={moving}
@@ -634,6 +792,7 @@ interface DimensionSectionProps {
   moveErrors: Record<string, string>;
   grip: DragGripHandlers | null;
   isDragged: boolean;
+  justAdded: boolean;
   dropEdge: 'before' | 'after' | null;
   sectionRef: (node: HTMLElement | null) => void;
   scrollBodyRef: RefObject<HTMLElement | null>;
@@ -656,6 +815,7 @@ function DimensionSection({
   moveErrors,
   grip,
   isDragged,
+  justAdded,
   dropEdge,
   sectionRef,
   scrollBodyRef,
@@ -677,7 +837,7 @@ function DimensionSection({
   const [addTagError, setAddTagError] = useState('');
   const addTagInputRef = useRef<HTMLInputElement | null>(null);
 
-  const shortNameField = useDimensionTextField({
+  const shortNameField = useSchemeTextField({
     projectId,
     savedValue: dimension.short_name ?? '',
     clean: (raw) => raw.trim().replace(/\s+/g, ' '),
@@ -692,7 +852,7 @@ function DimensionSection({
     onSchemeRefusal,
   });
 
-  const descField = useDimensionTextField({
+  const descField = useSchemeTextField({
     projectId,
     savedValue: dimension.description ?? '',
     clean: (raw) => raw.trim(),
@@ -706,6 +866,18 @@ function DimensionSection({
     onSchemeChange,
     onSchemeRefusal,
   });
+
+  const shortNameWordRef = useRef<HTMLButtonElement | null>(null);
+  const describeWordRef = useRef<HTMLButtonElement | null>(null);
+  const firstDescriptionRef = useRef(false);
+  const openDescription = descField.open;
+  useEffect(() => {
+    if (!justAdded) return;
+    firstDescriptionRef.current = true;
+    openDescription();
+    // Only when it has just been added, not each time the description changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [justAdded]);
 
   const tagIds = useMemo(() => dimension.tags.map((tag) => tag.id), [dimension.tags]);
   const tagDrag = useSortByDrag({
@@ -849,10 +1021,38 @@ function DimensionSection({
           />
           {dimEditing.lockedElsewhere ? (
             <span className="live-pill coding-scheme-live-pill">{EDITED_ELSEWHERE}</span>
-          ) : null}
-          <code className="coding-scheme-column" title={`${dimension.column} (column name in the csv export)`}>
-            {dimension.column}
-          </code>
+          ) : (
+            <>
+              {shortNameField.isOpen ? null : (
+                <button
+                  aria-label={`${dimension.short_name ? 'edit' : 'add a'} short name of ${dimension.name}`}
+                  className="coding-scheme-describe-btn"
+                  disabled={busy}
+                  onClick={shortNameField.open}
+                  ref={shortNameWordRef}
+                  title="shown before its tags on steps"
+                  type="button"
+                >
+                  {dimension.short_name ? 'edit short name' : 'short name'}
+                </button>
+              )}
+              {descField.isOpen ? null : (
+                <button
+                  aria-label={dimension.description ? `edit description of ${dimension.name}` : `describe ${dimension.name}`}
+                  className="coding-scheme-describe-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    firstDescriptionRef.current = false;
+                    descField.open();
+                  }}
+                  ref={describeWordRef}
+                  type="button"
+                >
+                  {dimension.description ? 'edit description' : 'describe'}
+                </button>
+              )}
+            </>
+          )}
         </div>
         <div className="coding-scheme-row-actions">
           <button
@@ -874,103 +1074,43 @@ function DimensionSection({
         </span>
       ) : null}
 
-      <div className="coding-scheme-dim-meta">
-        <div className="coding-scheme-short-name-wrap">
-          <div className={`coding-scheme-field coding-scheme-field-sm ${dimEditing.lockedElsewhere ? 'is-readonly' : ''}`}>
-            <input
-              aria-label={`short name of ${dimension.name}`}
-              className="coding-scheme-field-input coding-scheme-desc-input"
-              maxLength={SHORT_NAME_MAX}
-              onBlur={() => {
-                dimEditing.onShortNamingChange(false);
-                if (!dimEditing.lockedElsewhere) void shortNameField.commit();
-              }}
-              onChange={(event) => shortNameField.onChange(event.target.value)}
-              onFocus={() => {
-                if (!dimEditing.lockedElsewhere) dimEditing.onShortNamingChange(true);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  event.currentTarget.blur();
-                } else if (event.key === 'Escape' && shortNameField.cancel()) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  event.currentTarget.blur();
-                }
-              }}
-              placeholder="short name"
-              readOnly={dimEditing.lockedElsewhere}
-              title={dimEditing.lockedElsewhere ? EDITED_ELSEWHERE : 'shown before its tags on steps'}
-              type="text"
-              value={shortNameField.draft}
-            />
-            {shortNameField.dirty && !dimEditing.lockedElsewhere ? (
-              <button
-                className="analysis-pill success coding-scheme-field-btn"
-                disabled={shortNameField.saving}
-                onClick={() => void shortNameField.commit()}
-                onMouseDown={(event) => event.preventDefault()}
-                onPointerDown={(event) => event.preventDefault()}
-                type="button"
-              >
-                save
-              </button>
-            ) : null}
-          </div>
-          {shortNameField.error ? (
-            <span className="editable-name-error" role="alert">
-              {shortNameField.error}
-            </span>
-          ) : null}
-        </div>
+      {descField.isOpen ? (
+        <SchemeTextEdit
+          field={descField}
+          grows
+          label={`description of ${dimension.name}`}
+          locked={dimEditing.lockedElsewhere}
+          maxLength={DESCRIPTION_MAX}
+          onEditingChange={dimEditing.onDescribingChange}
+          onDone={() => {
+            // a dimension just added goes on to its tags
+            (firstDescriptionRef.current ? addTagInputRef : describeWordRef).current?.focus();
+            firstDescriptionRef.current = false;
+          }}
+          placeholder="what this dimension is about, or when to use it (optional)"
+        />
+      ) : dimension.description ? (
+        <p className="coding-scheme-desc">{dimension.description}</p>
+      ) : null}
 
-        <div className="coding-scheme-desc-wrap">
-          <div className={`coding-scheme-field coding-scheme-field-sm ${dimEditing.lockedElsewhere ? 'is-readonly' : ''}`}>
-            <input
-              aria-label={`description of ${dimension.name}`}
-              className="coding-scheme-field-input coding-scheme-desc-input"
-              maxLength={DESCRIPTION_MAX}
-              onBlur={() => {
-                dimEditing.onDescribingChange(false);
-                if (!dimEditing.lockedElsewhere) void descField.commit();
-              }}
-              onChange={(event) => descField.onChange(event.target.value)}
-              onFocus={() => {
-                if (!dimEditing.lockedElsewhere) dimEditing.onDescribingChange(true);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  event.currentTarget.blur();
-                } else if (event.key === 'Escape' && descField.cancel()) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  event.currentTarget.blur();
-                }
-              }}
-              placeholder="optional description"
-              readOnly={dimEditing.lockedElsewhere}
-              title={dimEditing.lockedElsewhere ? EDITED_ELSEWHERE : undefined}
-              type="text"
-              value={descField.draft}
+      <div className="coding-scheme-dim-meta">
+        <div className="coding-scheme-dim-facts">
+          <code className="coding-scheme-column" title={`${dimension.column} (column name in the csv export)`}>
+          {dimension.column}
+        </code>
+          {shortNameField.isOpen ? (
+            <SchemeTextEdit
+              field={shortNameField}
+              label={`short name of ${dimension.name}`}
+              locked={dimEditing.lockedElsewhere}
+              maxLength={SHORT_NAME_MAX}
+              onEditingChange={dimEditing.onShortNamingChange}
+              onDone={() => shortNameWordRef.current?.focus()}
+              placeholder="short name"
             />
-            {descField.dirty && !dimEditing.lockedElsewhere ? (
-              <button
-                className="analysis-pill success coding-scheme-field-btn"
-                disabled={descField.saving}
-                onClick={() => void descField.commit()}
-                onMouseDown={(event) => event.preventDefault()}
-                onPointerDown={(event) => event.preventDefault()}
-                type="button"
-              >
-                save
-              </button>
-            ) : null}
-          </div>
-          {descField.error ? (
-            <span className="editable-name-error" role="alert">
-              {descField.error}
+          ) : dimension.short_name ? (
+            <span className="coding-scheme-on-steps" title="its short name, shown before its tags on steps">
+              on steps: <span className="coding-scheme-short-name">{dimension.short_name}</span>
             </span>
           ) : null}
         </div>
@@ -1100,34 +1240,18 @@ function TagRow({
   const tagEditing = useSchemeItemEditing(projectId, tag.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [editingDesc, setEditingDesc] = useState(false);
-  const [descDraft, setDescDraft] = useState(tag.description ?? '');
-  const [savingDesc, setSavingDesc] = useState(false);
-  const [descError, setDescError] = useState('');
-  const descBaseRef = useRef(tag.description ?? '');
-  const descTypingRef = useRef(false);
-  const savingDescRef = useRef(false);
-  const descInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const next = tag.description ?? '';
-    if (!descTypingRef.current) {
-      descBaseRef.current = next;
-      setDescDraft(next);
-    }
-  }, [tag.description]);
-
-  useEffect(() => {
-    if (!editingDesc) {
-      tagEditing.onDescribingChange(false);
-      return;
-    }
-    const rafId = window.requestAnimationFrame(() => {
-      descInputRef.current?.focus();
-      descInputRef.current?.select();
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [editingDesc, tagEditing.onDescribingChange]);
+  const describeWordRef = useRef<HTMLButtonElement | null>(null);
+  const descField = useSchemeTextField({
+    projectId,
+    savedValue: tag.description ?? '',
+    clean: (raw) => raw.trim(),
+    lockedElsewhere: tagEditing.lockedElsewhere,
+    save: (next, previous) =>
+      updateCodingTag(projectId, tag.id, { description: next, previous_description: previous }),
+    fallbackError: 'could not save the description.',
+    onSchemeChange,
+    onSchemeRefusal,
+  });
 
   async function saveName(nextName: string, previousName: string) {
     const checked = validateTagName(dimension, nextName, tag.id);
@@ -1141,49 +1265,6 @@ function TagRow({
     } catch (saveError) {
       if (isSchemeRefusal(saveError)) onSchemeRefusal(projectId);
       throw saveError;
-    }
-  }
-
-  async function commitDesc() {
-    if (savingDescRef.current) return;
-    const typed = descDraft.trim();
-    const current = (tag.description ?? '').trim();
-    const previousDescription = descBaseRef.current;
-    if (typed === current) {
-      descTypingRef.current = false;
-      descBaseRef.current = tag.description ?? '';
-      setDescDraft(tag.description ?? '');
-      setDescError('');
-      setEditingDesc(false);
-      return;
-    }
-    savingDescRef.current = true;
-    setSavingDesc(true);
-    setDescError('');
-    try {
-      const updated = await updateCodingTag(projectId, tag.id, {
-        description: typed || null,
-        previous_description: previousDescription,
-      });
-      descTypingRef.current = false;
-      descBaseRef.current = typed;
-      await onSchemeChange(projectId, updated);
-      setEditingDesc(false);
-    } catch (saveError) {
-      if (saveError instanceof ApiError && saveError.status === 409) {
-        // Keep the field open with the server's current description and preserve what was typed in the message.
-        descTypingRef.current = false;
-        descBaseRef.current = tag.description ?? '';
-        setDescDraft(tag.description ?? '');
-        onSchemeRefusal(projectId);
-        setDescError(conflictDescriptionError(saveError, typed));
-      } else {
-        if (isSchemeRefusal(saveError)) onSchemeRefusal(projectId);
-        setDescError(errorText(saveError, 'could not save the description.'));
-      }
-    } finally {
-      savingDescRef.current = false;
-      setSavingDesc(false);
     }
   }
 
@@ -1249,82 +1330,32 @@ function TagRow({
             />
             {tagEditing.lockedElsewhere ? (
               <span className="live-pill coding-scheme-live-pill">{EDITED_ELSEWHERE}</span>
-            ) : !editingDesc ? (
+            ) : !descField.isOpen ? (
               <button
                 aria-label={tag.description ? `edit description of tag ${tag.name}` : `describe tag ${tag.name}`}
                 className="coding-scheme-describe-btn"
                 disabled={busy}
-                onClick={() => {
-                  const current = tag.description ?? '';
-                  descBaseRef.current = current;
-                  descTypingRef.current = false;
-                  setDescDraft(current);
-                  setDescError('');
-                  setEditingDesc(true);
-                }}
+                onClick={descField.open}
+                ref={describeWordRef}
                 type="button"
               >
                 {tag.description ? 'edit description' : 'describe'}
               </button>
             ) : null}
           </div>
-          {editingDesc ? (
-            <div className="coding-scheme-tag-desc-edit">
-              <div className="coding-scheme-field coding-scheme-field-sm">
-                <input
-                  aria-label={`description of tag ${tag.name}`}
-                  className="coding-scheme-field-input coding-scheme-tag-desc-input"
-                  disabled={savingDesc}
-                  maxLength={DESCRIPTION_MAX}
-                  onBlur={() => {
-                    tagEditing.onDescribingChange(false);
-                    void commitDesc();
-                  }}
-                  onChange={(event) => {
-                    descTypingRef.current = true;
-                    setDescDraft(event.target.value);
-                    if (descError) setDescError('');
-                  }}
-                  onFocus={() => tagEditing.onDescribingChange(true)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      void commitDesc();
-                      return;
-                    }
-                    if (event.key === 'Escape') {
-                      event.preventDefault();
-                      descTypingRef.current = false;
-                      descBaseRef.current = tag.description ?? '';
-                      setDescDraft(tag.description ?? '');
-                      setDescError('');
-                      setEditingDesc(false);
-                    }
-                  }}
-                  placeholder="what this tag means, or when to use it"
-                  ref={descInputRef}
-                  type="text"
-                  value={descDraft}
-                />
-                <button
-                  className="analysis-pill success coding-scheme-field-btn"
-                  disabled={savingDesc}
-                  onClick={() => void commitDesc()}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onPointerDown={(event) => event.preventDefault()}
-                  type="button"
-                >
-                  save
-                </button>
-              </div>
-              {descError ? (
-                <span className="editable-name-error" role="alert">
-                  {descError}
-                </span>
-              ) : null}
-            </div>
+          {descField.isOpen ? (
+            <SchemeTextEdit
+              field={descField}
+              grows
+              label={`description of tag ${tag.name}`}
+              locked={tagEditing.lockedElsewhere}
+              maxLength={DESCRIPTION_MAX}
+              onEditingChange={tagEditing.onDescribingChange}
+              onDone={() => describeWordRef.current?.focus()}
+              placeholder="what this tag means, or when to use it"
+            />
           ) : tag.description ? (
-            <p className="coding-scheme-tag-desc">{tag.description}</p>
+            <p className="coding-scheme-desc">{tag.description}</p>
           ) : null}
         </div>
         <span className="coding-scheme-count">

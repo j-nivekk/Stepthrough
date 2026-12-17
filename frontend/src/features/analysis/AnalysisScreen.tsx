@@ -1,9 +1,9 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { busyElsewhere, busyRunIds } from '../../lib/live';
 import { useLive } from '../live/LiveProvider';
 import { absoluteApiUrl, downloadPathwayTables, getRunPathway, getRunText, setRunPhase } from '../../api';
-import { stepsWithText } from '../../lib/stepText';
+import { findText, indexRunText } from '../../lib/textHits';
 import { screenshotUrl } from '../../lib/screenshots';
 import { DecisionIcon } from '../../components/CandidateCard';
 import { onSelectedText, shouldIgnoreContextMenu } from '../../components/ContextMenu';
@@ -123,6 +123,8 @@ import type { StepHoverProps } from '../../components/CandidateCard';
 import { PathwayPanel } from '../pathway/PathwayPanel';
 import type { PathwayFocusRequest } from '../pathway/PathwayCanvas';
 import { useElementWidth } from './useElementWidth';
+import { useHeightVariable } from './useHeightVariable';
+import { useStepPlace } from './useStepPlace';
 import { useStuck } from './useStuck';
 import { PlaceholderCards } from '../../components/Placeholders';
 import { changeWithTransition, moveCardsWithTransition } from '../../lib/viewTransition';
@@ -134,6 +136,7 @@ import { PhaseNamePopover } from '../../components/PhaseNamePopover';
 import { isPopupStep, popupChange } from '../../components/ScreenChoice';
 import { ReviewCard, ReviewRow } from '../../components/ReviewSteps';
 import { StepNumbersProvider } from '../../components/StepNumbers';
+import { TextHitsProvider } from '../../components/TextHits';
 import { StepScores, type StepScoresAnchor } from '../../components/StepScores';
 import { useCoding } from '../../components/CodingProvider';
 import { buildTagCommandHandler } from '../../lib/codingCommands';
@@ -264,6 +267,7 @@ interface PositionedTimelineSegment extends TimelineSegment {
 }
 
 const TIMELINE_DWELL_VISIBILITY_MS = 500;
+const NO_STEPS: CandidateFrame[] = [];
 /** How to select many steps at once, on what selects them. */
 const RANGE_HINT = 'shift-click a step\'s box, drag across checkboxes, or press shift+x to select a range';
 const PREVIEW_TIMELINE_MIN_WIDTH_PCT: Record<PreviewSizeKey, number> = {
@@ -299,6 +303,23 @@ function positionTimelineSegments(
       },
     ];
   });
+}
+
+const letterWidthCache = new Map<string, number>();
+let letterWidthContext: CanvasRenderingContext2D | null | undefined;
+
+/** Width of a letter in a plain sans-serif face, in em, cached per letter on a lazily created canvas. */
+function measureLetterWidth(letter: string): number {
+  const cached = letterWidthCache.get(letter);
+  if (cached !== undefined) return cached;
+  if (letterWidthContext === undefined) {
+    const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    letterWidthContext = canvas?.getContext('2d') ?? null;
+    if (letterWidthContext) letterWidthContext.font = '100px Helvetica, Arial, sans-serif';
+  }
+  const width = letterWidthContext ? letterWidthContext.measureText(letter).width / 100 : 0.5;
+  letterWidthCache.set(letter, width);
+  return width;
 }
 
 export function AnalysisScreen({
@@ -475,12 +496,14 @@ export function AnalysisScreen({
   const [stepAreaRef, stepAreaWidth] = useElementWidth<HTMLDivElement>();
   // The bar over the steps stays docked right below the pinned menu bar while steps scroll; stuck, it names the run.
   const [toolbarStuckRef, toolbarStuck] = useStuck<HTMLDivElement>(MENUBAR_HEIGHT);
+  const toolbarHeightRef = useHeightVariable<HTMLDivElement>('--steps-bar-height');
   const setStepToolbar = useCallback(
     (node: HTMLDivElement | null) => {
       stepAreaRef(node);
       toolbarStuckRef(node);
+      toolbarHeightRef(node);
     },
-    [stepAreaRef, toolbarStuckRef],
+    [stepAreaRef, toolbarHeightRef, toolbarStuckRef],
   );
   const parameterColumnRef = useRef<HTMLElement | null>(null);
   const openAreasRef = useRef<(() => void) | null>(null);
@@ -665,18 +688,28 @@ export function AnalysisScreen({
     [hiddenSegmentTypes, selectedRun],
   );
   const labelHiddenCount = (selectedRun?.candidates.length ?? 0) - labelVisibleCandidates.length;
-  // Words looked for in the text of the screens leave the steps that have them.
+  // Words looked for in the text of the screens mark hits on the screenshots at once and hide other steps as soon as ready.
   const [textQuery, setTextQuery] = useState('');
+  const [textWanted, setTextWanted] = useState(false); // the field is in use, so that its first key finds the text there
+  const runId = selectedRun?.summary.id;
   const runText = selectedRun?.summary.text;
-  useEffect(() => setTextQuery(''), [selectedRun?.summary.id]);
+  useEffect(() => setTextQuery(''), [runId]);
   const runTextQuery = useQuery({
-    queryKey: ['run-text', selectedRun?.summary.id, runText?.read, runText?.earlier],
-    queryFn: ({ signal }) => getRunText(selectedRun?.summary.id ?? '', signal),
-    enabled: Boolean(selectedRun) && textQuery.trim() !== '',
+    queryKey: ['run-text', runId, runText?.read, runText?.earlier],
+    queryFn: async ({ signal }) => {
+      const id = runId ?? '';
+      return indexRunText(id, await getRunText(id, signal));
+    },
+    enabled: Boolean(selectedRun) && (textWanted || textQuery.trim() !== ''),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    structuralSharing: false,
   });
-  const stepsFound = useMemo(() => stepsWithText(runTextQuery.data, textQuery), [runTextQuery.data, textQuery]);
+  const runTextIndex = runId && runTextQuery.data?.runId === runId ? runTextQuery.data : undefined;
+  const textFound = useMemo(() => findText(runTextIndex, textQuery, measureLetterWidth), [runTextIndex, textQuery]);
+  const deferredFound = useDeferredValue(textFound);
+  const shownFound = runId && deferredFound?.runId === runId ? deferredFound : null;
+  const stepsFound = shownFound?.steps ?? null;
   const foundCandidates = useMemo(
     () => (stepsFound ? labelVisibleCandidates.filter((candidate) => stepsFound.has(candidate.id)) : labelVisibleCandidates),
     [labelVisibleCandidates, stepsFound],
@@ -696,6 +729,17 @@ export function AnalysisScreen({
     }
     return foundCandidates.filter((candidate) => candidateMatchesFilter(candidate, activeCandidateFilter));
   }, [activeCandidateFilter, canReviewCandidates, foundCandidates, selectedRun]);
+  const rememberStepPlace = useStepPlace(
+    reviewModeBarRef,
+    selectedRun?.candidates ?? NO_STEPS,
+    filteredCandidates,
+    shownFound,
+    runId,
+  );
+  function changeTextQuery(value: string) {
+    rememberStepPlace();
+    setTextQuery(value);
+  }
   const stepAspect = recordingAspect(selectedRecordingSummary?.width, selectedRecordingSummary?.height);
   // Fitted (the default): cards fill the width of the page. A size from the slider keeps cards exactly that size.
   const fittedStepGrid = stepLayout.size === null && stepAreaWidth > 0 ? fitStepGrid(stepAreaWidth, stepAspect) : null;
@@ -1808,7 +1852,11 @@ export function AnalysisScreen({
     if (options?.reveal && !candidateMatchesFilter(candidate, activeCandidateFilter)) {
       setActiveCandidateFilter('all');
     }
-    if (options?.reveal && textQuery.trim() && stepsFound && !stepsFound.has(candidate.id)) {
+    if (
+      options?.reveal &&
+      textQuery.trim() &&
+      ((stepsFound && !stepsFound.has(candidate.id)) || (textFound && !textFound.steps.has(candidate.id)))
+    ) {
       setTextQuery('');
     }
     const labelType = candidateLabelType(candidate);
@@ -3621,7 +3669,7 @@ export function AnalysisScreen({
             check: () => (selectedRun.summary.text.read + selectedRun.summary.text.earlier === 0 ? 'the text of this run has not been read: /read text' : null),
             current: () => textQuery || null,
             run: (value: string) => {
-              setTextQuery(value);
+              changeTextQuery(value);
               return value.trim() ? `searching text: ${value.trim()}` : 'cleared text search';
             },
           },
@@ -4401,7 +4449,10 @@ export function AnalysisScreen({
                 </div>
                 <RunTextControl
                   available={ocrAvailable}
-                  onQueryChange={setTextQuery}
+                  onFocusChange={setTextWanted}
+                  focused={textWanted}
+                  found={shownFound ? { steps: foundCandidates.length, of: labelVisibleCandidates.length } : null}
+                  onQueryChange={changeTextQuery}
                   onRead={() => onReadText(selectedRun.summary.id)}
                   onStop={() => onStopReadingText(selectedRun.summary.id)}
                   pending={textPending}
@@ -4464,6 +4515,7 @@ export function AnalysisScreen({
                 onShowInPathway={stepPathwayActions.showInPathway}
                 screens={screenByCandidateId}
               >
+                <TextHitsProvider value={reviewMode === 'steps' ? textFound : null}>
                 {selectedRun.accepted_steps.length > 0 && (
                   <div
                     className={`accepted-strip-shell ${stepLayout.hideAccepted ? 'collapsed' : ''}`}
@@ -4955,12 +5007,12 @@ export function AnalysisScreen({
                   </div>
                 </div>
 
-                {stepsFound ? (
+                {shownFound ? (
                   <div className="candidate-view-bar">
                     <span className="candidate-view-note">
-                      {foundCandidates.length === 0 ? 'no step' : foundCandidates.length} of {labelVisibleCandidates.length}{' '}
-                      {labelVisibleCandidates.length === 1 ? 'step' : 'steps'} with “{textQuery.trim()}” on the screen{' '}
-                      <button className="analysis-task-link subtle" onClick={() => setTextQuery('')} type="button">
+                      {foundCandidates.length} of {labelVisibleCandidates.length}{' '}
+                      {labelVisibleCandidates.length === 1 ? 'step' : 'steps'} with “{shownFound.query}” on the screen{' '}
+                      <button className="analysis-task-link subtle" onClick={() => changeTextQuery('')} type="button">
                         show all
                       </button>
                     </span>
@@ -5107,6 +5159,8 @@ export function AnalysisScreen({
                   <p className="entry-empty-copy candidate-empty-copy">
                     {labelHiddenCount > 0 && labelVisibleCandidates.length === 0
                       ? 'every step in this run has a hidden label.'
+                      : shownFound && foundCandidates.length === 0
+                      ? 'no step has these words on the screen.'
                       : activeCandidateFilter === 'all'
                       ? 'no steps in this run.'
                       : activeCandidateFilter === 'pending'
@@ -5158,6 +5212,7 @@ export function AnalysisScreen({
                     />
                   );
                 })()}
+                </TextHitsProvider>
               </StepNumbersProvider>
             ) : null}
           </section>

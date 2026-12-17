@@ -12,6 +12,7 @@ import { ScreenChoice, screenChoiceSummary } from './ScreenChoice';
 import { useStepNumbers, useStepPathway } from './StepNumbers';
 import { StepCardTags, StepEmptyTagTrigger } from './StepTags';
 import { StepTextDetails } from './StepText';
+import { TextHitCount, TextHits } from './TextHits';
 
 /** Hover intent on a step's screenshot: wait, then the clip plays and "play from here" appears. */
 export interface StepHoverProps {
@@ -407,6 +408,7 @@ export function CandidateCard({
         {...hoverHandlers(hover, liveSlotRef)}
       >
         <img alt={`candidate screenshot at ${candidate.timestamp_tc}`} loading="lazy" src={screenshotUrl(candidate.image_url, imageWidth)} />
+        <TextHits candidateId={candidate.id} />
         <div aria-hidden="true" className="candidate-live-slot" ref={liveSlotRef} />
         <span aria-hidden="true" className="candidate-hover-progress" />
         {hover?.state === 'armed' ? <PlayFromHereButton iconOnly={compact} onClick={hover.onPlayFromHere} /> : null}
@@ -480,6 +482,7 @@ export function CandidateCard({
             </div>
             <div className="candidate-heading-meta">
               <CandidateLabel candidate={candidate} />
+              <TextHitCount candidateId={candidate.id} />
               <StepEmptyTagTrigger candidate={candidate} />
             </div>
           </div>
@@ -714,6 +717,7 @@ export function CandidateRow({
           loading="lazy"
           src={screenshotUrl(candidate.image_url, thumbWidth)}
         />
+        <TextHits candidateId={candidate.id} />
         <span aria-hidden="true" className="candidate-hover-progress" />
         {hover?.state === 'armed' ? <PlayFromHereButton iconOnly onClick={hover.onPlayFromHere} /> : null}
       </div>
@@ -740,6 +744,7 @@ export function CandidateRow({
           ) : null}
         </div>
         <span>{candidate.timestamp_tc}</span>
+        <TextHitCount candidateId={candidate.id} />
       </div>
       <div className="candidate-row-label" role="cell">
         <div className="candidate-row-label-head">

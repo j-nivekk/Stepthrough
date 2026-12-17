@@ -113,6 +113,32 @@ def test_the_text_of_one_step_comes_with_its_places(client, recording, wait_for_
     assert client.get("/candidates/none/text").status_code == 404
 
 
+def test_the_text_of_a_run_comes_with_its_lines_in_compact_form(client, recording, wait_for_run, wait_for_text, fake_reader) -> None:
+    answering(fake_reader, *TEXTS)
+    run = analyse(client, recording, wait_for_run, read=True)
+    wait_for_text(client, run)
+    first, second = list_candidates(run)
+    # an earlier version left ocr_text without a structured reading
+    update_candidate(second["id"], text_state=None, text_reading=None, ocr_text="earlier text")
+    steps = ok(client.get(f"/runs/{run}/text"))["steps"]
+    assert steps[0] == {
+        "candidate_id": first["id"],
+        "state": "read",
+        "text": TEXTS[0],
+        "width": 640,
+        "height": 360,
+        "lines": [["Inbox", 10, 20, 90, 18], ["3", 10, 50, 90, 18], ["unread", 10, 80, 90, 18]],
+    }
+    assert steps[1] == {
+        "candidate_id": second["id"],
+        "state": "earlier",
+        "text": "earlier text",
+        "width": None,
+        "height": None,
+        "lines": [],
+    }
+
+
 def test_text_read_by_an_earlier_version_is_known_and_read_again(client, recording, wait_for_run, wait_for_text, fake_reader) -> None:
     run = analyse(client, recording, wait_for_run, read=False)
     first, second = list_candidates(run)

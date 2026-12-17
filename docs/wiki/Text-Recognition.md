@@ -9,7 +9,9 @@ you add by hand is read too.
 - **text** on a card shows what was read, line by line. In the gallery view it also marks where each line is: point at a
   line to see its place, or at the screenshot to see its line. The text stays open as you go through the steps.
 - **find text** shows only the steps with the words you type, in any order; put words that belong together between
-  quotation marks. Case and accents do not matter.
+  quotation marks. Case and accents do not matter. The words found are marked on the screenshots, and each step says
+  how many hits it has. The field stays in sight while you scroll. Text read by a version before 1.5.0 is found but
+  not marked, until it is read again.
 - The export has the text in `ocr_text`, and each line with its place in `text_lines` (in `steps.json`). It also has the
   text of each screenshot as **PAGE XML**, in `images/page`, for tools made to correct and work with recognised text, such
   as Transkribus and eScriptorium: they open the `images` folder with its text as it is.

@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { formatAnalysisWait, formatWait } from '../src/lib/formatters';
-import { foldText, hasText, runTextNotice, searchWords, stepTextNote, stepsWithText } from '../src/lib/stepText';
-import type { RunText, RunTextDetail } from '../src/types';
+import { foldText, hasText, runTextNotice, searchWords, stepTextNote } from '../src/lib/stepText';
+import type { RunText } from '../src/types';
 
 const text = (changes: Partial<RunText> = {}): RunText => ({ waiting: 0, read: 0, failed: 0, earlier: 0, problem: null, ...changes });
-
-function detail(...texts: Array<string | null>): RunTextDetail {
-  return { summary: text(), steps: texts.map((each, index) => ({ candidate_id: `c${index}`, state: 'read', text: each })) };
-}
 
 test('text is compared without case, accents and extra spaces', () => {
   assert.equal(foldText('  Réglages\n  ÉCRAN '), 'reglages ecran');
@@ -19,19 +15,6 @@ test('words are looked for one by one, and together between quotation marks', ()
   assert.deepEqual(searchWords('cookie  Settings'), ['cookie', 'settings']);
   assert.deepEqual(searchWords('"accept all" “manage options” x'), ['accept all', 'manage options', 'x']);
   assert.deepEqual(searchWords(' "" " '), []);
-});
-
-test('steps with every word are found', () => {
-  const run = detail('Accept all cookies', 'All settings', null, 'cookies: accept them all');
-  assert.deepEqual([...(stepsWithText(run, 'ALL accept') ?? [])], ['c0', 'c3']);
-  assert.deepEqual([...(stepsWithText(run, '"accept all"') ?? [])], ['c0']);
-  assert.deepEqual([...(stepsWithText(run, 'setting') ?? [])], ['c1']);
-  assert.deepEqual([...(stepsWithText(run, 'nowhere') ?? [])], []);
-});
-
-test('nothing looked for, or no text yet, leaves every step', () => {
-  assert.equal(stepsWithText(detail('a'), '  '), null);
-  assert.equal(stepsWithText(undefined, 'a'), null);
 });
 
 test('a run without text offers to read it', () => {
@@ -68,6 +51,7 @@ test('text of an earlier version is said to be, and can be read again', () => {
   const part = runTextNotice(text({ earlier: 5, read: 7 }), 12);
   assert.deepEqual([part.label, part.action?.label], ['text of 5 steps read by an earlier version', 'read again']);
   assert.match(part.title ?? '', /1\.5\.0/);
+  assert.match(part.title ?? '', /not marked on the screenshots/);
 });
 
 test('why text was not read is said as the app writes', () => {
