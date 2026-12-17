@@ -135,6 +135,9 @@ smoke test in it, and only then publishes. It runs for:
 - a version tag such as `v1.5.10` (it publishes the release images and moves `stable`);
 - pull requests that change the app (tests only).
 
+A commit is tested once: when `main` has tested a commit, or is testing it, the build of its release tag waits for that
+result instead of repeating it. It tests the commit itself if `main` did not, or if the tests there did not pass.
+
 **To release:** set the new version in `backend/app/__init__.py`, `backend/pyproject.toml` and
 `frontend/package.json` (a test checks they match), commit, push a tag such as `v1.5.10`, and write the release notes
 on GitHub. `docs/wiki/Server-Deployment-Without-Docker.md` names the latest release in its checkout commands, and

@@ -4,7 +4,8 @@ Each archived release of Stepthrough is a new version of one Zenodo record, so t
 [10.5281/zenodo.24159849](https://doi.org/10.5281/zenodo.24159849), always leads to the newest. The workflow
 [Zenodo deposit](../../.github/workflows/zenodo.yml) prepares that new version from a release tag:
 
-1. It checks that the tag's release build passed and reads its test results from the build's log.
+1. It checks that the tag's release build passed and reads the test results from its log, or from `main`'s build of the
+   same commit when the release build relied on that one.
 2. It starts a new version of the newest record on Zenodo, which reserves the version's own DOI.
 3. It builds the source archive with [make_archive.py](make_archive.py): exactly the files of the tag, plus
    `ARCHIVE_INFO.json` (the version, both DOIs, the commit and the test results) and `SHA256SUMS`. Built again

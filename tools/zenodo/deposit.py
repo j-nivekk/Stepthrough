@@ -6,7 +6,8 @@
 
 Run by .github/workflows/zenodo.yml; see tools/zenodo/README.md. The steps:
 
-1. Check that the tag's release build passed on GitHub and read its test results from its log.
+1. Check that the tag's release build passed on GitHub and read the test results from its log, or from the log of
+   main's build of the same commit when the release build relied on that one.
 2. Carry on with the record's open draft, or start a new version of the newest record, and reserve its DOI.
 3. Build the source archive with that DOI (make_archive.py), and give the draft the version, today's date and a
    version note from the release notes' first sentence.
@@ -147,9 +148,12 @@ def parse_test_log(text: str) -> dict:
     return found
 
 
-def validation_from(run_url: str, log_results: dict, tag: str) -> dict:
+def validation_from(run_url: str, log_results: dict, tag: str, tests_url: str | None = None) -> dict:
+    """``tests_url``: the build that ran the tests, when that was not the release build itself."""
     validation = dict(log_results)
     validation["release_build"] = run_url
+    if tests_url:
+        validation["tests"] = tests_url
     checks = ["the publication of the multi-architecture release images"]
     if "smoke_test" in log_results:
         checks.insert(0, "the authenticated smoke test with text recognition against the runtime image as deployed")
@@ -160,7 +164,8 @@ def validation_from(run_url: str, log_results: dict, tag: str) -> dict:
         b = log_results["backend_docker"]
         checks.insert(0, f"the backend tests inside the Docker test image ({b['passed']} passed, {b['skipped']} skipped)")
     listed = checks[0] if len(checks) == 1 else ", ".join(checks[:-1]) + ("," if len(checks) > 2 else "") + " and " + checks[-1]
-    validation["notes"] = f"The linked workflow records, for {tag}, {listed}."
+    records = "workflows record" if tests_url else "workflow records"
+    validation["notes"] = f"The linked {records}, for {tag}, {listed}."
     return validation
 
 
@@ -175,29 +180,43 @@ class GitHub:
         except ApiError:
             return ""
 
-    def validation(self, tag: str, commit: str) -> dict:
+    def _builds(self, branch: str, commit: str) -> dict | None:
         runs = self.api.call(
             "GET",
             f"repos/{self.repository}/actions/workflows/{RELEASE_WORKFLOW}/runs?"
-            + urllib.parse.urlencode({"branch": tag, "event": "push", "per_page": 30}),
+            + urllib.parse.urlencode({"branch": branch, "event": "push", "head_sha": commit, "per_page": 30}),
         )
-        run = pick_release_run(runs.get("workflow_runs", []), commit)
+        return pick_release_run(runs.get("workflow_runs", []), commit)
+
+    def _test_results(self, run: dict) -> dict | None:
+        """What the test job of this run found; None if it did not run there."""
+        jobs = self.api.call("GET", f"repos/{self.repository}/actions/runs/{run['id']}/jobs").get("jobs", [])
+        job = next((job for job in jobs if job.get("name") == RELEASE_TEST_JOB), None)
+        if not job or job.get("conclusion") == "skipped":
+            return None
+        try:  # the counts are welcome, not required: the run's success is what counts
+            link = self.api.call("GET", f"repos/{self.repository}/actions/jobs/{job['id']}/logs", redirect=False)
+            location = link.get("location") if isinstance(link, dict) else None
+            if location:  # a short-lived link to storage elsewhere, which must not get the token
+                log = Api("", None).call("GET", location)
+                return parse_test_log(log if isinstance(log, str) else "")
+        except ApiError as error:
+            print(f"could not read the test results from the log of {run['html_url']}: {error}")
+        return {}
+
+    def validation(self, tag: str, commit: str) -> dict:
+        run = self._builds(tag, commit)
         if not run:
             raise Stop(f"no passing release build ({RELEASE_WORKFLOW}) for {tag} at {commit[:7]}: wait for it, or fix it")
-        jobs = self.api.call("GET", f"repos/{self.repository}/actions/runs/{run['id']}/jobs").get("jobs", [])
-        log_results: dict = {}
-        for job in jobs:
-            if job.get("name") != RELEASE_TEST_JOB:
-                continue
-            try:  # the counts are welcome, not required: the run's success is what counts
-                link = self.api.call("GET", f"repos/{self.repository}/actions/jobs/{job['id']}/logs", redirect=False)
-                location = link.get("location") if isinstance(link, dict) else None
-                if location:  # a short-lived link to storage elsewhere, which must not get the token
-                    log = Api("", None).call("GET", location)
-                    log_results = parse_test_log(log if isinstance(log, str) else "")
-            except ApiError as error:
-                print(f"could not read the test results from the release build's log: {error}")
-        return validation_from(run["html_url"], log_results, tag)
+        results = self._test_results(run)
+        if results is not None:
+            return validation_from(run["html_url"], results, tag)
+        # The release build does not repeat the tests that main's build of the same commit passed (docker.yml).
+        tested = self._builds("main", commit)
+        results = self._test_results(tested) if tested else None
+        if results is None:
+            return validation_from(run["html_url"], {}, tag)
+        return validation_from(run["html_url"], results, tag, tested["html_url"])
 
 
 # --- The version note ------------------------------------------------------------------------------------------------

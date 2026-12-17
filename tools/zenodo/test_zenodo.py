@@ -15,9 +15,11 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.parse
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import deposit as dep  # noqa: E402
@@ -425,6 +427,55 @@ class NoteAndLogTests(unittest.TestCase):
         ]
         self.assertEqual(dep.pick_release_run(runs, "abc")["id"], 4)
         self.assertIsNone(dep.pick_release_run(runs[:1], "abc"))
+
+
+class ReleaseTestsTests(unittest.TestCase):
+    """Where the test results come from: the release build, or main's build of the same commit."""
+
+    LOG = "x 583 passed, 4 skipped, 4 warnings in 250.16s (0:04:10)\nx all checks passed\n"
+
+    def validation(self, builds: dict[str, list[dict]]) -> dict:
+        """``builds``: for each branch or tag its runs, each with the conclusion of its test job."""
+        github = dep.GitHub("someone/something", None)
+        runs = {run["id"]: run for found in builds.values() for run in found}
+
+        def call(method, path, **_):
+            if "/workflows/" in path:
+                query = dict(urllib.parse.parse_qsl(path.partition("?")[2]))
+                self.assertEqual((query["event"], query["head_sha"]), ("push", "abc"))
+                return {"workflow_runs": builds.get(query["branch"], [])}
+            number = int(path.split("/")[-2])
+            if path.endswith("/logs"):
+                return {"location": f"https://logs.invalid/{number}"}
+            return {"jobs": [{"id": number, "name": dep.RELEASE_TEST_JOB, "conclusion": runs[number]["tests"]}]}
+
+        with mock.patch.object(dep.Api, "call", lambda api, method, path, **options:
+                               self.LOG if path.startswith("https://logs.invalid/") else call(method, path, **options)):
+            return github.validation("v1.5.11", "abc")
+
+    @staticmethod
+    def run_of(number: int, tests: str, conclusion: str = "success") -> dict:
+        return {"id": number, "head_sha": "abc", "conclusion": conclusion, "tests": tests,
+                "html_url": f"https://example.invalid/run/{number}"}
+
+    def test_from_the_release_build_when_it_ran_them(self):
+        found = self.validation({"v1.5.11": [self.run_of(1, "success")], "main": [self.run_of(2, "success")]})
+        self.assertEqual(found["release_build"], "https://example.invalid/run/1")
+        self.assertEqual(found["backend_docker"], {"passed": 583, "skipped": 4})
+        self.assertNotIn("tests", found)
+        self.assertIn("The linked workflow records", found["notes"])
+
+    def test_from_mains_build_when_the_release_build_relied_on_it(self):
+        found = self.validation({"v1.5.11": [self.run_of(1, "skipped")], "main": [self.run_of(2, "success")]})
+        self.assertEqual(found["release_build"], "https://example.invalid/run/1")
+        self.assertEqual(found["tests"], "https://example.invalid/run/2")
+        self.assertEqual(found["backend_docker"], {"passed": 583, "skipped": 4})
+        self.assertIn("The linked workflows record", found["notes"])
+
+    def test_without_either_only_the_release_build_is_named(self):
+        for main in ([], [self.run_of(2, "success", "failure")]):
+            found = self.validation({"v1.5.11": [self.run_of(1, "skipped")], "main": main})
+            self.assertEqual(sorted(found), ["notes", "release_build"])
 
 
 if __name__ == "__main__":

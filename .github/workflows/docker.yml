@@ -5,6 +5,10 @@
 #   push a tag such as v1.0.0    -> :1.0.0, :1.0 and :stable
 #   pull requests                -> test only, nothing published
 #
+# A commit is tested once. A release tag usually points at a commit that `main` has just tested, or is testing, so its
+# build looks for that test first, waits for it if needed, and goes on to publish when it passed. Without such a test,
+# or when it did not pass, the tag's build runs the tests itself.
+#
 # Each tag is published with `-ocr` behind it too, as the same image: text recognition used to come in an image of its
 # own (until 1.4.5), and a server that follows `stable-ocr` must go on getting updates.
 #
@@ -60,8 +64,52 @@ env:
   IMAGE: ghcr.io/j-nivekk/stepthrough
 
 jobs:
+  # Only for release tags. Any doubt (no run on main, a failed or cancelled one, no answer) means testing here.
+  tested:
+    name: Look for this commit's tests on main
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+    outputs:
+      on_main: ${{ steps.look.outputs.on_main }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_JOB: Test the image
+        run: |
+          set +e
+          api="repos/$GITHUB_REPOSITORY/actions"
+          found=""
+          for try in $(seq 120); do
+            run=$(gh api "$api/workflows/docker.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push" \
+              --jq '.workflow_runs[0] // empty | "\(.id) \(.status)"')
+            if ! [[ "$run" =~ ^[0-9]+\ [a-z_]+$ ]]; then  # none yet, or an error instead of an answer
+              # Pushed together with the tag, main's run can take a moment to appear.
+              if [ "$try" -ge 5 ]; then break; fi
+            else
+              job=$(gh api "$api/runs/${run% *}/jobs" \
+                --jq '.jobs[] | select(.name == env.TEST_JOB) | "\(.conclusion) \(.html_url)"')
+              if [ "${job% *}" = "success" ]; then found="${job#* }"; break; fi
+              if [ "${run#* }" = "completed" ]; then break; fi
+              if [ -n "$job" ] && [ "${job% *}" != "null" ]; then break; fi
+            fi
+            sleep 15
+          done
+          if [ -n "$found" ]; then
+            echo "on_main=true" >> "$GITHUB_OUTPUT"
+            echo "This commit was tested on main, text recognition included: [test results]($found)." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No passed test of this commit on main, so it is tested here." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
+
   test:
     name: Test the image
+    needs: [tested]
+    if: ${{ !cancelled() && needs.tested.outputs.on_main != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -108,8 +156,10 @@ jobs:
 
   publish:
     name: Publish the image
-    needs: [test]
-    if: github.event_name == 'push'
+    needs: [tested, test]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push'
+      && (needs.test.result == 'success' || needs.tested.outputs.on_main == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
