@@ -1,9 +1,9 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { busyElsewhere, busyRunIds } from '../../lib/live';
 import { useLive } from '../live/LiveProvider';
-import { absoluteApiUrl, getRunPathway, getRunText, setRunPhase } from '../../api';
-import { EARLIER_TEXT, stepsWithText } from '../../lib/stepText';
+import { absoluteApiUrl, downloadPathwayTables, getRunPathway, getRunText, setRunPhase } from '../../api';
+import { findText, indexRunText } from '../../lib/textHits';
 import { screenshotUrl } from '../../lib/screenshots';
 import { DecisionIcon } from '../../components/CandidateCard';
 import { onSelectedText, shouldIgnoreContextMenu } from '../../components/ContextMenu';
@@ -65,12 +65,14 @@ import {
   formatPlaybackTimestamp,
   isCommandBarInput,
   isEditableElement,
+  isInsideDialog,
   joinFilename,
   jumpToAnchor,
-  normalizeZipFilename,
   splitFilename,
   clampInteger,
 } from '../../lib/utils';
+import { formatExportMessage, type ExportPartsSelection } from '../../lib/exportChoice';
+import { ExportMenu } from '../../components/ExportMenu';
 import { clickSelection, invertSelection, keepShown, selectionState } from '../../lib/stepSelection';
 import type {
   AnalysisMetadata,
@@ -121,6 +123,8 @@ import type { StepHoverProps } from '../../components/CandidateCard';
 import { PathwayPanel } from '../pathway/PathwayPanel';
 import type { PathwayFocusRequest } from '../pathway/PathwayCanvas';
 import { useElementWidth } from './useElementWidth';
+import { useHeightVariable } from './useHeightVariable';
+import { useStepPlace } from './useStepPlace';
 import { useStuck } from './useStuck';
 import { PlaceholderCards } from '../../components/Placeholders';
 import { changeWithTransition, moveCardsWithTransition } from '../../lib/viewTransition';
@@ -132,6 +136,10 @@ import { PhaseNamePopover } from '../../components/PhaseNamePopover';
 import { isPopupStep, popupChange } from '../../components/ScreenChoice';
 import { ReviewCard, ReviewRow } from '../../components/ReviewSteps';
 import { StepNumbersProvider } from '../../components/StepNumbers';
+import { TextHitsProvider } from '../../components/TextHits';
+import { StepScores, type StepScoresAnchor } from '../../components/StepScores';
+import { useCoding } from '../../components/CodingProvider';
+import { buildTagCommandHandler } from '../../lib/codingCommands';
 import type { StepMenuContext } from '../../lib/stepMenu';
 import { candidateNumber, returnLinks, reviewNumbers, START } from '../../lib/stepNumbers';
 import { useStable } from '../../lib/useStable';
@@ -140,7 +148,6 @@ import { rememberStep, stepToReturnTo } from '../../lib/lastStep';
 
 
 export interface AnalysisScreenProps {
-  acceptedStepSimilarityLinks: Map<string, SimilarLink>;
   analysisMetadata: AnalysisMetadata | null;
   abortRunPending: boolean;
   activeProject: Project | null;
@@ -154,6 +161,7 @@ export interface AnalysisScreenProps {
   createManualRunPending: boolean;
   createRunPending: boolean;
   duplicateRunPending: boolean;
+  exportParts: ExportPartsSelection;
   exportRunPending: boolean;
   healthMessage: string | null;
   healthWarning: boolean;
@@ -174,6 +182,9 @@ export interface AnalysisScreenProps {
   uploads: ImportQueueItem[];
   onCancelUpload: (localId: string) => void;
   onDeleteSelectedRuns: (runIds: string[]) => Promise<string[] | null>;
+  onChangeExportParts: (next: ExportPartsSelection) => void;
+  onDownloadCodebook: () => Promise<void> | void;
+  onDownloadPathwayTables: (runId: string, mode: ExportMode) => Promise<void> | void;
   onDuplicateRun: (runId: string) => Promise<void>;
   onExportRun: (runId: string, mode: ExportMode, downloadName?: string) => Promise<number>;
   onExportTaskRuns: (runIds: string[]) => Promise<{ exported: number; failed: number }>;
@@ -255,6 +266,7 @@ interface PositionedTimelineSegment extends TimelineSegment {
 }
 
 const TIMELINE_DWELL_VISIBILITY_MS = 500;
+const NO_STEPS: CandidateFrame[] = [];
 /** How to select many steps at once, on what selects them. */
 const RANGE_HINT = 'shift-click a step\'s box, drag across checkboxes, or press shift+x to select a range';
 const PREVIEW_TIMELINE_MIN_WIDTH_PCT: Record<PreviewSizeKey, number> = {
@@ -292,8 +304,24 @@ function positionTimelineSegments(
   });
 }
 
+const letterWidthCache = new Map<string, number>();
+let letterWidthContext: CanvasRenderingContext2D | null | undefined;
+
+/** Width of a letter in a plain sans-serif face, in em, cached per letter on a lazily created canvas. */
+function measureLetterWidth(letter: string): number {
+  const cached = letterWidthCache.get(letter);
+  if (cached !== undefined) return cached;
+  if (letterWidthContext === undefined) {
+    const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    letterWidthContext = canvas?.getContext('2d') ?? null;
+    if (letterWidthContext) letterWidthContext.font = '100px Helvetica, Arial, sans-serif';
+  }
+  const width = letterWidthContext ? letterWidthContext.measureText(letter).width / 100 : 0.5;
+  letterWidthCache.set(letter, width);
+  return width;
+}
+
 export function AnalysisScreen({
-  acceptedStepSimilarityLinks,
   analysisMetadata,
   abortRunPending,
   activeProject,
@@ -307,6 +335,7 @@ export function AnalysisScreen({
   createManualRunPending,
   createRunPending,
   duplicateRunPending,
+  exportParts,
   exportRunPending,
   healthMessage,
   healthWarning,
@@ -321,6 +350,9 @@ export function AnalysisScreen({
   uploads,
   onCancelUpload,
   onDeleteSelectedRuns,
+  onChangeExportParts,
+  onDownloadCodebook,
+  onDownloadPathwayTables,
   onDuplicateRun,
   onExportRun,
   onExportTaskRuns,
@@ -369,6 +401,7 @@ export function AnalysisScreen({
   settingsFeedback,
   showPresetText,
 }: AnalysisScreenProps) {
+  const coding = useCoding();
   const [expandedTaskRunId, setExpandedTaskRunId] = useState<string | null>(null);
   const [selectedTaskRunIds, setSelectedTaskRunIds] = useState<string[]>([]);
   const [taskFilter, setTaskFilter] = useState<AnalysisTaskFilter>('all');
@@ -401,11 +434,18 @@ export function AnalysisScreen({
   }, []);
   const [phaseNaming, setPhaseNaming] = useState<{ first: CandidateFrame; last: CandidateFrame; x: number; y: number; problem?: string } | null>(null);
   const closePhaseNaming = useCallback(() => setPhaseNaming(null), []);
+  const [scoresPopover, setScoresPopover] = useState<{
+    id: string;
+    anchor: StepScoresAnchor;
+    returnFocusTo: HTMLElement | null;
+  } | null>(null);
+  const closeScoresPopover = useCallback(() => setScoresPopover(null), []);
   const queryClient = useQueryClient();
   const [queuedManualMarkItems, setQueuedManualMarkItems] = useState<PendingManualMark[]>([]);
   const [manualCapturePulseToken, setManualCapturePulseToken] = useState(0);
   const [expandedAnnotationCandidateId, setExpandedAnnotationCandidateId] = useState<string | null>(null);
   const [exportNameDraft, setExportNameDraft] = useState('');
+  const [pendingExportMenuRunId, setPendingExportMenuRunId] = useState<string | null>(null);
   const [presetImportDraft, setPresetImportDraft] = useState('');
   const [presetImportError, setPresetImportError] = useState('');
   const [previewPlaybackMs, setPreviewPlaybackMs] = useState(0);
@@ -430,12 +470,6 @@ export function AnalysisScreen({
     candidate: CandidateFrame | null;
     dragging: boolean;
   } | null>(null);
-  const [acceptedStripPanning, setAcceptedStripPanning] = useState(false);
-  const acceptedStripDragRef = useRef<{
-    startX: number;
-    startScroll: number;
-    moved: boolean;
-  } | null>(null);
   const paintSelectRef = useRef<{
     mode: 'select' | 'deselect';
     dragged: boolean;
@@ -454,12 +488,14 @@ export function AnalysisScreen({
   const [stepAreaRef, stepAreaWidth] = useElementWidth<HTMLDivElement>();
   // The bar over the steps stays docked right below the pinned menu bar while steps scroll; stuck, it names the run.
   const [toolbarStuckRef, toolbarStuck] = useStuck<HTMLDivElement>(MENUBAR_HEIGHT);
+  const toolbarHeightRef = useHeightVariable<HTMLDivElement>('--steps-bar-height');
   const setStepToolbar = useCallback(
     (node: HTMLDivElement | null) => {
       stepAreaRef(node);
       toolbarStuckRef(node);
+      toolbarHeightRef(node);
     },
-    [stepAreaRef, toolbarStuckRef],
+    [stepAreaRef, toolbarHeightRef, toolbarStuckRef],
   );
   const parameterColumnRef = useRef<HTMLElement | null>(null);
   const openAreasRef = useRef<(() => void) | null>(null);
@@ -512,6 +548,32 @@ export function AnalysisScreen({
   );
   // The pathway takes the place of the whole step review, so its shortcuts are off while it shows.
   const showPathway = canReviewCandidates && isCompletedReview && reviewMode === 'pathway';
+  // Close the temporary scores popover whenever another step becomes active or the view changes.
+  useEffect(() => {
+    setScoresPopover(null);
+  }, [activeCandidateId, selectedRunId, showPathway, activeProject?.id, stepLayout.view]);
+  const stepAnchorElement = useCallback(
+    (candidateId: string, preferTagTrigger = false): HTMLElement | null => {
+      if (stepLayout.view === 'gallery') {
+        return (
+          (preferTagTrigger ? document.querySelector<HTMLElement>('.candidate-gallery-inspector [data-tag-trigger]') : null) ??
+          document.querySelector<HTMLElement>('.candidate-gallery-inspector')
+        );
+      }
+      return (
+        (preferTagTrigger ? document.querySelector<HTMLElement>(`#candidate-${CSS.escape(candidateId)} [data-tag-trigger]`) : null) ??
+        document.getElementById(`candidate-${candidateId}`)
+      );
+    },
+    [stepLayout.view],
+  );
+  const openScoresPopover = useCallback((candidateId: string, anchor: StepScoresAnchor) => {
+    const stepElement = document.getElementById(`candidate-${candidateId}`);
+    const returnFocusTo =
+      stepElement ??
+      (anchor instanceof HTMLElement ? anchor : document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setScoresPopover({ id: candidateId, anchor, returnFocusTo });
+  }, []);
   // What changed in this version is in the steps of a finished run: the tour of it opens there, once per browser, for
   // someone who knew the app before (WhatsNewTour).
   const [whatsNew, setWhatsNew] = useState(false);
@@ -618,18 +680,28 @@ export function AnalysisScreen({
     [hiddenSegmentTypes, selectedRun],
   );
   const labelHiddenCount = (selectedRun?.candidates.length ?? 0) - labelVisibleCandidates.length;
-  // Words looked for in the text of the screens leave the steps that have them.
+  // Words looked for in the text of the screens mark hits on the screenshots at once and hide other steps as soon as ready.
   const [textQuery, setTextQuery] = useState('');
+  const [textWanted, setTextWanted] = useState(false); // the field is in use, so that its first key finds the text there
+  const runId = selectedRun?.summary.id;
   const runText = selectedRun?.summary.text;
-  useEffect(() => setTextQuery(''), [selectedRun?.summary.id]);
+  useEffect(() => setTextQuery(''), [runId]);
   const runTextQuery = useQuery({
-    queryKey: ['run-text', selectedRun?.summary.id, runText?.read, runText?.earlier],
-    queryFn: ({ signal }) => getRunText(selectedRun?.summary.id ?? '', signal),
-    enabled: Boolean(selectedRun) && textQuery.trim() !== '',
+    queryKey: ['run-text', runId, runText?.read, runText?.earlier],
+    queryFn: async ({ signal }) => {
+      const id = runId ?? '';
+      return indexRunText(id, await getRunText(id, signal));
+    },
+    enabled: Boolean(selectedRun) && (textWanted || textQuery.trim() !== ''),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    structuralSharing: false,
   });
-  const stepsFound = useMemo(() => stepsWithText(runTextQuery.data, textQuery), [runTextQuery.data, textQuery]);
+  const runTextIndex = runId && runTextQuery.data?.runId === runId ? runTextQuery.data : undefined;
+  const textFound = useMemo(() => findText(runTextIndex, textQuery, measureLetterWidth), [runTextIndex, textQuery]);
+  const deferredFound = useDeferredValue(textFound);
+  const shownFound = runId && deferredFound?.runId === runId ? deferredFound : null;
+  const stepsFound = shownFound?.steps ?? null;
   const foundCandidates = useMemo(
     () => (stepsFound ? labelVisibleCandidates.filter((candidate) => stepsFound.has(candidate.id)) : labelVisibleCandidates),
     [labelVisibleCandidates, stepsFound],
@@ -649,6 +721,17 @@ export function AnalysisScreen({
     }
     return foundCandidates.filter((candidate) => candidateMatchesFilter(candidate, activeCandidateFilter));
   }, [activeCandidateFilter, canReviewCandidates, foundCandidates, selectedRun]);
+  const rememberStepPlace = useStepPlace(
+    reviewModeBarRef,
+    selectedRun?.candidates ?? NO_STEPS,
+    filteredCandidates,
+    shownFound,
+    runId,
+  );
+  function changeTextQuery(value: string) {
+    rememberStepPlace();
+    setTextQuery(value);
+  }
   const stepAspect = recordingAspect(selectedRecordingSummary?.width, selectedRecordingSummary?.height);
   // Fitted (the default): cards fill the width of the page. A size from the slider keeps cards exactly that size.
   const fittedStepGrid = stepLayout.size === null && stepAreaWidth > 0 ? fitStepGrid(stepAreaWidth, stepAspect) : null;
@@ -821,7 +904,6 @@ export function AnalysisScreen({
     }
     return 'exported';
   }, [selectedRun, taskClockMs]);
-  const resolvedExportFilenamePreview = normalizeZipFilename(exportNameDraft);
 
   useEffect(() => {
     if (!expandedTaskRunId) {
@@ -864,9 +946,30 @@ export function AnalysisScreen({
     setBulkCandidatePending(false);
   }, [canReviewCandidates, selectedRun?.summary.id]);
 
+  // Forget a pending export menu if the user switches projects or selects another run before it loads.
+  useEffect(() => {
+    setPendingExportMenuRunId(null);
+  }, [activeProject?.id]);
+
+  useEffect(() => {
+    setPendingExportMenuRunId((current) => (current && current !== selectedRunId ? null : current));
+  }, [selectedRunId]);
+
+  // The export menu belongs to the run it was opened for. Only a change of run closes it: were the pending run among the
+  // dependencies, the menu that the next effect opens would close again at once.
   useEffect(() => {
     setOpenPopover((current) => (current === 'export' ? null : current));
   }, [selectedRun?.summary.id]);
+
+  // Open the export menu once a task chosen via "choose…" finishes loading (or forget it if it cannot be exported).
+  useEffect(() => {
+    if (!pendingExportMenuRunId || !selectedRun || selectedRunStale) return;
+    if (selectedRun.summary.id !== pendingExportMenuRunId) return;
+    setPendingExportMenuRunId(null);
+    if (selectedRun.summary.status === 'completed' && selectedRun.candidates.length > 0) {
+      setOpenPopover('export');
+    }
+  }, [pendingExportMenuRunId, selectedRun, selectedRunStale]);
 
   useEffect(() => {
     setQueuedManualMarkItems((current) => current.filter((mark) => mark.runId === selectedRunId));
@@ -891,7 +994,7 @@ export function AnalysisScreen({
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !isCommandBarInput(event.target)) {
+      if (openPopover !== 'export' && event.key === 'Escape' && !isCommandBarInput(event.target)) {
         event.stopPropagation();
         setOpenPopover(null);
       }
@@ -1151,7 +1254,7 @@ export function AnalysisScreen({
     }
 
     function handleReviewKeydown(event: KeyboardEvent) {
-      if (isEditableElement(event.target)) {
+      if (isEditableElement(event.target) || isInsideDialog(event.target) || openPopover === 'export' || scoresPopover !== null) {
         return;
       }
       // the steps of the run left a moment ago, while the next one loads
@@ -1217,12 +1320,20 @@ export function AnalysisScreen({
       } else if (lowerKey === 'p') {
         event.preventDefault();
         handlePlayFromHere(activeCandidate);
+      } else if (lowerKey === 't' && !event.repeat) {
+        event.preventDefault();
+        const targetIds = selectedShownCandidateIds.length > 0 ? selectedShownCandidateIds : [activeCandidate.id];
+        const anchor =
+          selectedShownCandidateIds.length > 0
+            ? document.querySelector<HTMLElement>('[data-bulk-tags]')
+            : stepAnchorElement(activeCandidate.id, true);
+        coding.openTagPopover(targetIds, anchor);
       }
     }
 
     window.addEventListener('keydown', handleReviewKeydown);
     return () => window.removeEventListener('keydown', handleReviewKeydown);
-  }, [activeCandidate, canReviewCandidates, filteredCandidates, previewMatchesSelectedRun, selectedCandidateIds.length, selectedRun?.summary.id, selectedRunStale, selectedShownCandidateIds, showPathway, stepLayout.view]);
+  }, [activeCandidate, canReviewCandidates, coding, filteredCandidates, openPopover, previewMatchesSelectedRun, scoresPopover, selectedCandidateIds.length, selectedRun?.summary.id, selectedRunStale, selectedShownCandidateIds, showPathway, stepAnchorElement]);
 
   useEffect(() => {
     if (!previewVideoUrl) {
@@ -1230,7 +1341,16 @@ export function AnalysisScreen({
     }
 
     function handleManualTagKeydown(event: KeyboardEvent) {
-      if (isEditableElement(event.target) || event.metaKey || event.ctrlKey || event.altKey || event.repeat) {
+      if (
+        isEditableElement(event.target) ||
+        isInsideDialog(event.target) ||
+        openPopover === 'export' ||
+        scoresPopover !== null ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.repeat
+      ) {
         return;
       }
       if (event.key.toLowerCase() !== 'k') {
@@ -1242,7 +1362,7 @@ export function AnalysisScreen({
 
     window.addEventListener('keydown', handleManualTagKeydown);
     return () => window.removeEventListener('keydown', handleManualTagKeydown);
-  }, [canAddManualCandidate, previewVideoUrl, previewPlaybackMs, selectedRun?.summary.id]);
+  }, [canAddManualCandidate, openPopover, previewVideoUrl, previewPlaybackMs, scoresPopover, selectedRun?.summary.id]);
 
   useEffect(() => {
     if (!previewVideoUrl) return;
@@ -1251,6 +1371,13 @@ export function AnalysisScreen({
       if (isEditableElement(event.target)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === ' ') {
+        // Let Space toggle a focused checkbox or activate a focused button/disclosure instead of play/pausing video.
+        if (
+          event.target instanceof Element &&
+          event.target.closest('button, input[type="checkbox"], input[type="radio"], summary, [role="checkbox"], [role="switch"]')
+        ) {
+          return;
+        }
         event.preventDefault();
         const video = previewVideoRef.current;
         if (video) {
@@ -1446,12 +1573,27 @@ export function AnalysisScreen({
     );
   }
 
-  async function handleSelectedRunExport(mode: ExportMode): Promise<number | null> {
+  function openExportMenuForOpenRun() {
+    if (!selectedRun || selectedRunStale || !canExportAll) return;
+    setOpenPopover('export');
+  }
+
+  function handleChooseExportForTask(recordingId: string, runId: string) {
+    setComparison(null);
+    if (selectedRun?.summary.id === runId && !selectedRunStale && selectedRun.summary.status === 'completed') {
+      openExportMenuForOpenRun();
+      return;
+    }
+    setPendingExportMenuRunId(runId);
+    onSelectRun(recordingId, runId);
+  }
+
+  async function handleSelectedRunExport(mode: ExportMode, closeAfter = true): Promise<number | null> {
     if (!selectedRun) {
       return null;
     }
     const count = await onExportRun(selectedRun.summary.id, mode, exportNameDraft);
-    closePopover();
+    if (closeAfter) closePopover();
     return count;
   }
 
@@ -1702,7 +1844,11 @@ export function AnalysisScreen({
     if (options?.reveal && !candidateMatchesFilter(candidate, activeCandidateFilter)) {
       setActiveCandidateFilter('all');
     }
-    if (options?.reveal && textQuery.trim() && stepsFound && !stepsFound.has(candidate.id)) {
+    if (
+      options?.reveal &&
+      textQuery.trim() &&
+      ((stepsFound && !stepsFound.has(candidate.id)) || (textFound && !textFound.steps.has(candidate.id)))
+    ) {
       setTextQuery('');
     }
     const labelType = candidateLabelType(candidate);
@@ -1783,11 +1929,21 @@ export function AnalysisScreen({
     clipLeave: hoverClips.leave,
     playFromHere: handlePlayFromHere,
   });
+  const stepPathwayActions = useStable({
+    showInPathway: (candidateId: string) => handleShowInPathway(candidateId, 'step'),
+  });
   const selectedShown = new Set(selectedShownCandidateIds);
   const taskActions = useStable({
     onAbortRun,
+    onChooseExport: handleChooseExportForTask,
     onCompareRuns: handleCompareRuns,
     onDeleteRun: handleDeleteRun,
+    onDownloadCodebook: () => {
+      void onDownloadCodebook();
+    },
+    onDownloadPathwayTables: (runId: string, mode: ExportMode) => {
+      void onDownloadPathwayTables(runId, mode);
+    },
     onDuplicateRun,
     onRenameRun,
     onDeleteSelectedTasks: () => void handleDeleteSelectedTasks(),
@@ -1868,6 +2024,7 @@ export function AnalysisScreen({
         },
         playFromHere: handlePlayFromHere,
         openScreenshot: (candidate) => window.open(screenshotUrl(candidate.image_url), '_blank', 'noopener'),
+        openScores: (candidate) => openScoresPopover(candidate.id, at),
         annotate: (candidate) => {
           if (stepLayout.view === 'grid') handleToggleCandidateAnnotation(candidate.id);
           else {
@@ -1875,6 +2032,7 @@ export function AnalysisScreen({
             window.setTimeout(() => document.querySelector<HTMLElement>(field)?.focus(), 0);
           }
         },
+        editTags: (candidates) => coding.openTagPopover(candidates.map((candidate) => candidate.id), at),
         jumpTo: (targetId) => activateCandidate(targetId.slice('candidate-'.length), { reveal: true }),
         toggleSelection: toggleCandidateSelection,
         invertSelection: () => setSelectedCandidateIds(invertSelection(selectedCandidateIds, shownCandidateIds)),
@@ -2960,23 +3118,54 @@ export function AnalysisScreen({
           };
         }
         if (!exported) return { problem: 'no completed runs to export' };
-        return `exported ${runs(exported)}`;
+        return formatExportMessage(`exported ${runs(exported)}`, exportParts);
       },
     } : undefined,
     export: canExportAll && !selectedRunStale && !comparison ? {
       check: (value) => {
         if (exportRunPending || bulkExportPending) return 'an export is in progress';
+        if (value === 'choose') return null;
         return value === 'accepted' && !canExportAccepted ? 'no step is accepted yet' : null;
       },
       run: async (value) => {
+        if (value === 'choose') {
+          openExportMenuForOpenRun();
+          return 'opened the export menu';
+        }
         const mode: ExportMode = value === 'accepted' ? 'accepted' : 'all';
         try {
           const count = await handleSelectedRunExport(mode);
           if (count === null) return { problem: 'no run is open' };
           const steps = `${count} ${count === 1 ? 'step' : 'steps'}`;
-          return mode === 'accepted' ? `exported ${count} accepted ${count === 1 ? 'step' : 'steps'}` : `exported all ${steps}`;
+          const base = mode === 'accepted' ? `exported ${count} accepted ${count === 1 ? 'step' : 'steps'}` : `exported all ${steps}`;
+          return formatExportMessage(base, exportParts);
         } catch (error) {
           return { problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not export the steps' };
+        }
+      },
+    } : undefined,
+    download: canExportAll && !selectedRunStale && !comparison && selectedRun && !showPathway ? {
+      choices: () => [
+        { value: 'csv', note: canExportAccepted ? 'screens, moves and phases' : 'accept at least one step first' },
+        { value: 'png', note: 'open the pathway first', suggest: false },
+        { value: 'svg', note: 'open the pathway first', suggest: false },
+      ],
+      check: (value) =>
+        value === 'csv'
+          ? canExportAccepted
+            ? null
+            : 'accept at least one step first'
+          : 'open the pathway to export its figure',
+      run: async (value) => {
+        if (value !== 'csv') return { problem: 'open the pathway to export its figure' };
+        if (!canExportAccepted) return { problem: 'accept at least one step first' };
+        try {
+          await downloadPathwayTables(selectedRun.summary.id, 'accepted');
+          return 'downloaded the pathway tables';
+        } catch (error) {
+          return {
+            problem: error instanceof Error ? error.message.toLocaleLowerCase() : 'could not download the pathway tables',
+          };
         }
       },
     } : undefined,
@@ -3472,7 +3661,7 @@ export function AnalysisScreen({
             check: () => (selectedRun.summary.text.read + selectedRun.summary.text.earlier === 0 ? 'the text of this run has not been read: /read text' : null),
             current: () => textQuery || null,
             run: (value: string) => {
-              setTextQuery(value);
+              changeTextQuery(value);
               return value.trim() ? `searching text: ${value.trim()}` : 'cleared text search';
             },
           },
@@ -3494,6 +3683,37 @@ export function AnalysisScreen({
                 return `annotated ${stepName(step)}`;
               }),
           },
+          ...(() => {
+            const byId = new Map(selectedRun.candidates.map((step) => [step.id, step]));
+            const selected = selectedShownCandidateIds
+              .map((id) => byId.get(id))
+              .filter((step): step is CandidateFrame => Boolean(step));
+            const tagCtx = {
+              scheme: coding.scheme,
+              selected,
+              active: activeCandidate,
+              stepName,
+              preview: previewCommandSteps,
+              tagSteps: coding.tagSteps,
+              openTagPopover: (candidateIds: string[]) => {
+                const anchorId = activeCandidate?.id ?? candidateIds[0];
+                coding.openTagPopover(candidateIds, anchorId ? stepAnchorElement(anchorId, true) : null);
+              },
+            };
+            return {
+              tag: buildTagCommandHandler('add', tagCtx),
+              untag: buildTagCommandHandler('remove', tagCtx),
+              scores: {
+                check: () => (activeCandidate ? null : 'no step is active'),
+                describe: () => (activeCandidate ? `details of ${stepName(activeCandidate)}` : null),
+                preview: () => (activeCandidate ? previewCommandSteps([activeCandidate]) : null),
+                run: () =>
+                  withActive((step) => {
+                    openScoresPopover(step.id, stepAnchorElement(step.id));
+                  }),
+              },
+            };
+          })(),
           popup: {
             current: () => (activeCandidate && isPopupStep(activeCandidate) ? 'on' : 'off'),
             preview: () => {
@@ -3720,9 +3940,17 @@ export function AnalysisScreen({
               canExportAll: Boolean(canExportAll && !selectedRunStale && !comparison),
               canExportAccepted: Boolean(canExportAccepted),
               exportPending: exportRunPending || bulkExportPending,
+              hasDimensions: coding.hasDimensions,
               onExportRun: (mode) => {
                 void handleSelectedRunExport(mode);
               },
+              onDownloadCodebook: () => {
+                void onDownloadCodebook();
+              },
+              onDownloadPathwayTables: () => {
+                if (selectedRun && canExportAccepted) void onDownloadPathwayTables(selectedRun.summary.id, 'accepted');
+              },
+              onChooseExport: openExportMenuForOpenRun,
               canDownloadPathway: Boolean(showPathway && !selectedRunStale && !comparison && pathway && pathway.screens.length > 0),
               onDownloadPathway: (format) => {
                 pathwayDownloadRef.current?.(format);
@@ -3835,6 +4063,7 @@ export function AnalysisScreen({
             expandedTaskRunId={expandedTaskRunId}
             videoListFocus={videoListFocus}
             groupedTaskItems={groupedTaskItems}
+            hasDimensions={coding.hasDimensions}
             projectDefaultSettings={projectDefaultSettings}
             runNumberById={runNumberById}
             selectedRunId={selectedRunId}
@@ -4210,81 +4439,39 @@ export function AnalysisScreen({
                     </button>
                   ))}
                 </div>
+                <RunTextControl
+                  available={ocrAvailable}
+                  onFocusChange={setTextWanted}
+                  focused={textWanted}
+                  found={shownFound ? { steps: foundCandidates.length, of: labelVisibleCandidates.length } : null}
+                  onQueryChange={changeTextQuery}
+                  onRead={() => onReadText(selectedRun.summary.id)}
+                  onStop={() => onStopReadingText(selectedRun.summary.id)}
+                  pending={textPending}
+                  query={reviewMode === 'steps' ? textQuery : null}
+                  text={selectedRun.summary.text}
+                  total={selectedRun.candidates.length}
+                />
                 <div className="review-mode-side">
-                  <RunTextControl
-                    available={ocrAvailable}
-                    onQueryChange={setTextQuery}
-                    onRead={() => onReadText(selectedRun.summary.id)}
-                    onStop={() => onStopReadingText(selectedRun.summary.id)}
-                    pending={textPending}
-                    query={reviewMode === 'steps' ? textQuery : null}
-                    text={selectedRun.summary.text}
-                    total={selectedRun.candidates.length}
-                  />
                   {/* Export sits right-aligned under the run finish time, reachable from both steps and pathway views. */}
-                  <div className="candidate-export-shell" ref={exportMenuRef}>
-                    <button
-                      aria-expanded={openPopover === 'export'}
-                      className="analysis-pill success"
-                      disabled={!canExportAll || exportRunPending}
-                      onClick={() => togglePopover('export')}
-                      type="button"
-                    >
-                      {exportRunPending ? 'exporting…' : 'export'}
-                    </button>
-                    {openPopover === 'export' ? (
-                      <div className="candidate-export-popover">
-                        <div className="candidate-export-name-stack">
-                          <label className="candidate-export-name-wrap">
-                            <span className="sr-only">export zip name</span>
-                            <input
-                              aria-label="export zip name"
-                              className="candidate-export-name-field"
-                              onChange={(event) => setExportNameDraft(event.target.value)}
-                              placeholder="file name (optional)"
-                              value={exportNameDraft}
-                            />
-                            <span className="candidate-export-name-suffix">.zip</span>
-                          </label>
-                          <span className="candidate-export-name-preview">
-                            {resolvedExportFilenamePreview
-                              ? `→ ${resolvedExportFilenamePreview}`
-                              : '→ named by the server'}
-                          </span>
-                        </div>
-                        <div className="candidate-export-option-list">
-                          <button
-                            className="analysis-task-link subtle"
-                            disabled={!canExportAccepted || exportRunPending}
-                            onClick={() => void handleSelectedRunExport('accepted')}
-                            type="button"
-                          >
-                            export accepted
-                          </button>
-                          <button
-                            className="analysis-task-link subtle"
-                            disabled={!canExportAll || exportRunPending}
-                            onClick={() => void handleSelectedRunExport('all')}
-                            type="button"
-                          >
-                            export all
-                          </button>
-                        </div>
-                        {selectedRun.summary.text.waiting > 0 ? (
-                          <span className="analysis-export-status">
-                            text is still being read: {selectedRun.summary.text.waiting} to go
-                          </span>
-                        ) : selectedRun.summary.text.earlier > 0 ? (
-                          <span className="analysis-export-status" title={EARLIER_TEXT}>
-                            text read by an earlier version
-                          </span>
-                        ) : null}
-                        {selectedRunExportLabel ? (
-                          <span className="analysis-export-status">{selectedRunExportLabel}</span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
+                  <ExportMenu
+                    key={selectedRun.summary.id}
+                    canExportAccepted={canExportAccepted}
+                    canExportAll={canExportAll}
+                    exportNameDraft={exportNameDraft}
+                    exportParts={exportParts}
+                    exportRunPending={exportRunPending}
+                    hasDimensions={coding.hasDimensions}
+                    lastExportLabel={selectedRunExportLabel}
+                    menuRef={exportMenuRef}
+                    onChangeExportName={setExportNameDraft}
+                    onChangeExportParts={onChangeExportParts}
+                    onClose={closePopover}
+                    onExport={(mode) => handleSelectedRunExport(mode, false)}
+                    onToggle={() => togglePopover('export')}
+                    open={openPopover === 'export'}
+                    runText={selectedRun.summary.text}
+                  />
                 </div>
               </div>
             ) : null}
@@ -4317,125 +4504,10 @@ export function AnalysisScreen({
             {canReviewCandidates && !showPathway ? (
               <StepNumbersProvider
                 numbers={stepNumbers}
-                onShowInPathway={(candidateId) => handleShowInPathway(candidateId, 'step')}
+                onShowInPathway={stepPathwayActions.showInPathway}
                 screens={screenByCandidateId}
               >
-                {selectedRun.accepted_steps.length > 0 && (
-                  <div
-                    className={`accepted-strip-shell ${stepLayout.hideAccepted ? 'collapsed' : ''}`}
-                    id="analysis-accepted-steps"
-                  >
-                    <button
-                      aria-controls="analysis-accepted-strip"
-                      aria-expanded={!stepLayout.hideAccepted}
-                      className="accepted-strip-toggle"
-                      onClick={() => setStepLayout((current) => ({ ...current, hideAccepted: !current.hideAccepted }))}
-                      title={stepLayout.hideAccepted ? 'show the accepted steps' : 'hide the accepted steps'}
-                      type="button"
-                    >
-                      <span aria-hidden="true" className="analysis-task-group-chevron" />
-                      <span className="accepted-strip-title">accepted steps</span>
-                      <small>{selectedRun.accepted_steps.length}</small>
-                    </button>
-                    <div
-                      className={`accepted-strip ${acceptedStripPanning ? 'is-panning' : ''}`}
-                      hidden={stepLayout.hideAccepted}
-                      id="analysis-accepted-strip"
-                      onPointerDown={(event) => {
-                        if (event.button !== 0) return;
-                        if (event.target instanceof Element && event.target.closest('button')) return;
-                        const strip = event.currentTarget;
-                        if (strip.scrollWidth <= strip.clientWidth) return;
-                        acceptedStripDragRef.current = {
-                          startX: event.clientX,
-                          startScroll: strip.scrollLeft,
-                          moved: false,
-                        };
-                      }}
-                      onPointerMove={(event) => {
-                        const drag = acceptedStripDragRef.current;
-                        if (!drag) return;
-                        const dx = event.clientX - drag.startX;
-                        if (!drag.moved && Math.abs(dx) < 5) return;
-                        if (!drag.moved) {
-                          drag.moved = true;
-                          event.currentTarget.setPointerCapture(event.pointerId);
-                          setAcceptedStripPanning(true);
-                        }
-                        event.currentTarget.scrollLeft = drag.startScroll - dx;
-                      }}
-                      onPointerUp={(event) => {
-                        const drag = acceptedStripDragRef.current;
-                        if (!drag) return;
-                        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                          event.currentTarget.releasePointerCapture(event.pointerId);
-                        }
-                        if (drag.moved) {
-                          // Swallow the trailing click caused by pointer release after panning.
-                          window.setTimeout(() => {
-                            acceptedStripDragRef.current = null;
-                          }, 0);
-                        } else {
-                          acceptedStripDragRef.current = null;
-                        }
-                        setAcceptedStripPanning(false);
-                      }}
-                      onPointerCancel={() => {
-                        acceptedStripDragRef.current = null;
-                        setAcceptedStripPanning(false);
-                      }}
-                    >
-                      {selectedRun.accepted_steps.map((step) => {
-                        const similarityLink = acceptedStepSimilarityLinks.get(step.step_id);
-                        return (
-                          <div
-                            className={`accepted-step-chip ${hoveredCandidateId === step.source_candidate_id ? 'is-cross-hovered' : ''}`}
-                            id={`accepted-step-${step.step_id}`}
-                            key={step.step_id}
-                            onClick={() => {
-                              if (acceptedStripDragRef.current?.moved) return;
-                              activateCandidate(step.source_candidate_id, { reveal: true });
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                activateCandidate(step.source_candidate_id, { reveal: true });
-                              }
-                            }}
-                            onMouseEnter={() => setHoveredCandidateId(step.source_candidate_id)}
-                            onMouseLeave={() => setHoveredCandidateId((id) => (id === step.source_candidate_id ? null : id))}
-                            role="button"
-                            tabIndex={0}
-                          >
-                            <div className="accepted-step-topline">
-                              <span className="accepted-step-id">{step.step_id}</span>
-                              <small>{step.timestamp_tc}</small>
-                            </div>
-                            <strong className="accepted-step-title" title={step.title}>
-                              {step.title}
-                            </strong>
-                            {similarityLink ? (
-                              <div className="linked-scene-row">
-                                <span className="accepted-step-link-label">returning screen</span>
-                                <button
-                                  className="inline-link-button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    jumpToAnchor(similarityLink.targetId);
-                                  }}
-                                  type="button"
-                                >
-                                  {similarityLink.label}
-                                </button>
-                              </div>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
+                <TextHitsProvider value={reviewMode === 'steps' ? textFound : null}>
                 {canShowTimeline ? (
                   <div className="candidate-timeline-wrapper" id="analysis-timeline" tabIndex={-1}>
                     <div className="timeline-legend" aria-hidden="false">
@@ -4616,7 +4688,7 @@ export function AnalysisScreen({
                     </div>
                     {canReviewCandidates && (
                       <span
-                        aria-label="keyboard shortcuts: slash for commands, a to accept, r to reject, u to reset to undecided, x to select (shift+x for a range), p to play from the step, arrow keys to step, shift+F10 for a menu of every action"
+                        aria-label="keyboard shortcuts: slash for commands, a to accept, r to reject, u to reset to undecided, t to tag, x to select (shift+x for a range), p to play from the step, arrow keys to step, shift+F10 for a menu of every action"
                         className="candidate-review-key-hint"
                         title="right-click a step for a menu of every action, or one of several selected steps for all of them"
                       >
@@ -4624,6 +4696,7 @@ export function AnalysisScreen({
                         <span><span className="candidate-key-badge">a</span> accept</span>
                         <span><span className="candidate-key-badge">r</span> reject</span>
                         <span><span className="candidate-key-badge">u</span> reset</span>
+                        <span><span className="candidate-key-badge">t</span> tag</span>
                         <span><span className="candidate-key-badge">x</span> select</span>
                         <span><span className="candidate-key-badge">p</span> play</span>
                         <span><span className="candidate-key-badge">← →</span> step</span>
@@ -4710,6 +4783,16 @@ export function AnalysisScreen({
                               </span>
                               reset
                             </button>
+                            <button
+                              className="candidate-bulk-decision tags"
+                              data-bulk-tags=""
+                              disabled={bulkCandidatePending}
+                              onClick={(event) => coding.openTagPopover(selectedShownCandidateIds, event.currentTarget)}
+                              title="tag the selected steps (t)"
+                              type="button"
+                            >
+                              tags…
+                            </button>
                           </div>
                         ) : null}
                       </div>
@@ -4747,6 +4830,14 @@ export function AnalysisScreen({
                   </div>
 
                   <div className="candidate-view-controls">
+                    <button
+                      className="analysis-task-link subtle coding-scheme-toolbar-btn"
+                      onClick={() => void coding.openSchemeDialog()}
+                      title="edit the project's coding scheme"
+                      type="button"
+                    >
+                      coding scheme
+                    </button>
                     <div aria-label="step layout" className="candidate-view-switch" role="group">
                       {(['grid', 'list', 'gallery'] as const).map((view) => (
                         <button
@@ -4792,12 +4883,12 @@ export function AnalysisScreen({
                   </div>
                 </div>
 
-                {stepsFound ? (
+                {shownFound ? (
                   <div className="candidate-view-bar">
                     <span className="candidate-view-note">
-                      {foundCandidates.length === 0 ? 'no step' : foundCandidates.length} of {labelVisibleCandidates.length}{' '}
-                      {labelVisibleCandidates.length === 1 ? 'step' : 'steps'} with “{textQuery.trim()}” on the screen{' '}
-                      <button className="analysis-task-link subtle" onClick={() => setTextQuery('')} type="button">
+                      {foundCandidates.length} of {labelVisibleCandidates.length}{' '}
+                      {labelVisibleCandidates.length === 1 ? 'step' : 'steps'} with “{shownFound.query}” on the screen{' '}
+                      <button className="analysis-task-link subtle" onClick={() => changeTextQuery('')} type="button">
                         show all
                       </button>
                     </span>
@@ -4878,7 +4969,7 @@ export function AnalysisScreen({
                         <span className="sr-only">screenshot</span>
                       </span>
                       <span className="candidate-row-step" role="columnheader">step</span>
-                      <span className="candidate-row-label" role="columnheader">label, screen</span>
+                      <span className="candidate-row-label" role="columnheader">{coding.hasDimensions ? 'label, tags' : 'label'}</span>
                       <span className="candidate-row-duration" role="columnheader">on screen</span>
                       <span className="candidate-row-title" role="columnheader">title</span>
                       <span className="candidate-row-notes" role="columnheader">notes</span>
@@ -4944,6 +5035,8 @@ export function AnalysisScreen({
                   <p className="entry-empty-copy candidate-empty-copy">
                     {labelHiddenCount > 0 && labelVisibleCandidates.length === 0
                       ? 'every step in this run has a hidden label.'
+                      : shownFound && foundCandidates.length === 0
+                      ? 'no step has these words on the screen.'
                       : activeCandidateFilter === 'all'
                       ? 'no steps in this run.'
                       : activeCandidateFilter === 'pending'
@@ -4979,6 +5072,23 @@ export function AnalysisScreen({
                     y={phaseNaming.y}
                   />
                 ) : null}
+                {(() => {
+                  const scored = scoresPopover
+                    ? selectedRun.candidates.find((candidate) => candidate.id === scoresPopover.id)
+                    : undefined;
+                  if (!scoresPopover || !scored) return null;
+                  const called = stepNumbers.get(scored.id) ?? candidateNumber(scored.detector_index);
+                  return (
+                    <StepScores
+                      anchor={scoresPopover.anchor}
+                      candidate={scored}
+                      onClose={closeScoresPopover}
+                      returnFocusTo={scoresPopover.returnFocusTo}
+                      stepName={called.name}
+                    />
+                  );
+                })()}
+                </TextHitsProvider>
               </StepNumbersProvider>
             ) : null}
           </section>

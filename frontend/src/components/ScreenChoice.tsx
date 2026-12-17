@@ -55,6 +55,8 @@ interface ScreenChoiceProps {
   anyStep?: boolean;
   /** Leave out the pop-up switch, where the place that shows the choice has its own. */
   hidePopup?: boolean;
+  /** Called when the choice popover opens or closes (keeps host row controls mounted while open). */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -62,13 +64,31 @@ interface ScreenChoiceProps {
  * give the step a screen of its own, or pick an earlier step that shows the same screen. A switch marks the
  * step as a pop-up.
  */
-export function ScreenChoice({ candidate, steps, onUpdate, prefix, icon, anyStep = false, hidePopup = false }: ScreenChoiceProps) {
+export function ScreenChoice({
+  candidate,
+  steps,
+  onUpdate,
+  prefix,
+  icon,
+  anyStep = false,
+  hidePopup = false,
+  onOpenChange,
+}: ScreenChoiceProps) {
   const [open, setOpen] = useState(false);
   // Where the list opens, in the window: it is not part of the card, which would cut it off.
   const [place, setPlace] = useState<CSSProperties>({});
   const shellRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+    return () => {
+      if (open) onOpenChangeRef.current?.(false);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

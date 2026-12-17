@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import logging
 import os
@@ -21,6 +21,7 @@ from fastapi import (
     Form,
     Header,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -55,6 +56,9 @@ from .models import (
     CandidateFrameResponse,
     CandidateStatusUpdate,
     CandidateUpdate,
+    CodebookCheckResponse,
+    CodingSchemeResponse,
+    ExportMode,
     ExportRequest,
     DetectionRunDetail,
     DetectionRunSummary,
@@ -77,12 +81,18 @@ from .models import (
     RecordingUpdate,
     RunEventResponse,
     RunSettings,
+    RunStepText,
     RunText,
     RunTextResponse,
     RunUpdate,
     SavedRunSettingsResponse,
-    StepText,
+    StepTagsResponse,
+    StepTagsUpdate,
     StepTextDetail,
+    TagCreate,
+    TagDimensionCreate,
+    TagDimensionUpdate,
+    TagUpdate,
     TextLine,
     UserResponse,
 )
@@ -131,7 +141,8 @@ from .repository import (
     update_recording_media,
     update_run,
 )
-from .services.export import build_accepted_steps, create_export_bundle
+from .services.export import build_accepted_steps, create_export_bundle, create_pathway_tables_zip
+from .services.export_tables import coding_scheme_table, csv_bytes, resolve_include
 from .services.pathway import build_pathway, pathway_screen_members, set_phase, tidy_phases
 from .services.run_control import CancellationRequested
 from .services.stable_detection import detect_candidates_stable, resolve_stable_config
@@ -153,7 +164,7 @@ from .services.video import (
 from .compression import CompressMiddleware
 from .export_cleanup import clear_old_exports
 from .live import CLIENT_HEADER, LiveHub, TaskWrites, clean_targets
-from . import external_accounts, project_file, server_settings, thumbnails, traffic, usage, usage_routes, visitors
+from . import codebook, coding, external_accounts, project_file, server_settings, thumbnails, traffic, usage, usage_routes, visitors
 from .storage import (
     absolute_data_path,
     asset_url,
@@ -166,7 +177,7 @@ from .storage import (
 from .estimates import AnalysisEstimates
 from .text_reading import TextReading
 from .user_admin import delete_expired_accounts
-from .utils import sanitize_filename, utc_now
+from .utils import sanitize_filename, slugify, utc_now
 
 TERMINAL_WEBSOCKET_STATES = {"completed", "failed", "cancelled"}
 INTERRUPTED_RUN_MESSAGE = "Interrupted: the backend restarted while this run was active. Start a new run."
@@ -250,8 +261,14 @@ async def reject_oversized_uploads(request: Request, call_next):
     path = request.url.path
     video = path == "/recordings/import"
     whole_project = request.method == "POST" and path.startswith("/projects/") and path.endswith("/project-file")
-    if (video or whole_project) and content_length and content_length.isdigit():
+    codebook_file = path.startswith("/projects/") and path.endswith(("/coding-scheme/import", "/coding-scheme/import/check"))
+    if (video or whole_project or codebook_file) and content_length and content_length.isdigit():
         size = int(content_length)
+        if codebook_file:
+            # Some room for the form around the file; the reader checks the file itself.
+            if size > codebook.MAX_CODEBOOK_BYTES + 256 * 1024:
+                return JSONResponse(status_code=413, content={"detail": codebook.TOO_LARGE})
+            return await call_next(request)
         if video and size > server_config.max_upload_bytes:
             limit_mb = server_config.max_upload_bytes // (1024 * 1024)
             return JSONResponse(status_code=413, content={"detail": f"Recording is larger than the {limit_mb} MB upload limit."})
@@ -655,6 +672,7 @@ def _serialize_candidate(row: dict) -> CandidateFrameResponse:
         pathway_row=row.get("pathway_row"),
         returns_to=row.get("returns_to"),
         text_state=text_state(row),
+        tags=list(row.get("tags") or ()),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -1294,6 +1312,221 @@ def projects_show(project_id: str, user: CurrentUser) -> dict:
     }
 
 
+def _coding(call: Callable[[], Any]) -> Any:
+    """Run a coding-scheme operation, turning domain rule errors into HTTP responses."""
+    try:
+        return call()
+    except coding.CodingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+
+
+@app.get("/projects/{project_id}/coding-scheme", response_model=CodingSchemeResponse)
+def coding_scheme_show(project_id: str, user: CurrentUser) -> dict[str, Any]:
+    _project_for(project_id, user, "viewer")
+    return coding.get_scheme(project_id)
+
+
+@app.get("/projects/{project_id}/coding-scheme.csv")
+def coding_scheme_csv_download(project_id: str, user: CurrentUser) -> Response:
+    """The project's coding scheme as a CSV codebook, with project-wide step counts per tag."""
+    project = _project_for(project_id, user, "viewer")
+    dimensions = coding.get_scheme(project_id)["dimensions"]
+    if not dimensions:
+        raise HTTPException(status_code=404, detail="This project has no coding scheme yet.")
+    header, rows = coding_scheme_table(dimensions, count_column="steps")
+    raw_name = (project.get("name") or "").strip()
+    name_slug = slugify(raw_name) if raw_name else ""
+    if not raw_name or (name_slug == "item" and raw_name.lower() != "item"):
+        base = slugify(project.get("slug") or "project")
+    else:
+        base = name_slug
+    filename = f"{base}-coding-scheme.csv"
+    return Response(
+        content=csv_bytes(header, rows, bom=True),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
+@app.get("/coding-scheme/template.csv")
+def coding_scheme_template_download(user: CurrentUser) -> Response:
+    """A starter CSV codebook with example dimensions and tags, ready to edit in a spreadsheet."""
+    _ = user
+    return Response(
+        content=codebook.template_csv(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="coding-scheme-template.csv"', "Cache-Control": "no-store"},
+    )
+
+
+async def _read_codebook_upload(file: UploadFile) -> bytes:
+    """Read at most one byte past the codebook size limit so oversized uploads are refused without spooling."""
+    chunks: list[bytes] = []
+    total = 0
+    limit = codebook.MAX_CODEBOOK_BYTES + 1
+    while total < limit:
+        chunk = await file.read(min(65_536, limit - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
+@app.post("/projects/{project_id}/coding-scheme/import/check", response_model=CodebookCheckResponse)
+async def coding_scheme_import_check(
+    project_id: str, user: CurrentUser, file: UploadFile = File(...)
+) -> dict[str, Any]:
+    """Check a CSV codebook against the project's coding scheme without changing anything."""
+    try:
+        _project_for(project_id, user, "owner")
+        data = await _read_codebook_upload(file)
+        result = await run_in_threadpool(codebook.check_codebook, project_id, data)
+    finally:
+        await file.close()
+    return asdict(result)
+
+
+@app.post("/projects/{project_id}/coding-scheme/import", response_model=CodingSchemeResponse)
+async def coding_scheme_import(
+    project_id: str,
+    user: CurrentUser,
+    file: UploadFile = File(...),
+    seen: str = Form(...),
+    use_file: str = Form(default="[]"),
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    """Import a checked CSV codebook into the project's coding scheme in one transaction."""
+    try:
+        _project_for(project_id, user, "owner")
+        try:
+            chosen = json.loads(use_file)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="use_file must be a JSON list of difference keys.") from None
+        if not isinstance(chosen, list) or not all(isinstance(item, str) for item in chosen):
+            raise HTTPException(status_code=422, detail="use_file must be a JSON list of difference keys.")
+        data = await _read_codebook_upload(file)
+        scheme = await run_in_threadpool(
+            lambda: _coding(lambda: codebook.import_codebook(project_id, data, seen=seen, use_file=chosen))
+        )
+    finally:
+        await file.close()
+    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    return scheme
+
+
+@app.post("/projects/{project_id}/coding-scheme/dimensions", response_model=CodingSchemeResponse)
+def coding_scheme_create_dimension(
+    project_id: str, payload: TagDimensionCreate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    _project_for(project_id, user, "owner")
+    scheme = _coding(
+        lambda: coding.create_dimension(
+            project_id,
+            name=payload.name,
+            short_name=payload.short_name,
+            description=payload.description,
+            multiple=payload.multiple,
+            tags=payload.tags,
+        )
+    )
+    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    return scheme
+
+
+@app.patch("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}", response_model=CodingSchemeResponse)
+def coding_scheme_update_dimension(
+    project_id: str, dimension_id: str, payload: TagDimensionUpdate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    _project_for(project_id, user, "owner")
+    fields = payload.model_dump(
+        include=payload.model_fields_set - {"previous_name", "previous_short_name", "previous_description", "previous_order"}
+    )
+    scheme = _coding(
+        lambda: coding.update_dimension(
+            project_id,
+            dimension_id,
+            fields=fields,
+            previous_name=payload.previous_name if user.is_shared else None,
+            previous_short_name=payload.previous_short_name if user.is_shared else None,
+            previous_description=payload.previous_description if user.is_shared else None,
+            previous_order=payload.previous_order,
+        )
+    )
+    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    return scheme
+
+
+@app.delete("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}", response_model=CodingSchemeResponse)
+def coding_scheme_delete_dimension(
+    project_id: str,
+    dimension_id: str,
+    user: CurrentUser,
+    seen_uses: Annotated[int | None, Query(ge=0)] = None,
+    seen_tags: Annotated[int | None, Query(ge=0)] = None,
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    _project_for(project_id, user, "owner")
+    scheme = _coding(
+        lambda: coding.delete_dimension(project_id, dimension_id, seen_uses=seen_uses, seen_tags=seen_tags)
+    )
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, removed=True)
+    return scheme
+
+
+@app.post("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}/tags", response_model=CodingSchemeResponse)
+def coding_scheme_create_tag(
+    project_id: str, dimension_id: str, payload: TagCreate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    _project_for(project_id, user, "owner")
+    scheme = _coding(
+        lambda: coding.create_tag(
+            project_id,
+            dimension_id,
+            name=payload.name,
+            description=payload.description,
+        )
+    )
+    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    return scheme
+
+
+@app.patch("/projects/{project_id}/coding-scheme/tags/{tag_id}", response_model=CodingSchemeResponse)
+def coding_scheme_update_tag(
+    project_id: str, tag_id: str, payload: TagUpdate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    _project_for(project_id, user, "owner")
+    fields = payload.model_dump(
+        include=payload.model_fields_set - {"previous_name", "previous_description", "previous_order"}
+    )
+    scheme = _coding(
+        lambda: coding.update_tag(
+            project_id,
+            tag_id,
+            fields=fields,
+            previous_name=payload.previous_name if user.is_shared else None,
+            previous_description=payload.previous_description if user.is_shared else None,
+            previous_order=payload.previous_order,
+        )
+    )
+    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    return scheme
+
+
+@app.delete("/projects/{project_id}/coding-scheme/tags/{tag_id}", response_model=CodingSchemeResponse)
+def coding_scheme_delete_tag(
+    project_id: str,
+    tag_id: str,
+    user: CurrentUser,
+    seen_uses: Annotated[int | None, Query(ge=0)] = None,
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    _project_for(project_id, user, "owner")
+    scheme = _coding(lambda: coding.delete_tag(project_id, tag_id, seen_uses=seen_uses))
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, removed=True)
+    return scheme
+
+
 @app.delete("/projects/{project_id}", status_code=204)
 def projects_delete(project_id: str, user: CurrentUser, client: SharedClient = None) -> Response:
     project = _project_for(project_id, user, "owner")
@@ -1416,6 +1649,8 @@ async def projects_file_import(
     for recording_id in recording_ids:
         _start_background_ingest(recording_id)
     _announce("project", project_id=project_id, user=user, client=client)
+    # A project file may bring new dimensions or tags (or widen one to multiple), so other browsers reload the scheme.
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, changed=False)
     usage.record("project_file_imported", user, recordings=len(recording_ids))
     return [_serialize_recording(get_recording(recording_id)) for recording_id in recording_ids]
 
@@ -1625,6 +1860,7 @@ def runs_duplicate(run_id: str, user: CurrentUser, client: SharedClient = None) 
                 candidates=copied_candidates,
                 phases=phases,
                 message=f"Duplicated from {source_label}",
+                step_id_map=id_map,
             )
         except BaseException:
             shutil.rmtree(new_run_path, ignore_errors=True)
@@ -1652,6 +1888,38 @@ def runs_pathway(run_id: str, user: CurrentUser, detail: PathwayDetail = "screen
     for step in pathway["steps"]:
         step["image_url"] = asset_url(step["image_path"])
     return PathwayResponse(**pathway)
+
+
+@app.get("/runs/{run_id}/pathway/tables")
+def runs_pathway_tables(run_id: str, user: CurrentUser, mode: ExportMode = "accepted") -> Response:
+    """A zip of screens.csv, moves.csv, phases.csv, columns.csv and README.txt; leaves the last export as it is."""
+    project, recording, run = _run_for(run_id, user, "viewer")
+    if run["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Only completed runs can be exported")
+    candidates = list_candidates(run_id)
+    try:
+        content = create_pathway_tables_zip(
+            project=project,
+            recording=recording,
+            run=run,
+            candidates=candidates,
+            mode=mode,
+            phases=list_run_phases(run_id),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    raw_stem = Path(recording.get("filename") or "").stem.strip()
+    name_slug = slugify(raw_stem) if raw_stem else ""
+    if not raw_stem or (name_slug == "item" and raw_stem.lower() != "item"):
+        base = slugify(recording.get("slug") or "recording")
+    else:
+        base = name_slug
+    filename = f"{base}-pathway-tables.zip"
+    return Response(
+        content=content,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
 
 
 @app.post("/runs/{run_id}/pathway/merge")
@@ -1782,15 +2050,24 @@ def runs_stop_reading_text(run_id: str, user: CurrentUser, client: SharedClient 
 
 @app.get("/runs/{run_id}/text", response_model=RunTextResponse)
 def runs_text(run_id: str, user: CurrentUser) -> RunTextResponse:
-    """The text of every step of the run, in one piece each: to look for words in."""
+    """The text of every step of the run, with where its lines are: to look for words in and mark them."""
     _project, _recording, run = _run_for(run_id, user, "viewer")
-    return RunTextResponse(
-        summary=_serialize_run_summary(run).text,
-        steps=[
-            StepText(candidate_id=step["id"], state=text_state(step), text=step.get("ocr_text"))
-            for step in list_candidates(run_id)
-        ],
-    )
+    steps = []
+    for step in list_candidates(run_id):
+        reading = parse_reading(step.get("text_reading"))
+        steps.append(
+            RunStepText(
+                candidate_id=step["id"],
+                state=text_state(step),
+                text=step.get("ocr_text"),
+                width=reading["width"] if reading else None,
+                height=reading["height"] if reading else None,
+                lines=[
+                    (line[0], line[1], line[2], line[3], line[4]) for line in reading["lines"]
+                ] if reading else [],
+            )
+        )
+    return RunTextResponse(summary=_serialize_run_summary(run).text, steps=steps)
 
 
 @app.get("/candidates/{candidate_id}/text", response_model=StepTextDetail)
@@ -1944,6 +2221,42 @@ def runs_set_candidate_status(
     return Response(status_code=204)
 
 
+@app.post("/runs/{run_id}/tags", response_model=StepTagsResponse)
+def runs_update_tags(
+    run_id: str, payload: StepTagsUpdate, user: CurrentUser, client: SharedClient = None
+) -> StepTagsResponse:
+    """Add or remove coding tags on one or more steps of a task without overwriting other dimensions."""
+    project, recording, _run = _run_for(run_id, user, "owner")
+    with _one_at_a_time(run_id):
+        tags_by_step, any_added = _coding(
+            lambda: coding.apply_step_tags(
+                project["id"],
+                run_id,
+                candidate_ids=payload.candidate_ids,
+                add=payload.add,
+                remove=payload.remove,
+                user_id=user.id,
+            )
+        )
+        if any_added:
+            usage.record("step_annotated", user, field="tags")
+        if len(tags_by_step) == 1:
+            step_id = next(iter(tags_by_step))
+            serialized = _serialize_candidate(get_candidate(step_id))
+            _announce(
+                "candidate",
+                project_id=project["id"],
+                recording_id=recording["id"],
+                run_id=run_id,
+                user=user,
+                client=client,
+                candidate=serialized.model_dump(mode="json"),
+            )
+        else:
+            _announce("run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
+    return StepTagsResponse(tags=tags_by_step)
+
+
 def _insert_manual_candidate(project: dict, recording: dict, run: dict, timestamp_ms: int) -> str:
     """Add a step by hand to a finished run at ``timestamp_ms``: a screenshot of that moment, pending review.
     Returns the new candidate's id."""
@@ -2031,7 +2344,12 @@ def runs_add_manual_candidate(
 
 
 def _is_reviewed(candidate: dict) -> bool:
-    return candidate["status"] != "pending" or bool(candidate.get("title")) or bool(candidate.get("notes"))
+    return (
+        candidate["status"] != "pending"
+        or bool(candidate.get("title"))
+        or bool(candidate.get("notes"))
+        or bool(candidate.get("tags"))
+    )
 
 
 @app.post("/runs/{run_id}/review-from", response_model=ReviewCarryOverResult)
@@ -2107,6 +2425,8 @@ def runs_carry_over_review(run_id: str, payload: ReviewCarryOver, user: CurrentU
             if updates:
                 update_candidate(target_id, **updates)
 
+        brought_tags = coding.carry_over_tags(source_run["id"], run_id, pairs)
+
         # Phases go by the time in the recording, which both runs share; only to a run that has none of its own.
         phases = list_run_phases(source_run["id"])
         brought_phases = bool(phases) and not list_run_phases(run_id)
@@ -2121,7 +2441,9 @@ def runs_carry_over_review(run_id: str, payload: ReviewCarryOver, user: CurrentU
             message=f"Brought over the review of an earlier run ({counts['decisions']} decisions)",
             progress=run.get("progress"),
         )
-        result = ReviewCarryOverResult(**counts, added_manual=added_manual, unmatched=unmatched, phases=brought_phases)
+        result = ReviewCarryOverResult(
+            **counts, added_manual=added_manual, unmatched=unmatched, phases=brought_phases, tags=brought_tags
+        )
     _announce("run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
     usage.record("review_carried_over", user)
     return result
@@ -2137,7 +2459,8 @@ def runs_export(run_id: str, payload: ExportRequest, user: CurrentUser, client: 
     _announce(
         "run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client, changed=False
     )
-    usage.record("exported", user, mode=payload.mode, steps=bundle.get("item_count"))
+    included_parts, _left_out = resolve_include(payload.include)
+    usage.record("exported", user, mode=payload.mode, steps=bundle.get("item_count"), parts=len(included_parts))
     return bundle
 
 
@@ -2169,6 +2492,8 @@ def _export_run(project: dict, recording: dict, run: dict, payload: ExportReques
             candidates=candidates,
             mode=export_mode,
             phases=list_run_phases(run_id),
+            coding_scheme=coding.get_scheme(project["id"])["dimensions"],
+            include=payload.include,
         )
         bundle = create_export_bundle_record(run_id, output_dir, zip_path, item_count, bundle_id=bundle_id, retain=retain)
     except Exception as exc:

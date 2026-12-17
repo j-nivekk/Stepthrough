@@ -265,3 +265,39 @@ test('accepted steps can show their pathway screen, candidate code, and jump dir
   assert.equal(stepMenuHeading(rejectedCtx), 'candidate 2');
   assert.ok(!labels(stepMenuItems(rejectedCtx)).includes('show in pathway'));
 });
+
+test('tags… appears in the menu for one step and for several selected steps', () => {
+  const steps = [step(1), step(2, 'pending'), step(3)];
+  const oneCtx = context(steps, 'c2', [], {
+    actions: { ...context(steps, 'c2').actions, editTags: note('editTags') },
+  });
+  const oneItems = stepMenuItems(oneCtx);
+  const oneTags = item(oneItems, 'tags…');
+  assert.equal(oneTags.hint, 'T');
+  assert.deepEqual(choose(oneItems, 'tags…'), [['editTags', [steps[1]]]]);
+
+  const severalCtx = context(steps, 'c2', ['c1', 'c2'], {
+    actions: { ...context(steps, 'c2', ['c1', 'c2']).actions, editTags: note('editTags') },
+  });
+  const severalItems = stepMenuItems(severalCtx);
+  const severalTags = item(severalItems, 'tags…');
+  assert.equal(severalTags.hint, 'T');
+  assert.equal(severalTags.divider, true);
+  assert.deepEqual(choose(severalItems, 'tags…'), [['editTags', [steps[0], steps[1]]]]);
+});
+
+test('details… appears right after open screenshot for one step, and never for several', () => {
+  const steps = [step(1), step(2), step(3)];
+  const oneCtx = context(steps, 'c2', [], {
+    actions: { ...context(steps, 'c2').actions, openScores: note('openScores') },
+  });
+  const oneItems = stepMenuItems(oneCtx);
+  const oneLabels = labels(oneItems);
+  assert.equal(oneLabels[oneLabels.indexOf('open screenshot') + 1], 'details…');
+  assert.deepEqual(choose(oneItems, 'details…'), [['openScores', 'c2']]);
+
+  const severalCtx = context(steps, 'c2', ['c1', 'c2'], {
+    actions: { ...context(steps, 'c2', ['c1', 'c2']).actions, openScores: note('openScores') },
+  });
+  assert.ok(!labels(stepMenuItems(severalCtx)).includes('details…'));
+});

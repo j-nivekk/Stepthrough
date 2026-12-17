@@ -7,6 +7,7 @@ import {
   isSharedAccount,
   patchCandidate,
   projectImportsElsewhere,
+  schemeItemEditor,
   staleQueries,
   stepEditor,
   uploadsElsewhere,
@@ -24,6 +25,10 @@ test('a change makes out of date only the data it touches', () => {
   assert.deepEqual(staleQueries(event('recording')), [['projects'], ['project', 'p'], ['recording', 'r'], ['run', 'run']]);
   assert.deepEqual(staleQueries(event('run')), [['projects'], ['recording', 'r'], ['run', 'run'], ['pathway', 'run']]);
   assert.deepEqual(staleQueries(event('candidate')), [['projects'], ['recording', 'r'], ['run', 'run'], ['pathway', 'run']]);
+  assert.deepEqual(staleQueries(event('coding_scheme', { recording_id: null, run_id: null })), [['coding-scheme', 'p']]);
+  assert.deepEqual(staleQueries(event('coding_scheme', { recording_id: null, run_id: null, removed: true })), [['coding-scheme', 'p'], ['run']]);
+  assert.deepEqual(staleQueries(event('coding_scheme', { project_id: null, recording_id: null, run_id: null })), []);
+  assert.deepEqual(staleQueries(event('coding_scheme', { project_id: null, recording_id: null, run_id: null, removed: true })), [['run']]);
   assert.deepEqual(staleQueries(event('settings')), [['saved-run-settings']]);
   assert.deepEqual(staleQueries(event('state')), []);
 });
@@ -77,6 +82,24 @@ test('of two browsers on one step, the first keeps it, and every browser agrees'
   assert.equal(stepEditor([...presence].reverse(), 'run', 'step'), 'early');
   assert.equal(stepEditor([editing('b', 4), editing('a', 4)], 'run', 'step'), 'a');
   assert.equal(stepEditor(presence, 'run', 'nobody'), null);
+});
+
+test('of two browsers editing one coding scheme item, the first keeps it, and every browser agrees', () => {
+  const editingScheme = (client: string, since: number, itemId = 'dim-1', projectId = 'p'): LivePresence => ({
+    client, targets: [{ kind: 'editing_scheme', project_id: projectId, item_id: itemId, since }],
+  });
+  const presence: LivePresence[] = [
+    editingScheme('late', 20),
+    editingScheme('early', 5),
+    editingScheme('other-item', 1, 'tag-2'),
+    editingScheme('other-project', 1, 'dim-1', 'p2'),
+    { client: 'step-only', targets: [{ kind: 'editing', run_id: 'run', candidate_id: 'dim-1', since: 0 }] },
+  ];
+  assert.equal(schemeItemEditor(presence, 'p', 'dim-1'), 'early');
+  assert.equal(schemeItemEditor([...presence].reverse(), 'p', 'dim-1'), 'early');
+  assert.equal(schemeItemEditor([editingScheme('b', 5), editingScheme('a', 5)], 'p', 'dim-1'), 'a');
+  assert.equal(schemeItemEditor(presence, 'p', 'other-tag'), null);
+  assert.equal(schemeItemEditor(presence, 'p2', 'dim-1'), 'other-project');
 });
 
 test('uploads and busy work elsewhere leave out this browser', () => {

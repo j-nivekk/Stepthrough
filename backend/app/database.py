@@ -143,6 +143,36 @@ CREATE TABLE IF NOT EXISTS run_events (
     created_at TEXT NOT NULL
 );
 
+-- A project's coding scheme (app/coding.py): ordered dimensions, each with ordered tags, applied to steps.
+CREATE TABLE IF NOT EXISTS tag_dimensions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    short_name TEXT,
+    description TEXT,
+    multiple INTEGER NOT NULL DEFAULT 1,
+    position INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tags (
+    id TEXT PRIMARY KEY,
+    dimension_id TEXT NOT NULL REFERENCES tag_dimensions(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    description TEXT,
+    position INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+-- Tags given to steps. `tagged_by` is a user id without a foreign key, so deleting an account keeps its coding.
+CREATE TABLE IF NOT EXISTS step_tags (
+    step_id TEXT NOT NULL REFERENCES candidate_frames(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    tagged_by TEXT,
+    tagged_at TEXT NOT NULL,
+    PRIMARY KEY (step_id, tag_id)
+);
+
 -- People who use the app. `name` is what they log in with (any case); `tags` is a JSON list, and the `admin` tag
 -- makes an administrator. `password_hash` is empty until they set a password from their invitation link.
 -- `delete_after` is a date (YYYY-MM-DD) from which the account and the projects only it owns are deleted.
@@ -242,6 +272,9 @@ CREATE INDEX IF NOT EXISTS idx_runs_recording_id ON detection_runs(recording_id)
 CREATE INDEX IF NOT EXISTS idx_export_bundles_run_id ON export_bundles(run_id);
 CREATE INDEX IF NOT EXISTS idx_candidates_run_id ON candidate_frames(run_id);
 CREATE INDEX IF NOT EXISTS idx_run_events_run_id ON run_events(run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_tag_dimensions_project_id ON tag_dimensions(project_id);
+CREATE INDEX IF NOT EXISTS idx_tags_dimension_id ON tags(dimension_id);
+CREATE INDEX IF NOT EXISTS idx_step_tags_tag_id ON step_tags(tag_id);
 """
 
 
@@ -383,6 +416,9 @@ def reset_db() -> None:
     with connect() as conn:
         conn.executescript("""
             PRAGMA foreign_keys = OFF;
+            DROP TABLE IF EXISTS step_tags;
+            DROP TABLE IF EXISTS tags;
+            DROP TABLE IF EXISTS tag_dimensions;
             DROP TABLE IF EXISTS project_members;
             DROP TABLE IF EXISTS export_bundles;
             DROP TABLE IF EXISTS run_events;
@@ -436,6 +472,7 @@ def init_db() -> None:
         _ensure_column(conn, "candidate_frames", "text_state", "TEXT")
         _ensure_column(conn, "candidate_frames", "text_reading", "TEXT")
         _ensure_column(conn, "recordings", "working_path", "TEXT")
+        _ensure_column(conn, "tag_dimensions", "short_name", "TEXT")
         _ensure_column(conn, "users", "notes", "TEXT")
         _ensure_column(conn, "users", "password_hash", "TEXT")
         _ensure_column(conn, "users", "password_source", "TEXT NOT NULL DEFAULT 'local'")

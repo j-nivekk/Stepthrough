@@ -9,6 +9,7 @@ import {
   type ContextMenuState,
 } from '../../../components/ContextMenu';
 import { analysisTaskFilters, activeRunStatuses, type AnalysisTaskFilter, type AnalysisTaskGroup, type AnalysisTaskItem } from '../../../lib/analysis';
+import { buildExportSubmenuItems } from '../../../lib/exportChoice';
 import { formatElapsedDuration } from '../../../lib/utils';
 import { EditableName } from '../../../components/EditableName';
 import { PlaceholderRows } from '../../../components/Placeholders';
@@ -75,8 +76,12 @@ export interface AnalysisTasksPanelProps {
   exportRunPending: boolean;
   expandedTaskRunId: string | null;
   groupedTaskItems: AnalysisTaskGroup[];
+  hasDimensions: boolean;
   onAbortRun: (runId: string) => void;
+  onChooseExport: (recordingId: string, runId: string) => void;
   onDeleteRun: (runId: string) => void;
+  onDownloadCodebook: () => void;
+  onDownloadPathwayTables: (runId: string, mode: ExportMode) => void;
   onDuplicateRun: (runId: string) => Promise<void>;
   onExportRun: (runId: string, mode: ExportMode) => Promise<void>;
   /** Name a run ('' takes the name away); `previousName` is the name shown when the rename began ('' for none). */
@@ -120,8 +125,12 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
   exportRunPending,
   expandedTaskRunId,
   groupedTaskItems,
+  hasDimensions,
   onAbortRun,
+  onChooseExport,
   onDeleteRun,
+  onDownloadCodebook,
+  onDownloadPathwayTables,
   onDuplicateRun,
   onExportRun,
   onRenameRun,
@@ -280,12 +289,13 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     setMenu(triggerMenuAnchor(event.currentTarget, runId));
   }
 
-  function buildTaskMenuItems(run: RunSummary): ActionItem[] {
+  function buildTaskMenuItems(run: RunSummary, recordingId: string): ActionItem[] {
     const busy = busyRunIds.includes(run.id);
     const isDone = run.status === 'completed';
     const isExpanded = expandedTaskRunId === run.id;
     const review = summarizeRunReview(run);
     const hasAccepted = Boolean(review && review.accepted > 0);
+    const hasCandidates = run.candidate_count > 0;
     const exportBusy = exportRunPending || bulkExportPending;
     return [
       {
@@ -309,23 +319,18 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
         ? {
             label: 'export',
             disabled: busy || exportBusy,
-            items: [
-              {
-                label: 'accepted steps (zip)',
-                disabled: !hasAccepted || exportBusy,
-                hint: !hasAccepted ? 'none' : undefined,
-                run: () => {
-                  void onExportRun(run.id, 'accepted');
-                },
+            items: buildExportSubmenuItems({
+              canExportAccepted: hasAccepted,
+              canExportAll: hasCandidates,
+              exportPending: exportBusy,
+              hasDimensions,
+              onExportRun: (mode) => {
+                void onExportRun(run.id, mode);
               },
-              {
-                label: 'all steps (zip)',
-                disabled: exportBusy,
-                run: () => {
-                  void onExportRun(run.id, 'all');
-                },
-              },
-            ],
+              onDownloadCodebook,
+              onDownloadPathwayTables: () => onDownloadPathwayTables(run.id, 'accepted'),
+              onChooseExport: () => onChooseExport(recordingId, run.id),
+            }),
           }
         : {
             label: 'export',
@@ -694,12 +699,12 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
           <p className="entry-empty-copy">no tasks in this filter yet.</p>
         )}
       </div>
-      {menu && menuRun ? (
+      {menu && menuRun && menuItem ? (
         <FloatingActionMenu
           alignRight={menu.alignRight}
           anchorTop={menu.anchorTop}
           compact
-          items={buildTaskMenuItems(menuRun)}
+          items={buildTaskMenuItems(menuRun, menuItem.recording.id)}
           key={menu.id}
           onClose={() => closeMenu(false)}
           triggerSelector={`[data-task-menu-trigger="${CSS.escape(menu.id)}"]`}

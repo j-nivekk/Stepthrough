@@ -4,6 +4,7 @@ import type { SimilarLink } from '../lib/analysis';
 import { formatPathwayTime } from '../lib/pathwayFigure';
 import type { GalleryLayoutSizing } from '../lib/stepLayout';
 import { START } from '../lib/stepNumbers';
+import { formatSeconds, hasFiniteNumber, screenLinkTooltip } from '../lib/stepScores';
 import { isCommandBarInput } from '../lib/utils';
 import type { CandidateChanges, CandidateFrame, CandidateStatus, StepTextDetail } from '../types';
 import {
@@ -13,9 +14,6 @@ import {
   EDITED_ELSEWHERE,
   PhasesIcon,
   StackingIcon,
-  formatSeconds,
-  formatSigned,
-  hasFiniteNumber,
   hoverHandlers,
   useAnnotationDrafts,
   useStepEditing,
@@ -24,7 +22,9 @@ import {
 import { PhaseChoice, phaseInfoAt, type PhaseSpanInfo } from './PhaseChoice';
 import { ScreenChoice } from './ScreenChoice';
 import { useStepNumbers, useStepPathway } from './StepNumbers';
+import { StepGalleryTags } from './StepTags';
 import { CopyTextButton, StepTextBody, StepTextLayer, useStepText } from './StepText';
+import { TextHitCount, TextHits } from './TextHits';
 
 export interface CandidateGalleryProps {
   candidates: CandidateFrame[];
@@ -345,6 +345,7 @@ export function CandidateGallery({
                           loading="lazy"
                           src={screenshotUrl(candidate.image_url, sizing.thumbWidth)}
                         />
+                        <TextHits candidateId={candidate.id} crop />
                         <label
                           className="candidate-gallery-thumb-check"
                           onClick={(event) => event.stopPropagation()}
@@ -432,6 +433,7 @@ function GalleryStage({
           <span className="candidate-gallery-counter">
             {activeIndex + 1} / {total}
           </span>
+          <TextHitCount candidateId={candidate.id} />
         </div>
         <label
           className="candidate-gallery-stage-select"
@@ -477,6 +479,7 @@ function GalleryStage({
               draggable={false}
               src={screenshotUrl(candidate.image_url)}
             />
+            <TextHits candidateId={candidate.id} />
             <div aria-hidden="true" className="candidate-live-slot" ref={liveSlotRef} />
             <span aria-hidden="true" className="candidate-hover-progress" />
             {text ? <StepTextLayer detail={text} highlighted={highlightedLine} onHighlight={onHighlightLine} /> : null}
@@ -563,27 +566,20 @@ function GalleryInspector({
     candidate.status === 'accepted' && called.candidateIndex !== undefined ? `candidate ${called.candidateIndex}` : null;
   const { title, setTitle, notes, setNotes, commit } = useAnnotationDrafts(candidate, onUpdate, editing.lockedElsewhere);
   const onScreenMs = candidate.score_breakdown?.dwell_after_ms;
-  const [scoresOpen, setScoresOpen] = useState(false);
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Close the temporary scores overlay when switching to another step.
+  // Allow Escape to collapse the temporary text overlay cleanly.
   useEffect(() => {
-    setScoresOpen(false);
-  }, [candidate.id]);
-
-  // Allow Escape to collapse the temporary scores or text overlay cleanly.
-  useEffect(() => {
-    if (!scoresOpen && !textOpen) return;
+    if (!textOpen) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape' && !isCommandBarInput(event.target)) {
         event.stopPropagation();
-        setScoresOpen(false);
         onToggleText(false);
       }
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onToggleText, scoresOpen, textOpen]);
+  }, [onToggleText, textOpen]);
 
   // Auto-grow the step title textarea as it wraps, capped cleanly so notes always retain room.
   // Include top/bottom border thickness so border-box sizing never triggers a 2px phantom scrollbar on 1 line.
@@ -611,9 +607,9 @@ function GalleryInspector({
             <strong className="candidate-title">{name}</strong>
             {pathwayScreen ? (
               <button
-                className="candidate-screen-badge"
+                className="inline-link-button candidate-screen-link"
                 onClick={() => showInPathway?.(candidate.id)}
-                title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+                title={screenLinkTooltip(pathwayScreen)}
                 type="button"
               >
                 screen {pathwayScreen.index}
@@ -621,7 +617,7 @@ function GalleryInspector({
             ) : null}
             {candidateLabel ? (
               <span
-                className="candidate-code-badge"
+                className="candidate-code-text"
                 title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
               >
                 {candidateLabel}
@@ -660,7 +656,7 @@ function GalleryInspector({
       ) : null}
 
       {/* Flexible middle area: step title auto-grows and notes expands to fill all remaining space;
-          the temporary scores drawer expands upward over this region without shifting the bottom settings. */}
+          the temporary text drawer expands upward over this region without shifting the bottom settings. */}
       <div className="candidate-gallery-inspector-middle">
         <div className="candidate-gallery-inspector-fields">
           <label className="candidate-field-group candidate-gallery-title-group">
@@ -700,10 +696,13 @@ function GalleryInspector({
               onFocus={editing.onFocusField}
               placeholder="add observation, annotation note, or coding hint"
               readOnly={editing.lockedElsewhere}
+              rows={1}
               title={editing.lockedElsewhere ? EDITED_ELSEWHERE : notes || undefined}
               value={notes}
             />
           </label>
+
+          <StepGalleryTags candidate={candidate} />
         </div>
 
         {textOpen ? (
@@ -720,92 +719,9 @@ function GalleryInspector({
             <StepTextBody candidate={candidate} detail={text} error={textError} highlighted={highlightedLine} onHighlight={onHighlightLine} />
           </div>
         ) : null}
-
-        {scoresOpen ? (
-          <div aria-label="step scores" className="candidate-gallery-scores-overlay" role="region">
-            <div className="candidate-gallery-scores-overlay-head">
-              <span>scores</span>
-              <button
-                aria-label="hide scores"
-                className="inline-link-button"
-                onClick={() => setScoresOpen(false)}
-                type="button"
-              >
-                hide
-              </button>
-            </div>
-            <div className="candidate-scores-body">
-              <span>
-                change <strong className="info-text">{candidate.scene_score.toFixed(2)}</strong>
-              </span>
-              {candidate.score_breakdown ? (
-                <>
-                  <span>
-                    visual <strong className="info-text">{candidate.score_breakdown.visual.toFixed(2)}</strong>
-                  </span>
-                  {candidate.text_state === 'read' ? (
-                    <span>
-                      text <strong className="info-text">{candidate.score_breakdown.text.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  <span>
-                    motion <strong className="warning-text">{candidate.score_breakdown.motion.toFixed(2)}</strong>
-                  </span>
-                  {candidate.score_breakdown.transition_type ? (
-                    <span>
-                      type <strong className="info-text">{candidate.score_breakdown.transition_type}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.chrome_change) ? (
-                    <span>
-                      chrome <strong className="info-text">{candidate.score_breakdown.chrome_change.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.content_change) ? (
-                    <span>
-                      content <strong className="info-text">{candidate.score_breakdown.content_change.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.scroll_dy) ? (
-                    <span>
-                      scroll y <strong className="warning-text">{formatSigned(candidate.score_breakdown.scroll_dy)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.scroll_confidence) ? (
-                    <span>
-                      scroll conf <strong className="warning-text">{candidate.score_breakdown.scroll_confidence.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.dwell_before_ms) ? (
-                    <span>
-                      dwell before <strong className="info-text">{candidate.score_breakdown.dwell_before_ms}ms</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.dwell_after_ms) ? (
-                    <span>
-                      {candidate.score_breakdown.grouped_states != null ? 'on screen' : 'dwell after'}{' '}
-                      <strong className="info-text">{candidate.score_breakdown.dwell_after_ms}ms</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.grouped_states) && candidate.score_breakdown.grouped_states > 1 ? (
-                    <span>
-                      grouped <strong className="info-text">{candidate.score_breakdown.grouped_states} states</strong>
-                    </span>
-                  ) : null}
-                  <span>{candidate.score_breakdown.changed_regions.length} changed regions</span>
-                </>
-              ) : null}
-              {typeof candidate.similarity_distance === 'number' && (
-                <span>
-                  similarity <strong className="warning-text">{candidate.similarity_distance.toFixed(2)}</strong>
-                </span>
-              )}
-            </div>
-          </div>
-        ) : null}
       </div>
 
-      {/* Pinned footer: compact `<icon> <operation>  [control]` rows for stacking & phases, plus scores toggle. */}
+      {/* Pinned footer: compact `<icon> <operation>  [control]` rows for stacking & phases, plus text toggle when read. */}
       <div className="candidate-gallery-inspector-footer">
         <div className="candidate-gallery-setting-row">
           <span className="candidate-gallery-setting-label">
@@ -829,33 +745,19 @@ function GalleryInspector({
           </div>
         ) : null}
 
-        <div className="candidate-gallery-scores-row">
-          <button
-            aria-expanded={scoresOpen}
-            className={`inline-link-button candidate-gallery-scores-toggle ${scoresOpen ? 'is-open' : ''}`}
-            onClick={() => {
-              onToggleText(false);
-              setScoresOpen((open) => !open);
-            }}
-            type="button"
-          >
-            {scoresOpen ? 'hide scores' : 'scores'}
-          </button>
-          {candidate.text_state ? (
+        {candidate.text_state ? (
+          <div className="candidate-gallery-scores-row">
             <button
               aria-expanded={textOpen}
               className={`inline-link-button candidate-gallery-scores-toggle ${textOpen ? 'is-open' : ''}`}
-              onClick={() => {
-                setScoresOpen(false);
-                onToggleText(!textOpen);
-              }}
+              onClick={() => onToggleText(!textOpen)}
               title="the text on the screen, and where it is"
               type="button"
             >
               {textOpen ? 'hide text' : 'text'}
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
     </aside>
   );

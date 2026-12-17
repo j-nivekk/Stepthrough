@@ -11,7 +11,7 @@ export interface ConfirmRequest {
   confirmLabel?: string;
   /** A red button for what cannot be undone. The focus then starts on cancel, so Enter does not destroy. */
   danger?: boolean;
-  /** For what costs others something, such as reading text on a shared server: marked like a crash-test dummy,
+  /** For what is worth a second thought, such as reading text on a shared server: marked like a crash-test dummy,
    *  with a yellow button. The focus starts on cancel, as for danger. */
   caution?: boolean;
 }

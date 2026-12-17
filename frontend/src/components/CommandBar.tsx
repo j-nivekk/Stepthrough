@@ -218,7 +218,10 @@ export function CommandBar() {
     setHistoryAt(-1);
     const back = returnFocusRef.current;
     returnFocusRef.current = null;
-    if (back && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
+    // Only give focus back if it is still in the bar (not already moved into a dialog or popover the command opened).
+    const active = document.activeElement;
+    const focusInBar = !active || active === document.body || Boolean(barRef.current?.contains(active));
+    if (focusInBar && back && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
   }, [clearNudge, endPeek]);
 
   // /, : outside a text field, or ⌘K (Mac) / Ctrl+K (elsewhere) anywhere open/toggle the bar, never over a modal dialog

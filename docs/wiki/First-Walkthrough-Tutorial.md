@@ -42,7 +42,8 @@ first run on a new recording can take longer, because it also waits for the work
 
 When the run is done, click its name under **tasks** and scroll down to its steps. The page switches to **review**
 mode so the steps have the full page (switch back to **workspace** in the top bar whenever you need the videos,
-parameters or tasks). Below the timeline, each step is shown as a card with its screenshot, time, label and status.
+parameters or tasks). Below the timeline, each step is shown as a card with its screenshot, time and label, and with
+buttons to decide on it.
 
 For each step, ask yourself:
 
@@ -70,8 +71,7 @@ The automatic steps are a starting point. Your own judgement decides what the wa
 
 ## Step 6: export
 
-Press **export** above the steps and choose **export accepted**. You get a zip file with the screenshots,
-`steps.csv` to open in a spreadsheet, and `steps.json` with everything about the run (see
+Press **export** above the steps, check that **accepted steps** is selected (and adjust what to include if you want a smaller zip, such as **tables only**), and press **export zip**. You get a zip file with `steps.csv`, `columns.csv` explaining every column, `README.txt`, the screenshots, pathway tables (`screens.csv`, `moves.csv`, `phases.csv`), and `steps.json` with everything about the run (see
 [Exports and project files](Exports-and-Project-Files.md)).
 
 ## Questions to reflect on

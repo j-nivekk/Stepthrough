@@ -31,22 +31,23 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | see the clip that led to a step | rest the pointer on its screenshot for a moment |
 | play the video from a step | **play from here** on the screenshot, or `p` for the selected step |
 | add a title and notes | **annotate** on a card, or type directly in the list or gallery view |
+| tag a step, or several | **tags** on a step, or `t` for the selected steps or the one in focus, once the project has a [coding scheme](#coding-steps) |
 | show only some steps | **all**, **pending**, **accepted** or **rejected** above the steps |
-| show the strip of accepted steps | it starts folded away: click **accepted steps** above the timeline to show it, and again to fold it |
 | hide steps with a certain label | click the label in the legend above the timeline; click again to show them |
 | change the layout | **grid**, **list** or **gallery**; the slider sets the size of the images, and **fit** goes back to fitting the view to the window |
 | select several steps | tick or drag across their boxes; shift-click a box (or shift/⌘/ctrl-click thumbnails in gallery view) to select a range or toggle items. **select all**, **clear** and **invert** above the steps act on the steps shown, as does the box above the list; `x` (and `shift+x`) does the same for the step in focus |
 | accept, reject or reset many steps at once | select them, then **accept**, **reject** or **reset** next to how many are selected. Steps that are so already are left as they are, and the selection stays, so a mistaken choice can be put right at once |
 | do any of this from a menu | right-click a step, in any of the three views (or `shift+F10` for the step in focus). On one of several selected steps, the menu is for all of them |
+| see the details and detection scores of a step | right-click the step and choose **details...**, or run `/open step details` (or `/open scores`) in the command bar |
 | read the text on a screen | **text** on a card or beside the screenshot in the gallery view, once it has been read (see [Text recognition (OCR)](Text-Recognition.md)) |
-| show only the steps with certain words on the screen | **find text**, beside **export** |
+| show only the steps with certain words on the screen | **find text**, in the middle above the steps. The words found are marked on the screenshots, and each step says how many hits it has. The field stays in sight while you scroll, so you can change the words from anywhere in the steps and go on from there |
 | go to an earlier visit of the same screen | **similar to step N** (the same picture) or **same screen as step N** (scrolled, or with something changed) |
 | go to the screen someone went back to | **then back to step N**, on a step you said so of |
 | say that someone went back to an earlier screen where no step shows it | right-click the step they went back after, **return to** (see [Pathways](Pathways.md)) |
-| say which screen a step shows in the pathway | **stacking** under **annotate** on a card, in the **label, screen** column of the list, or in the gallery inspector |
+| say which screen a step shows in the pathway | **stacking** under **annotate** on a card, on the active step in the list, or in the gallery inspector |
 
-The menu of one step decides on it, plays it, opens its screenshot or its notes, and says where it goes in the pathway:
-**stacking**, **a pop-up**, **phase**, **return to**. The menu of several selected steps (it says how many) has the same for all of them
+The menu of one step decides on it, plays it, opens its screenshot, its details and detection scores (**details...**) or its notes, and says where it goes in the pathway:
+**stacking**, **a pop-up**, **phase**, **return to**. **tags...** opens its tags. The menu of several selected steps (it says how many) has the same for all of them
 at once. **accept 3 of 5** changes the three that are not accepted yet. **stacking** makes them **all the same** screen as
 the first of them, **each a new screen**, or **automatic** again. **phase** takes in every step from the first accepted one
 to the last, also those in between that are not selected, and **return to** is about the last accepted one. A right click
@@ -56,6 +57,83 @@ An accepted step has the number it has in the pathway and the export, **step 5**
 is a **candidate**, numbered in the order it was found. So rejecting a candidate leaves no gap: the steps after it
 count on. The opening screen is **start**.
 
+At rest, a card shows the screenshot, the step's name, its type, any notes and its tags; the decision buttons and card
+colour mark whether it is accepted, rejected or pending. Pointing at or selecting a step reveals its **screen N** link
+to the pathway (and, in the list, its **stacking** and **phase** controls on the active step; a stacking set by hand
+always stays visible). The step's status, candidate number, pathway screen and detection scores are together in
+**details...**, and written out in full in the gallery inspector.
+
+## Coding steps
+
+Notes are free text. To describe every step on the same points, such as the type of post, the relation to whoever posted
+it, or a gesture that keeps coming back, give the project a **coding scheme**. It has **dimensions** (the points), and
+each dimension has **tags** (what a step can be on that point). In the export, every dimension is a column of its own.
+
+Click **coding scheme** above the steps to make or change it:
+
+- **Dimensions** have a name, an optional **shorthand** (up to 24 characters), a description if you like, and the choice between **several tags per step** and **one tag
+  per step**. With one tag per step, choosing another tag replaces the first. A dimension with a shorthand shows it before its tags in one chip on steps (for example `finished yes`, or `gesture tap, swipe`), which helps when the full name is a question or when two dimensions share tag names such as `yes` and `no`. A dimension without a shorthand shows only its tags, one chip each.
+  Click **shorthand** or **describe** beside the name to write one; a dimension you have just added opens on its description, which you can leave empty.
+- **Tags** belong to one dimension. Type a name and press `Enter`, and the field is ready for the next. With **describe**
+  you write down what a tag means and when to use it; it shows when the pointer rests on the tag, and `coding_scheme.csv` and `steps.json` have it.
+- **Order:** drag a dimension or a tag by the dots at its left. It is also the order of the columns, and of the tags within a
+  cell. A tag stays in its own dimension. Without a mouse, press `Tab` until the dots have the focus, then `↑` or `↓`.
+- **Renaming:** double-click a dimension or a tag, or click **rename** beside it. It stays on the steps that have it. Deleting one takes it off them, in every run of the
+  project, and asks first when any step has it.
+
+The scheme belongs to the project: every video and run in it uses the same one. Without one, the steps look as they did
+before.
+
+A project file with a coding scheme only opens in Stepthrough 1.5.7 and later. So the first time you open the coding scheme
+of a project that has none yet, Stepthrough says so and offers to export the project first, as it is without one. It asks
+once for each project, until you close the browser tab.
+
+To tag a step, click **tags** on it, or press `t` for the step in focus. Type a few letters to find a tag, and press `Enter`
+to give it or take it away; the list stays open for the next. A tag that does not exist yet can be added from there
+too, to the dimension you choose. To tag many steps at once, select them and press `t` or click **tags...** beside
+**reset**. A tag that only some of them have is marked as such: one click gives it to all of them, another takes it off all.
+
+Tagging leaves the decision on a step as it is, and you can tag steps that are not accepted. The export has the accepted
+steps unless you choose **all steps**. Once the project has at least one dimension, you can download the codebook as a CSV
+at any time with **download codebook** in the coding scheme window, from a run's **export** submenu, or with `/export codebook`.
+
+### Importing a codebook
+
+To reuse a coding scheme from another project or edit one in a spreadsheet, click **import codebook** in the coding scheme
+window (or run `/import codebook`) and choose or drop a CSV file. Stepthrough checks the file first and shows what would
+happen; nothing changes until you confirm **import**.
+
+- **Matched by name:** dimensions and tags are matched by name ignoring letter case. New dimensions and tags are added after
+  the existing ones, and any empty shorthand or description is filled in from the file.
+- **Differences are your choice:** when both the project and the file have a name with different letter case, a shorthand, a
+  description or a `tags_per_step` setting and they differ, each one is shown for you to choose, with the project's version
+  selected by default. Switching a dimension from `several` to `one` is blocked while any step already carries several of its tags.
+- **Nothing is removed:** dimensions and tags not in the file stay in the project, and no tag is ever taken off a step.
+- **Rename in the editor, not in the file:** because matching is by name, renaming a dimension or tag in the CSV looks like a
+  new item alongside the old one. Rename it in the coding scheme window instead so the steps that carry it keep it.
+
+To start a codebook from scratch, click **download a template** in the import view (or run `/export template`) for a ready-to-edit
+CSV with example dimensions and tags:
+
+| column | needed | what goes in |
+| --- | --- | --- |
+| `dimension` | yes | name of the dimension; an empty cell belongs to the dimension of the row above |
+| `short_name` | no | optional shorthand shown before the dimension's tags on steps (up to 24 characters) |
+| `dimension_description` | no | optional description of the dimension (only needed on one row of the dimension) |
+| `tags_per_step` | no | `several` or `one` (left empty, a new dimension allows `several`) |
+| `tag` | yes | name of a tag in that dimension; leave empty for a dimension with no tags yet |
+| `tag_description` | no | optional description of the tag |
+
+The columns `column`, `steps` and `exported_steps` of a downloaded codebook are not used, so it can be imported as it is. The file
+may have commas, semicolons or tabs between its cells.
+
+Spreadsheets change some names by themselves: a tag such as `1-2` can become a date, and one that starts with `-` or `=` an error
+such as `#NAME?`. Look the names over before you save, and in the check before you import. In Excel, save as **CSV UTF-8**, which
+keeps accents as they are. If Excel shows a whole row in one cell, open the file with **Data** and then **From Text/CSV** instead.
+
+A coding scheme often changes while you work. Try it on part of the material first, write down in the descriptions what
+you decide, and go over the earlier steps again when a tag comes to mean something else.
+
 ## Comparing runs
 
 Changed a setting and ran the analysis again? When a recording has two or more finished runs, **compare** next
@@ -64,7 +142,7 @@ steps, and the screenshots of the steps only one of the runs found (or found at 
 the newest run and the earlier one with the most accepted steps; pick other runs with the two lists at the top.
 
 To go on with the newer run without reviewing it from scratch, press **review run #2 with the review of
-run #1** (with your run numbers) at the bottom of the window. Your decisions, titles, notes and screen and row
+run #1** (with your run numbers) at the bottom of the window. Your decisions, titles, notes, tags and screen and row
 choices go to the steps both runs found, and steps you added by hand are added again at the same moment. The phases
 come along too, when the newer run has none yet. Only what is still
 empty in the newer run is filled in, so nothing you already did there is lost; the review of steps only the
@@ -82,9 +160,9 @@ runs of the other videos are folded away until you open them or select another v
 run preloads it; click a run's name to open it below. **compare** sets two runs of a recording
 side by side (see [Comparing runs](#comparing-runs)), and **select** lets you delete or export several runs at once.
 
-**⋯** next to a run, or a right click on it, has **details**, **rename**, **duplicate** and **delete**. **details**
+**⋯** next to a run, or a right click on it, has **details**, **rename**, **duplicate**, **export** and **delete**. **details**
 shows under the run the settings it used and who changed it last and when. **duplicate** copies a
-finished run, with its steps, your decisions, titles and notes, screen choices and phases, as a new run of the
+finished run, with its steps, your decisions, titles and notes, tags, screen choices and phases, as a new run of the
 same recording named after it ("first try copy"). Try another way of correcting it there, and keep the original
 as it was; the copy keeps when the analysis ran, but not the export.
 

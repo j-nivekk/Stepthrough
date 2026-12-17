@@ -3,42 +3,94 @@ complete project files (for backup and moving projects between computers or serv
 
 ## Run exports
 
-**export**, at the right above the steps, opens a menu: **export accepted** exports the steps you accepted;
-**export all** exports every step. A name typed at the top of that menu names the zip file; left empty, the server
-names it. Under **tasks**, **select** lets you export several runs at once. An export is made from the task as it
-is at that moment, so Stepthrough keeps only the latest of each task: export again whenever you need it. Each
-export is a zip file with:
+**export**, at the right above the steps, opens the export menu. You can type a name for the zip file at the top
+(left empty, the server names it), choose **accepted steps** or **all steps**, tick what to include (**everything**
+and **tables only** switch the list quickly), and press **export zip**.
 
-- `images/`: one screenshot (PNG) per step, named after the recording, the step number and the time;
-- `images/page/`: PAGE XML files for each screenshot whose text was read (when OCR has run);
-- `steps.csv`: one row per step, to open in a spreadsheet;
-- `steps.json`: the same steps, plus everything about the run, for use in your own scripts;
-- `pathway.json`: the same steps as a pathway: which screen each step is on, the visits to each screen, and
-  the moves between screens with the steps they lead to.
+Your ticks are kept in this browser and used wherever you export a run: the export menu, a task's **export**
+submenu, the menu bar, `/export`, and bulk exports under **tasks** (**select**). While they leave something of the
+open run out, the **export** button has a small dot, and pointing at it tells what. The message after an export says so
+too (for example, `exported accepted steps, without screenshots and text.`). An
+export is made from the task as it stands, so Stepthrough keeps only the latest of each task.
+
+You can also download two single files on request without replacing a run's latest export:
+
+- **codebook** (`‹project›-coding-scheme.csv`): from **download codebook** in the coding scheme window, a run's
+  **export** submenu, or `/export codebook`. Its `steps` column counts tagged steps across the whole project. A downloaded
+  codebook can also be imported into another project (see [Importing a codebook](Reviewing-Steps.md#importing-a-codebook)).
+- **pathway tables** (`‹recording›-pathway-tables.zip`, with `screens.csv`, `moves.csv`, `phases.csv`,
+  `columns.csv` and `README.txt`): from **tables** beside **svg** and **png** in the pathway, a run's **export**
+  submenu, or `/export pathway csv` (`/export csv`).
+
+### What is in the zip
+
+| include | files |
+| --- | --- |
+| always | `steps.csv` (one row per step), `columns.csv` (meaning of every column in the CSVs), `README.txt` (summary of the run, files and anything left out) |
+| codebook | `coding_scheme.csv` (one row per tag in scheme order, with `exported_steps`; omitted when the project has no dimensions) |
+| pathway tables | `screens.csv` (one row per visit to a screen), `moves.csv` (one row per move between screens, in time order), `phases.csv` (one row per named phase stretch, or header only without phases) |
+| screenshots | `images/` with one PNG screenshot per step |
+| text on the screens | OCR text in the text columns (`ocr_text`, `text_state`, and in `steps.json` `text_lines` and `text_page_xml`), and `images/page/*.xml` PAGE XML files |
+| data for scripts | `steps.json` (the same data, with settings, coding scheme and field notes) and `pathway.json` (screens, visits, moves and phases) |
+
+The shape of `steps.csv` and `steps.json` never depends on what you tick. Leaving out the screenshots leaves
+`image_path` empty (`null` in JSON) while keeping `export_filename`. Leaving out text on the screens keeps the text
+columns empty (`null` in JSON) and leaves every OCR file and string out of the zip. Leaving out screenshots and text
+still leaves step titles, notes, phase names and tags in the tables, so check those before sharing an export.
+
+A spreadsheet program can take a cell that starts with `=`, `+`, `-` or `@` for a formula (for example, a note starting
+with `-` or screen text starting with `@`). Import the CSV with those columns set to text rather than opening it
+directly, and do that too for an export you got from someone else.
+
+### Columns and joining the tables
 
 The steps are numbered as in the pathway (`step_index`): 0 for the opening screen, which is where they start, then 1,
 2 and so on; without the opening screen, from 1. Screenshots and `step_id` have the same number. Before version
 1.4.4, the opening screen was number 1, so every number was one higher: use exports made with the same version
-when you compare steps by number. **export all** numbers the candidates in the same way.
+when you compare steps by number. Exporting **all steps** numbers the candidates in the same way.
 
-For each step, the export has its time, the screenshot's file name, its status, title and notes, whether
+For each step, `steps.csv` has its time, the screenshot's file name, its status, title and notes, whether
 Stepthrough found it or you added it by hand (`origin`: `detected` or `manual`), the phase you put it in
-(`phase`), and its label (`transition_type`). It also has when the change started (`change_started_ms`), when the screen came to rest
-(`settled_ms`), how long it stayed on screen (`time_on_screen_ms`), how many typing states were grouped
-together (`grouped_states`), links to earlier visits of the same screen, the areas that changed and, if it was
-read, the text on the screenshot (`ocr_text`). `text_state` says whether it was read; in `steps.json`,
-`text_lines` has each line with its place on the screenshot, and `text_page_xml` the file in `images/page` that has
-the same as PAGE XML.
+(`phase`), and its label (`transition_type`, which Stepthrough gives by itself and nobody has to fill in). It also
+has when the change started (`change_started_ms`), when the screen came to rest (`settled_ms`), how long it stayed
+on screen (`time_on_screen_ms`), how many typing states were grouped together (`grouped_states`), links to earlier
+visits of the same screen, the areas that changed and, if it was read and included, the text on the screenshot
+(`ocr_text`). `text_state` says whether it was read; in `steps.json`, `text_lines` has each line with its place on
+the screenshot, and `text_page_xml` the file in `images/page` that has the same as PAGE XML. After
+`export_filename`, `steps.csv` adds `screen_id`, `visit`, `recording`, `recording_id`, `run_id`, `run_number` and
+`run_name`. Those five run columns also appear at the end of `screens.csv`, `moves.csv` and `phases.csv`.
 
-`steps.json` also records the size and frame rate of the recording, the settings as you chose them and as
-they were actually used, what was measured (such as the flicker level), and `field_notes` explaining every
-field. That way, the export can be read and cited without the app.
+If the project has a [coding scheme](Reviewing-Steps.md#coding-steps), `steps.csv` has one column for each of its
+dimensions, right after the notes: `tags_type_of_post` for a dimension called *type of post*. Several tags of one
+dimension are separated by a semicolon and a space (`reel; advert`). An empty cell means the step has no tag of that
+dimension: not coded yet, or nothing fitted, so make a tag such as *none* if your study needs to tell those apart.
+The columns are named after the full dimension names, so renaming a dimension renames its column in the next export
+(a shorthand does not change the CSV column). In `steps.json`, each step has its `tags` by dimension, and
+`coding_scheme` has the whole scheme with each dimension's `short_name` and descriptions.
+
+How the tables join together:
+
+- **`source_candidate_id`** is an ID Stepthrough gives each step. It stays the same in every export of the same run,
+  while `step_index` and `step_id` change when you accept or reject other steps, so use it to join an export with
+  tables of your own. A new analysis, a duplicated run and an imported project have IDs of their own.
+- **`screen_id` with `visit`** joins each row of `steps.csv` to its visit row in `screens.csv`. `moves.csv` joins to
+  `screens.csv` on `from_screen` / `to_screen` and to `steps.csv` on `from_step_id` / `step_id`. `phases.csv` joins
+  to `steps.csv` on `first_step_id` / `last_step_id`.
+- **`run_id`** distinguishes rows when you combine CSV files from several runs into one table. Join on `run_id`
+  together with `screen_id` and `visit`, or `run_id` with `step_id`.
+
+`columns.csv` documents every column of every CSV in the zip, in order, using the engine-specific notes for that run
+(and noting any columns left empty because a part was unticked). `steps.json` starts with `format`
+(`stepthrough.steps/1`), `made_with` and `left_out`, and records the size and frame rate of the recording, the
+settings as you chose them and as they were actually used, what was measured (such as the flicker level), and
+`field_notes` explaining every field. That way, the export can be read and cited without the app.
 
 `pathway.json` uses the step numbers and image names of `steps.json`. For every step it gives the screen it
 is on and why it shares that screen with an earlier step (`grouped_by`: `researcher` when you chose it, a
 revisit, or what was found, such as `scroll` or `same_page`), and what you chose for the step (`screen_choice`,
 `kind_choice`), so your decisions and the automatic ones can be told apart. It has its own `field_notes`.
-The chart itself is not in the zip; save it with **download: svg** or **png** from [Pathways](Pathways.md#saving-figures-svg-and-png).
+The chart itself is not in the zip; save it with **download: svg** or **png** from
+[Pathways](Pathways.md#saving-figures-svg-and-png).
 
 ## The project file
 
@@ -46,7 +98,7 @@ An export holds the results of one run, to work with elsewhere. To keep a whole 
 Stepthrough server, or bring it back after it was deleted, use **download** next to the project in the list of
 projects. It saves the project as one file (`name.stepthrough.zip`) with its videos as they were uploaded, and
 every run with its settings, its name and number, its steps with your decisions, titles and notes, your screen,
-pop-up and row choices, and its phases. Exports of runs and the log of each analysis are not in it, and runs that
+pop-up and row choices, its tags, and its phases, together with the project's coding scheme. Exports of runs and the log of each analysis are not in it, and runs that
 are still analysing are left out. With long videos the file is large; it downloads as it is made.
 
 To bring the work back, choose **or import a project...** on the list of projects and drop the file there (or
@@ -55,12 +107,16 @@ when it is in: you can carry on reviewing, or analyse again with other settings.
 more than once. To add the videos of a project file to a project you are working in instead, drop the file on
 that project's import page, as you would a video.
 
+When the project you add them to has a coding scheme too, dimensions and tags with the same name become one, and the
+others are added to it.
+
 A server takes project files up to a size its administrators chose (4 GB unless they chose otherwise). When a
 project's file would be larger, **download** says so first: you can still keep the file, but not bring it back on
 that server.
 
 A file made with an earlier version of Stepthrough always opens in a later one. A file made with a newer version
-than the server is refused with a message, rather than read halfway: update the server first. A damaged or
+than the server is refused with a message, rather than read halfway: update the server first. That also goes for a
+project with a coding scheme on a server older than 1.5.7; a project without one still opens there. A damaged or
 incomplete file is noticed and refused, and nothing of it is kept.
 
 Like the export, the project file holds screenshots of what was on screen, and the videos themselves: keep it as

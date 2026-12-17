@@ -31,12 +31,13 @@ import sqlite3
 import time
 import zipfile
 import zlib
+from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 from uuid import uuid4
 
-from . import __version__
+from . import __version__, coding
 from .config import DATA_ROOT
 from .database import connect
 from .repository import ACTIVE_RUN_STATUSES, list_recordings
@@ -46,7 +47,7 @@ from .storage import absolute_data_path, recording_dir, recording_source_path, r
 from .utils import sanitize_filename, utc_now
 
 FORMAT = "stepthrough-project"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 MANIFEST = "project.json"
 SUFFIX = ".stepthrough.zip"
 CHUNK = 1024 * 1024
@@ -69,9 +70,37 @@ STEP_FIELDS = (
     "returns_to", "same_screen_as", "same_screen_reason", "created_at", "updated_at", "text_state", "text_reading",
 )
 
+def _upgrade_1_to_2(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Version 1 had no coding scheme; version 2 adds the scheme and each step's tag ids."""
+    upgraded = {**manifest, "coding_scheme": []}
+    recordings = manifest.get("recordings")
+    if isinstance(recordings, list):
+        upgraded["recordings"] = [
+            {
+                **recording,
+                "runs": [
+                    {
+                        **run,
+                        "steps": [
+                            ({**step, "tags": []} if isinstance(step, dict) else step)
+                            for step in (run.get("steps") or [])
+                        ],
+                    }
+                    if isinstance(run, dict) and isinstance(run.get("steps"), list)
+                    else run
+                    for run in (recording.get("runs") or [])
+                ],
+            }
+            if isinstance(recording, dict) and isinstance(recording.get("runs"), list)
+            else recording
+            for recording in recordings
+        ]
+    return upgraded
+
+
 # Steps that bring a project.json of one version up to the next: UPGRADES[1] turns a version 1 file into version 2,
-# and so on. None yet: version 1 is the first.
-UPGRADES: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {}
+# and so on.
+UPGRADES: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _upgrade_1_to_2}
 
 
 class ProjectFileError(Exception):
@@ -112,15 +141,36 @@ def _rows(sql: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
 
 def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path]]]:
     """What project.json says (without the list of files) and which files go in the zip, under which names."""
+    scheme_dimensions = coding.get_scheme(project["id"])["dimensions"]
+    has_scheme = bool(scheme_dimensions)
+    # Only tags present in the scheme snapshot above may appear on steps; a tag added and applied while the file is
+    # being planned would otherwise refer to an unknown id and fail import as damaged.
+    scheme_tag_ids = {tag["id"] for dim in scheme_dimensions for tag in dim["tags"]}
     manifest: dict[str, Any] = {
         "format": FORMAT,
-        "format_version": FORMAT_VERSION,
+        # Projects without a coding scheme stay format 1 so older servers can still read them.
+        "format_version": FORMAT_VERSION if has_scheme else 1,
         "made_with": f"Stepthrough {__version__}",
         "made_at": utc_now(),
         "project": {"name": project["name"], "created_at": project["created_at"]},
         "recordings": [],
         "left_out": [],
     }
+    if has_scheme:
+        manifest["coding_scheme"] = [
+            {
+                "id": dim["id"],
+                "name": dim["name"],
+                **({"short_name": dim["short_name"]} if dim.get("short_name") else {}),
+                "description": dim["description"],
+                "multiple": bool(dim["multiple"]),
+                "tags": [
+                    {"id": tag["id"], "name": tag["name"], "description": tag["description"]}
+                    for tag in dim["tags"]
+                ],
+            }
+            for dim in scheme_dimensions
+        ]
     files: list[tuple[str, Path]] = []
     run_count = 0
     for number, recording in enumerate(sorted(list_recordings(project["id"]), key=lambda row: row["created_at"]), start=1):
@@ -137,6 +187,26 @@ def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path
                 manifest["left_out"].append(f"{label}: it was still analysing")
                 continue
             run_count += 1
+            tags_by_step: dict[str, list[str]] = {}
+            if has_scheme:
+                for tag_row in _rows(
+                    """
+                    SELECT st.step_id, st.tag_id
+                    FROM step_tags st
+                    JOIN candidate_frames c ON c.id = st.step_id
+                    JOIN tags t ON t.id = st.tag_id
+                    JOIN tag_dimensions d ON d.id = t.dimension_id
+                    WHERE c.run_id = ?
+                    ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
+                    """,
+                    (run["id"],),
+                ):
+                    tags_by_step.setdefault(tag_row["step_id"], []).append(tag_row["tag_id"])
+            if has_scheme:
+                tags_by_step = {
+                    step_id: [tag_id for tag_id in tag_ids if tag_id in scheme_tag_ids]
+                    for step_id, tag_ids in tags_by_step.items()
+                }
             steps = []
             for step in _rows("SELECT * FROM candidate_frames WHERE run_id = ? ORDER BY detector_index", (run["id"],)):
                 image = absolute_data_path(step["image_path"]) if step.get("image_path") else None
@@ -146,7 +216,10 @@ def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path
                     files.append((image_name, image))
                 if step.get("text_state") == "waiting":  # for where it is taken, this is one whose text is not read
                     step["text_state"] = "read" if step.get("text_reading") else None
-                steps.append({**{field: step.get(field) for field in STEP_FIELDS}, "image": image_name})
+                step_entry = {**{field: step.get(field) for field in STEP_FIELDS}, "image": image_name}
+                if has_scheme:
+                    step_entry["tags"] = tags_by_step.get(step["id"], [])
+                steps.append(step_entry)
             phases = _rows("SELECT start_ms, name FROM run_phases WHERE run_id = ? ORDER BY start_ms", (run["id"],))
             runs.append(
                 {
@@ -219,7 +292,9 @@ def read_manifest(archive: zipfile.ZipFile) -> dict[str, Any]:
         raw = archive.read(MANIFEST)
     except KeyError:
         names = set(archive.namelist())
-        if {"steps.json", "manifest.json"} & names:
+        if {"steps.json", "manifest.json"} & names or (
+            "columns.csv" in names and bool({"steps.csv", "screens.csv"} & names)
+        ):
             raise ProjectFileError(
                 "This is the export of one run (its steps and screenshots, to work with elsewhere), not a project file. "
                 "A project file is made with download, on the list of projects."
@@ -323,6 +398,215 @@ def needed_room(archive: zipfile.ZipFile) -> int:
     return sum(info.file_size for info in archive.infolist() if info.filename != MANIFEST)
 
 
+def _parse_coding_scheme(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], set[str]]:
+    """Validate and clean the coding scheme of an upgraded project.json, returning ``(dimensions, tag_ids)``."""
+    raw_scheme = manifest.get("coding_scheme")
+    if not isinstance(raw_scheme, list) or len(raw_scheme) > coding.MAX_DIMENSIONS_PER_PROJECT:
+        raise ProjectFileError(DAMAGED)
+
+    dimensions: list[dict[str, Any]] = []
+    seen_dim_ids: set[str] = set()
+    seen_dim_names: set[str] = set()
+    seen_tag_ids: set[str] = set()
+
+    for raw_dim in raw_scheme:
+        if not isinstance(raw_dim, dict):
+            raise ProjectFileError(DAMAGED)
+        dim_id = raw_dim.get("id")
+        raw_name = raw_dim.get("name")
+        raw_short = raw_dim.get("short_name")
+        raw_desc = raw_dim.get("description")
+        multiple = raw_dim.get("multiple")
+        raw_tags = raw_dim.get("tags")
+        if (
+            not isinstance(dim_id, str)
+            or not dim_id
+            or dim_id in seen_dim_ids
+            or not isinstance(raw_name, str)
+            or (raw_short is not None and not isinstance(raw_short, str))
+            or (raw_desc is not None and not isinstance(raw_desc, str))
+            or not isinstance(multiple, bool)
+            or not isinstance(raw_tags, list)
+            or len(raw_tags) > coding.MAX_TAGS_PER_DIMENSION
+        ):
+            raise ProjectFileError(DAMAGED)
+        try:
+            dim_name = coding.clean_dimension_name(raw_name)
+            dim_short = coding.clean_short_name(raw_short)
+            dim_desc = coding.clean_description(raw_desc)
+        except coding.CodingError:
+            raise ProjectFileError(DAMAGED) from None
+        dim_key = dim_name.casefold()
+        if dim_key in seen_dim_names:
+            raise ProjectFileError(DAMAGED)
+        seen_dim_ids.add(dim_id)
+        seen_dim_names.add(dim_key)
+
+        tags: list[dict[str, Any]] = []
+        seen_tag_names: set[str] = set()
+        for raw_tag in raw_tags:
+            if not isinstance(raw_tag, dict):
+                raise ProjectFileError(DAMAGED)
+            tag_id = raw_tag.get("id")
+            raw_tag_name = raw_tag.get("name")
+            raw_tag_desc = raw_tag.get("description")
+            if (
+                not isinstance(tag_id, str)
+                or not tag_id
+                or tag_id in seen_tag_ids
+                or not isinstance(raw_tag_name, str)
+                or (raw_tag_desc is not None and not isinstance(raw_tag_desc, str))
+            ):
+                raise ProjectFileError(DAMAGED)
+            try:
+                tag_name = coding.clean_tag_name(raw_tag_name)
+                tag_desc = coding.clean_description(raw_tag_desc)
+            except coding.CodingError:
+                raise ProjectFileError(DAMAGED) from None
+            tag_key = tag_name.casefold()
+            if tag_key in seen_tag_names:
+                raise ProjectFileError(DAMAGED)
+            seen_tag_ids.add(tag_id)
+            seen_tag_names.add(tag_key)
+            tags.append({"id": tag_id, "name": tag_name, "description": tag_desc})
+
+        dimensions.append(
+            {
+                "id": dim_id,
+                "name": dim_name,
+                "short_name": dim_short,
+                "description": dim_desc,
+                "multiple": multiple,
+                "tags": tags,
+            }
+        )
+    return dimensions, seen_tag_ids
+
+
+def _validate_step_tags(recordings: list[Any], valid_tag_ids: set[str]) -> None:
+    """Every step in a v2 manifest carries a list of unique tag ids that exist in the file's coding scheme."""
+    for recording in recordings:
+        if not isinstance(recording, dict):
+            raise ProjectFileError(DAMAGED)
+        runs = recording.get("runs")
+        if runs is None:
+            continue
+        if not isinstance(runs, list):
+            raise ProjectFileError(DAMAGED)
+        for run in runs:
+            if not isinstance(run, dict):
+                raise ProjectFileError(DAMAGED)
+            steps = run.get("steps")
+            if steps is None:
+                continue
+            if not isinstance(steps, list):
+                raise ProjectFileError(DAMAGED)
+            for step in steps:
+                if not isinstance(step, dict):
+                    raise ProjectFileError(DAMAGED)
+                step_tags = step.get("tags")
+                if not isinstance(step_tags, list):
+                    raise ProjectFileError(DAMAGED)
+                seen: set[str] = set()
+                for tag_id in step_tags:
+                    if not isinstance(tag_id, str) or tag_id not in valid_tag_ids or tag_id in seen:
+                        raise ProjectFileError(DAMAGED)
+                    seen.add(tag_id)
+
+
+def _merge_coding_scheme(
+    conn: sqlite3.Connection,
+    project_id: str,
+    dimensions: list[dict[str, Any]],
+    now: str,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Match imported dimensions and tags into ``project_id`` by name ignoring case, adding new ones after them.
+
+    Returns ``(file_tag_to_target_tag, target_tag_to_target_dim)``. Existing names and descriptions stay.
+    """
+    existing_dims = conn.execute(
+        "SELECT id, name, multiple FROM tag_dimensions WHERE project_id = ? ORDER BY position ASC, created_at ASC, id ASC",
+        (project_id,),
+    ).fetchall()
+    dims_by_name = {row["name"].casefold(): dict(row) for row in existing_dims}
+    next_dim_pos = len(existing_dims)
+
+    tags_by_dim: dict[str, dict[str, dict[str, Any]]] = {}
+    next_tag_pos: dict[str, int] = {}
+    for row in existing_dims:
+        dim_tags = conn.execute(
+            "SELECT id, name FROM tags WHERE dimension_id = ? ORDER BY position ASC, created_at ASC, id ASC",
+            (row["id"],),
+        ).fetchall()
+        tags_by_dim[row["id"]] = {tag["name"].casefold(): dict(tag) for tag in dim_tags}
+        next_tag_pos[row["id"]] = len(dim_tags)
+
+    file_tag_to_target: dict[str, str] = {}
+    target_tag_to_dim: dict[str, str] = {}
+
+    for dim in dimensions:
+        dim_key = dim["name"].casefold()
+        if dim_key in dims_by_name:
+            target_dim_id = dims_by_name[dim_key]["id"]
+        else:
+            if next_dim_pos >= coding.MAX_DIMENSIONS_PER_PROJECT:
+                raise ProjectFileError(
+                    f"Importing this project file would exceed the limit of {coding.MAX_DIMENSIONS_PER_PROJECT} coding dimensions."
+                )
+            target_dim_id = uuid4().hex
+            conn.execute(
+                """
+                INSERT INTO tag_dimensions (id, project_id, name, short_name, description, multiple, position, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    target_dim_id,
+                    project_id,
+                    dim["name"],
+                    dim["short_name"],
+                    dim["description"],
+                    int(bool(dim["multiple"])),
+                    next_dim_pos,
+                    now,
+                ),
+            )
+            dims_by_name[dim_key] = {"id": target_dim_id, "name": dim["name"], "multiple": int(bool(dim["multiple"]))}
+            tags_by_dim[target_dim_id] = {}
+            next_tag_pos[target_dim_id] = 0
+            next_dim_pos += 1
+
+        for tag in dim["tags"]:
+            tag_key = tag["name"].casefold()
+            if tag_key in tags_by_dim[target_dim_id]:
+                target_tag_id = tags_by_dim[target_dim_id][tag_key]["id"]
+            else:
+                if next_tag_pos[target_dim_id] >= coding.MAX_TAGS_PER_DIMENSION:
+                    raise ProjectFileError(
+                        f"Importing this project file would exceed the limit of {coding.MAX_TAGS_PER_DIMENSION} tags in “{dim['name']}”."
+                    )
+                target_tag_id = uuid4().hex
+                conn.execute(
+                    """
+                    INSERT INTO tags (id, dimension_id, name, description, position, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        target_tag_id,
+                        target_dim_id,
+                        tag["name"],
+                        tag["description"],
+                        next_tag_pos[target_dim_id],
+                        now,
+                    ),
+                )
+                tags_by_dim[target_dim_id][tag_key] = {"id": target_tag_id, "name": tag["name"]}
+                next_tag_pos[target_dim_id] += 1
+            file_tag_to_target[tag["id"]] = target_tag_id
+            target_tag_to_dim[target_tag_id] = target_dim_id
+
+    return file_tag_to_target, target_tag_to_dim
+
+
 def import_into(
     source: IO[bytes],
     project: dict[str, Any],
@@ -332,10 +616,10 @@ def import_into(
     room_bytes: int | None = None,
     too_full: Callable[[int], str] | None = None,
 ) -> list[str]:
-    """Bring the recordings of a project file, with their runs, steps and phases, into ``project``. Returns the new
-    recordings' ids. ``max_video_bytes`` is the largest video this account may upload, ``max_total_bytes`` the
-    largest project file the server takes in, and ``room_bytes`` how much the account may still keep (``too_full``
-    says so, given what the file needs). Nothing stays behind when it fails."""
+    """Bring the recordings of a project file, with their runs, steps, tags and phases, into ``project``. Returns
+    the new recordings' ids. ``max_video_bytes`` is the largest video this account may upload, ``max_total_bytes``
+    the largest project file the server takes in, and ``room_bytes`` how much the account may still keep
+    (``too_full`` says so, given what the file needs). Nothing stays behind when it fails."""
     try:
         archive = zipfile.ZipFile(source)
     except (zipfile.BadZipFile, OSError):
@@ -351,6 +635,9 @@ def import_into(
                 raise ProjectFileError("This project file has no videos in it, so there is nothing to bring in.")
 
             # Everything that can be known before unpacking is checked first.
+            scheme_dimensions, valid_tag_ids = _parse_coding_scheme(manifest)
+            _validate_step_tags(recordings, valid_tag_ids)
+
             needed = needed_room(archive)
             for recording in recordings:
                 if not isinstance(recording, dict):
@@ -371,19 +658,51 @@ def import_into(
                 raise ProjectFileError("There is not enough room left on the server for this project file.")
 
             rows: list[tuple[str, dict[str, Any]]] = []
+            step_tags: list[tuple[str, list[str]]] = []
             recording_ids: list[str] = []
             now = utc_now()
             for recording in recordings:
-                rows_of_recording = _unpack_recording(archive, manifest, recording, project, made, now)
+                rows_of_recording, tags_of_recording = _unpack_recording(archive, manifest, recording, project, made, now)
                 recording_ids.append(rows_of_recording[0][1]["id"])
                 rows.extend(rows_of_recording)
+                step_tags.extend(tags_of_recording)
 
             with connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
                 columns = {table: _table_columns(conn, table) for table in {table for table, _ in rows}}
                 try:
+                    file_tag_to_target, target_tag_to_dim = (
+                        _merge_coding_scheme(conn, project["id"], scheme_dimensions, now)
+                        if scheme_dimensions
+                        else ({}, {})
+                    )
                     for table, row in rows:
                         _insert(conn, table, row, columns[table])
+                    dims_to_widen: set[str] = set()
+                    tag_rows: list[tuple[str, str, None, str]] = []
+                    for new_step_id, file_tag_ids in step_tags:
+                        if not file_tag_ids:
+                            continue
+                        target_tag_ids = [file_tag_to_target[tag_id] for tag_id in file_tag_ids]
+                        for dim_id, count in Counter(target_tag_to_dim[tag_id] for tag_id in target_tag_ids).items():
+                            if count > 1:
+                                dims_to_widen.add(dim_id)
+                        tag_rows.extend((new_step_id, tag_id, None, now) for tag_id in target_tag_ids)
+                    if tag_rows:
+                        conn.executemany(
+                            "INSERT INTO step_tags (step_id, tag_id, tagged_by, tagged_at) VALUES (?, ?, ?, ?)",
+                            tag_rows,
+                        )
+                    if dims_to_widen:
+                        conn.executemany(
+                            "UPDATE tag_dimensions SET multiple = 1 WHERE id = ? AND multiple = 0",
+                            [(dim_id,) for dim_id in dims_to_widen],
+                        )
+                except ProjectFileError:
+                    conn.rollback()
+                    raise
                 except sqlite3.Error:
+                    conn.rollback()
                     raise ProjectFileError(DAMAGED) from None
             return recording_ids
     except BaseException:
@@ -399,8 +718,9 @@ def _unpack_recording(
     project: dict[str, Any],
     made: list[Path],
     now: str,
-) -> list[tuple[str, dict[str, Any]]]:
-    """Unpack one recording's video and screenshots into place, and return the rows to store for it, its own first."""
+) -> tuple[list[tuple[str, dict[str, Any]]], list[tuple[str, list[str]]]]:
+    """Unpack one recording's video and screenshots into place, and return the rows to store for it (its own first)
+    alongside each new step's file tag ids."""
     info, listed = _listed(manifest, archive, recording.get("video"))
     recording_id = uuid4().hex
     filename = sanitize_filename(str(recording.get("filename") or Path(info.filename).name))
@@ -429,6 +749,7 @@ def _unpack_recording(
             },
         )
     ]
+    step_tags: list[tuple[str, list[str]]] = []
     runs = recording.get("runs") or []
     if not isinstance(runs, list):
         raise ProjectFileError(DAMAGED)
@@ -482,8 +803,9 @@ def _unpack_recording(
                     },
                 )
             )
+            step_tags.append((new_id, list(step.get("tags") or ())))
         for phase in run.get("phases") or []:
             if not (isinstance(phase, list) and len(phase) == 2 and isinstance(phase[0], int) and isinstance(phase[1], str)):
                 raise ProjectFileError(DAMAGED)
             rows.append(("run_phases", {"run_id": run_id, "start_ms": phase[0], "name": phase[1]}))
-    return rows
+    return rows, step_tags

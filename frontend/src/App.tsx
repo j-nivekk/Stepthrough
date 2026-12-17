@@ -12,6 +12,9 @@ import {
   deleteProject,
   deleteRecording,
   deleteRun,
+  downloadCodebook,
+  downloadCodebookTemplate,
+  downloadPathwayTables,
   duplicateRun,
   exportRun,
   getAnalysisMetadata,
@@ -45,6 +48,7 @@ import {
 import { AppSettings } from './components/AppSettings';
 import { AppMenuProvider, type AppGuide, type AppMenuActions } from './components/AppMenuBar';
 import { AppWatermark, type CornerPanel } from './components/AppWatermark';
+import { CodingProvider } from './components/CodingProvider';
 import { VisitorNotice } from './components/VisitorNotice';
 import { useConfirm } from './components/ConfirmDialog';
 import { AccountPanel } from './features/account/AccountPanel';
@@ -62,6 +66,13 @@ import {
   type SimilarLink,
 } from './lib/analysis';
 import { downloadExportBundle, jumpToAnchor, sleep, triggerDownload } from './lib/utils';
+import {
+  exportIncludeForRequest,
+  formatExportMessage,
+  loadExportParts,
+  saveExportParts,
+  type ExportPartsSelection,
+} from './lib/exportChoice';
 import { stepToReturnTo } from './lib/lastStep';
 import { useCommands } from './lib/commandRegistry';
 import { scrollMotion } from './lib/commandRun';
@@ -74,7 +85,7 @@ import {
   getEntryBackdropState,
 } from './lib/entryBackdrop';
 import { CommandBar } from './components/CommandBar';
-import { formatCalendarDate, formatRunTitle } from './lib/formatters';
+import { formatCalendarDate, formatRunTitle, lowerOutsideQuotes } from './lib/formatters';
 import { summarizeRunReview } from './lib/taskGroups';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
 import { reviewNumbers, returnsTo } from './lib/stepNumbers';
@@ -194,6 +205,7 @@ function App({ session, onSessionChange }: AppProps) {
   const [appError, setAppError] = useState('');
   const [bulkDeletePending, setBulkDeletePending] = useState(false);
   const [bulkExportPending, setBulkExportPending] = useState(false);
+  const [exportParts, setExportParts] = useState<ExportPartsSelection>(() => loadExportParts());
   const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPreferences());
   // The account, settings and about panels share the bottom-right corner: one at a time.
   const [cornerPanel, setCornerPanel] = useState<CornerPanel | null>(null);
@@ -746,29 +758,6 @@ function App({ session, onSessionChange }: AppProps) {
 
     return links;
   }, [selectedRun]);
-  const acceptedStepSimilarityLinks = useMemo(() => {
-    const links = new Map<string, SimilarLink>();
-    if (!selectedRun) {
-      return links;
-    }
-
-    const acceptedStepsById = new Map(selectedRun.accepted_steps.map((step) => [step.step_id, step]));
-    selectedRun.accepted_steps.forEach((step) => {
-      if (!step.similar_to_step_id) {
-        return;
-      }
-      const target = acceptedStepsById.get(step.similar_to_step_id);
-      if (!target || target.step_id === step.step_id) {
-        return;
-      }
-      links.set(step.step_id, {
-        targetId: `accepted-step-${target.step_id}`,
-        label: `returns to ${target.step_id}`,
-      });
-    });
-
-    return links;
-  }, [selectedRun]);
 
   const createProjectMutation = useMutation({
     mutationFn: createProject,
@@ -813,6 +802,7 @@ function App({ session, onSessionChange }: AppProps) {
         `${result.decisions} ${result.decisions === 1 ? 'decision' : 'decisions'}`,
         `${result.titles} ${result.titles === 1 ? 'title' : 'titles'}`,
         `${result.notes} ${result.notes === 1 ? 'note' : 'notes'}`,
+        result.tags ? `tags on ${result.tags} ${result.tags === 1 ? 'step' : 'steps'}` : '',
         result.screen_choices ? `${result.screen_choices} screen ${result.screen_choices === 1 ? 'choice' : 'choices'}` : '',
         result.added_manual ? `${result.added_manual} ${result.added_manual === 1 ? 'step' : 'steps'} added by hand again` : '',
       ].filter(Boolean);
@@ -881,6 +871,7 @@ function App({ session, onSessionChange }: AppProps) {
       }
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       queryClient.removeQueries({ queryKey: ['project', variables.projectId] });
+      queryClient.removeQueries({ queryKey: ['coding-scheme', variables.projectId] });
       if (isVisitor(accountUser)) refreshSession();
     },
     onError: (error: Error) => setAppError(error.message),
@@ -920,6 +911,9 @@ function App({ session, onSessionChange }: AppProps) {
     },
     onSuccess: (recordings, variables) => {
       setImportQueue((current) => markProjectFileUploaded(current, variables.localId, recordings));
+      if (isProjectFile(variables.file.name)) {
+        queryClient.invalidateQueries({ queryKey: ['coding-scheme', variables.projectId] });
+      }
       const [recording] = recordings;
       if (!recording) return;
       // The first video of a project becomes the selection; later ones do not take it from what is being worked on.
@@ -1206,8 +1200,18 @@ function App({ session, onSessionChange }: AppProps) {
   }
 
   const exportRunMutation = useMutation({
-    mutationFn: async ({ downloadName, mode, runId }: { downloadName?: string; mode: ExportMode; runId: string }) => {
-      const bundle = await exportRun(runId, mode);
+    mutationFn: async ({
+      downloadName,
+      include,
+      mode,
+      runId,
+    }: {
+      downloadName?: string;
+      include?: ReturnType<typeof exportIncludeForRequest>;
+      mode: ExportMode;
+      runId: string;
+    }) => {
+      const bundle = await exportRun(runId, mode, include);
       await downloadExportBundle(bundle, downloadName);
       return { runId, itemCount: bundle.item_count };
     },
@@ -1716,11 +1720,39 @@ function App({ session, onSessionChange }: AppProps) {
     setWorkflowStage('analysis');
   }
 
+  function handleChangeExportParts(next: ExportPartsSelection) {
+    saveExportParts(next);
+    setExportParts(next);
+  }
+
   async function handleExportRun(runId: string, mode: ExportMode, downloadName?: string): Promise<number> {
     clearAnalysisMessages();
-    const { itemCount } = await exportRunMutation.mutateAsync({ downloadName, mode, runId });
-    setAnalysisActionMessage(mode === 'accepted' ? 'exported accepted steps.' : 'exported all steps.');
+    const include = exportIncludeForRequest(exportParts);
+    const { itemCount } = await exportRunMutation.mutateAsync({ downloadName, include, mode, runId });
+    const base = mode === 'accepted' ? 'exported accepted steps' : 'exported all steps';
+    setAnalysisActionMessage(`${formatExportMessage(base, exportParts)}.`);
     return itemCount;
+  }
+
+  async function handleDownloadCodebook(): Promise<void> {
+    if (!selectedProjectId) return;
+    clearAnalysisMessages();
+    try {
+      await downloadCodebook(selectedProjectId);
+      setAnalysisActionMessage('downloaded the codebook.');
+    } catch (error) {
+      setAppError(error instanceof Error ? error.message : 'Could not download the codebook.');
+    }
+  }
+
+  async function handleDownloadPathwayTables(runId: string, mode: ExportMode): Promise<void> {
+    clearAnalysisMessages();
+    try {
+      await downloadPathwayTables(runId, mode);
+      setAnalysisActionMessage('downloaded the pathway tables.');
+    } catch (error) {
+      setAppError(error instanceof Error ? error.message : 'Could not download the pathway tables.');
+    }
   }
 
   async function handleBulkUpdateCandidates(
@@ -1804,10 +1836,11 @@ function App({ session, onSessionChange }: AppProps) {
     }
 
     setBulkExportPending(true);
+    const include = exportIncludeForRequest(exportParts);
     try {
       const results = await Promise.allSettled(
         completedTasks.map(async (item) => {
-          const bundle = await exportRun(item.run.id, 'auto');
+          const bundle = await exportRun(item.run.id, 'auto', include);
           await refreshRunQueries(item.run.id, item.run.recording_id);
           await downloadExportBundle(bundle);
           return item.run.id;
@@ -1832,7 +1865,8 @@ function App({ session, onSessionChange }: AppProps) {
         const skipSuffix = skippedCount
           ? ` skipped ${skippedCount} non-completed ${skippedCount === 1 ? 'task' : 'tasks'}.`
           : '';
-        setAnalysisActionMessage(`exported ${successCount} ${successCount === 1 ? 'task' : 'tasks'}.${skipSuffix}`);
+        const base = `exported ${successCount} ${successCount === 1 ? 'task' : 'tasks'}`;
+        setAnalysisActionMessage(`${formatExportMessage(base, exportParts)}.${skipSuffix}`);
       }
       if (failures.length > 0) {
         setAppError(
@@ -2132,6 +2166,19 @@ function App({ session, onSessionChange }: AppProps) {
           },
         }
       : undefined,
+    exporttemplate: {
+      run: async () => {
+        try {
+          await downloadCodebookTemplate();
+          return 'downloaded the codebook template';
+        } catch (error) {
+          return {
+            problem:
+              error instanceof Error ? lowerOutsideQuotes(error.message) : 'could not download the template',
+          };
+        }
+      },
+    },
     exportproject: commandProjects.length || selectedProjectSummary ? {
       choices: projectChoices,
       current: () => selectedProjectSummary?.name ?? null,
@@ -2477,24 +2524,26 @@ function App({ session, onSessionChange }: AppProps) {
   if (workflowStage === 'import') {
     return (
       <AppMenuProvider actions={menuActions}>
-        <ImportScreen
-          appError={appError}
-          canComplete={canCompleteImport}
-          healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
-          isDeleting={deleteRecordingMutation.isPending}
-          isUploadBlocked={Boolean(healthWarning)}
-          ocrStatusMessage={ocrProblem}
-          onDeleteRow={handleDeleteImportItem}
-          onDone={() => void handleNavigateToAnalysis(false)}
-          onFilesSelected={handleImportFileSelection}
-          onNavigateStage={setProjectStage}
-          onRenameProject={handleRenameProject}
-          onRenameRow={handleRenameImportItem}
-          onRetryRow={handleRetryImportItem}
-          project={activeProject}
-          rows={projectImportRows}
-          selectionFeedback={importSelectionFeedback}
-        />
+        <CodingProvider onError={setAppError} projectId={selectedProjectId} run={null}>
+          <ImportScreen
+            appError={appError}
+            canComplete={canCompleteImport}
+            healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
+            isDeleting={deleteRecordingMutation.isPending}
+            isUploadBlocked={Boolean(healthWarning)}
+            ocrStatusMessage={ocrProblem}
+            onDeleteRow={handleDeleteImportItem}
+            onDone={() => void handleNavigateToAnalysis(false)}
+            onFilesSelected={handleImportFileSelection}
+            onNavigateStage={setProjectStage}
+            onRenameProject={handleRenameProject}
+            onRenameRow={handleRenameImportItem}
+            onRetryRow={handleRetryImportItem}
+            project={activeProject}
+            rows={projectImportRows}
+            selectionFeedback={importSelectionFeedback}
+          />
+        </CodingProvider>
         {chrome}
       </AppMenuProvider>
     );
@@ -2502,83 +2551,88 @@ function App({ session, onSessionChange }: AppProps) {
 
   return (
     <AppMenuProvider actions={menuActions}>
-      <AnalysisScreen
-        acceptedStepSimilarityLinks={acceptedStepSimilarityLinks}
-        analysisMetadata={analysisMetadata}
-        abortRunPending={abortRunMutation.isPending}
-        activeProject={activeProject}
-        analysisActionMessage={analysisActionMessage}
-        analysisTaskItems={analysisTaskItems}
-        appError={appError}
-        bulkDeletePending={bulkDeletePending}
-        bulkExportPending={bulkExportPending}
-        candidateSimilarityLinks={candidateSimilarityLinks}
-        createManualCandidatePending={createManualCandidateMutation.isPending}
-        createManualRunPending={createManualRunMutation.isPending}
-        createRunPending={createRunMutation.isPending}
-        duplicateRunPending={duplicateRunMutation.isPending}
-        exportRunPending={exportRunMutation.isPending}
-        healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
-        healthWarning={Boolean(healthWarning)}
-        liveMessage={liveMessage}
-        onAbortRun={(runId) => abortRunMutation.mutate(runId)}
-        onApplyImportedPreset={handleApplyImportedPreset}
-        onBulkUpdateCandidates={handleBulkUpdateCandidates}
-        onCreateManualCandidate={handleCreateManualRunCandidate}
-        onCreateManualRun={handleCreateManualRun}
-        onDeleteRecording={confirmDeleteRecording}
-        onDropFiles={handleQuickImportDrop}
-        onCancelUpload={handleDeleteImportItem}
-        uploads={projectImportsInFlight}
-        onDeleteSelectedRuns={handleDeleteSelectedRuns}
-        onDuplicateRun={handleDuplicateRun}
-        onExportRun={handleExportRun}
-        onExportTaskRuns={handleExportTaskRuns}
-        onNavigateStage={setProjectStage}
-        onPreviewRecording={handlePreviewRecording}
-        onOpenPreview={setPreviewRecordingId}
-        onRenameProject={handleRenameProject}
-        onRenameRecording={handleRenameRecording}
-        onRenameRun={handleRenameRun}
-        onResetToProjectDefaults={handleResetToProjectDefaults}
-        onResetToUniversalDefaults={handleResetToUniversalDefaults}
-        onRestoreFactorySettings={handleRestoreFactorySettings}
-        onOpenAbout={() => setCornerPanel('about')}
-        onCarryOverReview={handleCarryOverReview}
-        carryOverPending={carryOverReviewMutation.isPending}
-        onSaveProjectPreset={handleSaveProjectDefault}
-        onSaveUniversalPreset={handleSaveUniversalDefault}
-        onSelectRecording={handleSelectRecording}
-        onSelectRun={handleSelectTaskRun}
-        onGoToLeftStep={handleGoToLeftStep}
-        onStartRun={handleStartAnalysisRun}
-        onUpdateCandidate={(candidateId, payload) => updateCandidateMutation.mutate({ candidateId, payload })}
-        returnedTo={returnedTo}
-        onUpdateCandidates={handleUpdateCandidates}
-        ocrAvailable={ocrAvailable}
-        ocrProblem={ocrProblem}
-        onReadText={(runId) => readTextMutation.mutate({ runId, stop: false })}
-        onStopReadingText={(runId) => readTextMutation.mutate({ runId, stop: true })}
-        textPending={readTextMutation.isPending}
-        ocrStatusMessage={ocrStatusMessage}
-        previewRecording={previewRecording}
-        projectDefaultSettings={effectiveProjectDefaultSettings}
-        recordings={projectRecordings}
-        recordingsLoading={analysisRecordingsLoading}
-        tasksLoading={analysisTasksLoading}
-        runSettings={runSettings}
-        selectedRecording={selectedRecording}
-        selectedRecordingId={selectedRecordingId}
-        videoListFocus={videoListFocus}
-        selectedRunId={selectedRunId}
-        selectedRecordingSummary={selectedRecordingSummary}
-        selectedRun={selectedRun}
-        selectedRunLoading={runDetailQuery.isLoading || runDetailQuery.isFetching}
-        selectedRunStale={runDetailQuery.isPlaceholderData}
-        setRunSettings={setRunSettings}
-        settingsFeedback={settingsFeedback}
-        showPresetText={presetText}
-      />
+      <CodingProvider onError={setAppError} projectId={selectedProjectId} run={selectedRun}>
+        <AnalysisScreen
+          analysisMetadata={analysisMetadata}
+          abortRunPending={abortRunMutation.isPending}
+          activeProject={activeProject}
+          analysisActionMessage={analysisActionMessage}
+          analysisTaskItems={analysisTaskItems}
+          appError={appError}
+          bulkDeletePending={bulkDeletePending}
+          bulkExportPending={bulkExportPending}
+          candidateSimilarityLinks={candidateSimilarityLinks}
+          createManualCandidatePending={createManualCandidateMutation.isPending}
+          createManualRunPending={createManualRunMutation.isPending}
+          createRunPending={createRunMutation.isPending}
+          duplicateRunPending={duplicateRunMutation.isPending}
+          exportParts={exportParts}
+          exportRunPending={exportRunMutation.isPending}
+          healthMessage={healthWarning ? healthQuery.data?.message ?? 'Video tools are not ready.' : null}
+          healthWarning={Boolean(healthWarning)}
+          liveMessage={liveMessage}
+          onAbortRun={(runId) => abortRunMutation.mutate(runId)}
+          onApplyImportedPreset={handleApplyImportedPreset}
+          onBulkUpdateCandidates={handleBulkUpdateCandidates}
+          onCreateManualCandidate={handleCreateManualRunCandidate}
+          onCreateManualRun={handleCreateManualRun}
+          onDeleteRecording={confirmDeleteRecording}
+          onDropFiles={handleQuickImportDrop}
+          onCancelUpload={handleDeleteImportItem}
+          uploads={projectImportsInFlight}
+          onDeleteSelectedRuns={handleDeleteSelectedRuns}
+          onChangeExportParts={handleChangeExportParts}
+          onDownloadCodebook={handleDownloadCodebook}
+          onDownloadPathwayTables={handleDownloadPathwayTables}
+          onDuplicateRun={handleDuplicateRun}
+          onExportRun={handleExportRun}
+          onExportTaskRuns={handleExportTaskRuns}
+          onNavigateStage={setProjectStage}
+          onPreviewRecording={handlePreviewRecording}
+          onOpenPreview={setPreviewRecordingId}
+          onRenameProject={handleRenameProject}
+          onRenameRecording={handleRenameRecording}
+          onRenameRun={handleRenameRun}
+          onResetToProjectDefaults={handleResetToProjectDefaults}
+          onResetToUniversalDefaults={handleResetToUniversalDefaults}
+          onRestoreFactorySettings={handleRestoreFactorySettings}
+          onOpenAbout={() => setCornerPanel('about')}
+          onCarryOverReview={handleCarryOverReview}
+          carryOverPending={carryOverReviewMutation.isPending}
+          onSaveProjectPreset={handleSaveProjectDefault}
+          onSaveUniversalPreset={handleSaveUniversalDefault}
+          onSelectRecording={handleSelectRecording}
+          onSelectRun={handleSelectTaskRun}
+          onGoToLeftStep={handleGoToLeftStep}
+          onStartRun={handleStartAnalysisRun}
+          onUpdateCandidate={(candidateId, payload) => updateCandidateMutation.mutate({ candidateId, payload })}
+          returnedTo={returnedTo}
+          onUpdateCandidates={handleUpdateCandidates}
+          ocrAvailable={ocrAvailable}
+          ocrProblem={ocrProblem}
+          onReadText={(runId) => readTextMutation.mutate({ runId, stop: false })}
+          onStopReadingText={(runId) => readTextMutation.mutate({ runId, stop: true })}
+          textPending={readTextMutation.isPending}
+          ocrStatusMessage={ocrStatusMessage}
+          previewRecording={previewRecording}
+          projectDefaultSettings={effectiveProjectDefaultSettings}
+          recordings={projectRecordings}
+          recordingsLoading={analysisRecordingsLoading}
+          tasksLoading={analysisTasksLoading}
+          runSettings={runSettings}
+          selectedRecording={selectedRecording}
+          selectedRecordingId={selectedRecordingId}
+          videoListFocus={videoListFocus}
+          selectedRunId={selectedRunId}
+          selectedRecordingSummary={selectedRecordingSummary}
+          selectedRun={selectedRun}
+          selectedRunLoading={runDetailQuery.isLoading || runDetailQuery.isFetching}
+          selectedRunStale={runDetailQuery.isPlaceholderData}
+          setRunSettings={setRunSettings}
+          settingsFeedback={settingsFeedback}
+          showPresetText={presetText}
+        />
+      </CodingProvider>
       {chrome}
     </AppMenuProvider>
   );

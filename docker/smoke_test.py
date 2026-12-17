@@ -227,6 +227,9 @@ def check_a_project() -> None:
         status, _, archive = call("GET", f"/exports/{bundle['id']}/download")
         check(status == 200 and archive[:2] == b"PK", "the export downloads as a zip")
         with zipfile.ZipFile(io.BytesIO(archive)) as exported:
+            entries = {entry for entry in exported.namelist() if not entry.endswith("/")}
+            expected_core = {"steps.csv", "columns.csv", "README.txt", "screens.csv", "steps.json"}
+            check(expected_core.issubset(entries), "the export has steps.csv, columns.csv, README.txt, screens.csv and steps.json")
             name = next(entry for entry in exported.namelist() if entry.endswith('pathway.json'))
             chart = json.loads(exported.read(name))
         check(chart['steps'][0]['step_index'] == 0 and chart['step_count'] == len(candidates) - 1
@@ -238,6 +241,14 @@ def check_a_project() -> None:
                 rows = list(csv.DictReader(io.TextIOWrapper(bundle.open(name), encoding="utf-8")))
             text = " ".join(row.get("ocr_text") or "" for row in rows).lower()
             check(all(word.lower() in text for word in OCR_WORDS), f"text recognition reads both screens ({text!r})")
+
+        minimal = call_json("POST", f"/runs/{run['id']}/export", {"mode": "accepted", "include": []})
+        status, _, minimal_archive = call("GET", f"/exports/{minimal['id']}/download")
+        check(status == 200 and minimal_archive[:2] == b"PK", "the steps-only export downloads as a zip")
+        with zipfile.ZipFile(io.BytesIO(minimal_archive)) as exported:
+            minimal_entries = {entry for entry in exported.namelist() if not entry.endswith("/")}
+        check(minimal_entries == {"steps.csv", "columns.csv", "README.txt"},
+              "an export with include: [] has only steps.csv, columns.csv and README.txt")
     finally:
         call("DELETE", f"/projects/{project['id']}")
 

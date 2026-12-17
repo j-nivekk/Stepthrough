@@ -1,4 +1,4 @@
-import type { CandidateFrame, RunText, RunTextDetail } from '../types';
+import type { CandidateFrame, RunText } from '../types';
 import { formatWait } from './formatters';
 
 /** The text read on the screens of a run: how far it is, and finding words in it. */
@@ -21,18 +21,6 @@ export function searchWords(query: string): string[] {
     if (word) words.push(word);
   }
   return words;
-}
-
-/** The steps whose text has every word that is looked for; null when nothing is looked for. */
-export function stepsWithText(detail: RunTextDetail | undefined, query: string): Set<string> | null {
-  const words = searchWords(query);
-  if (!words.length || !detail) return null;
-  const found = new Set<string>();
-  for (const step of detail.steps) {
-    const text = foldText(step.text ?? '');
-    if (text && words.every((word) => text.includes(word))) found.add(step.candidate_id);
-  }
-  return found;
 }
 
 export interface RunTextNotice {
@@ -71,7 +59,7 @@ export function runTextNotice(text: RunText, total: number): RunTextNotice {
       kind: 'earlier',
       label: text.read > 0 ? `text of ${steps(text.earlier)} read by an earlier version` : 'text read by an earlier version',
       action: { does: 'read', label: 'read again' },
-      title: EARLIER_TEXT,
+      title: `${EARLIER_TEXT}. such text is found when searching, but not marked on the screenshots`,
     };
   }
   const missing = Math.max(0, total - text.read);

@@ -55,9 +55,14 @@ export function compareRunSettings(
   });
 }
 
-/** Whether a step has been reviewed: decided on, titled or noted. */
+/** Whether a step has been reviewed: decided on, titled, noted or tagged. */
 export function isReviewed(candidate: CandidateFrame): boolean {
-  return candidate.status !== 'pending' || Boolean(candidate.title) || Boolean(candidate.notes);
+  return (
+    candidate.status !== 'pending' ||
+    Boolean(candidate.title) ||
+    Boolean(candidate.notes) ||
+    Boolean(candidate.tags?.length)
+  );
 }
 
 export interface RunComparisonResult {

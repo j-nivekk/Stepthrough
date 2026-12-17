@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom';
 
 /** The version whose changes the tour shows: it opens once per browser for each. */
-export const WHATS_NEW_VERSION = '1.5.1';
+export const WHATS_NEW_VERSION = '1.5.9';
 const SEEN_KEY = 'stepthrough.whats-new';
 
 /** Whether to open the tour by itself: for someone who saw the tour of an earlier version, so knew the app before.
@@ -33,54 +33,118 @@ interface Stop {
 
 const all = (selector: string) => [...document.querySelectorAll(selector)];
 const one = (selector: string) => all(selector).slice(0, 1);
-/** The first of these that is on the page. */
+/** The first of these that shows on the page: the bar over the steps hides some of its controls when it is narrow. */
 const first = (...selectors: string[]) => {
   for (const selector of selectors) {
-    const found = one(selector);
+    const found = all(selector).filter((element) => element.getClientRects().length > 0).slice(0, 1);
     if (found.length) return found;
   }
   return [];
 };
 
+// 1.5.7, 1.5.8 and 1.5.9 came out within a day of each other, so few people saw the earlier tours: their stops stay,
+// behind those of 1.5.9 (the first three). Together they cover what changed since 1.5.1.
 const STOPS: Stop[] = [
   {
-    title: 'workspace and review',
+    title: 'tags in the pathway',
     text: (
       <>
-        scroll down to the steps of a finished run and the videos, parameters and tasks tuck away, so the steps have
-        the page. switch back to <b>workspace</b> at the top whenever you need them.
+        step tags now appear under the screens in <b>pathway</b> and in saved svg and png figures. under{' '}
+        <b>display</b>, switch between <b>with shorthand</b>, <b>tag only</b> and <b>off</b>, or turn individual
+        dimensions off.
+      </>
+    ),
+    find: () => one('.review-mode-switch'),
+  },
+  {
+    title: 'code steps with your own tags',
+    text: (
+      <>
+        give a project a <b>coding scheme</b>, or <b>import codebook</b> from a csv (or <b>download a template</b> to
+        start from). a dimension&apos;s <b>shorthand</b> shows before its tags, as in <i>finished yes</i>. click{' '}
+        <b>tags</b> or <b>+</b> on a step, or select several and press <code>t</code>.
+      </>
+    ),
+    find: () => first('.coding-scheme-toolbar-btn', '#analysis-review-toolbar'),
+  },
+  {
+    title: 'words marked on the screenshots',
+    text: (
+      <>
+        <b>find text</b> now marks the words it finds straight on the screenshots, with a hit count on each step, and
+        stays below the bar while you scroll.
+      </>
+    ),
+    find: () => first('.run-text-field', '.run-text', '#analysis-review-toolbar'),
+  },
+  {
+    title: 'choose what to export',
+    text: (
+      <>
+        <b>export</b> now lets you tick what goes into the zip: codebook, pathway tables, screenshots, text and json.
+        your choice is kept, and a dot on the button says that something is left out. <code>columns.csv</code> explains
+        every column.
+      </>
+    ),
+    find: () => first('.candidate-export-shell', '.review-mode-bar'),
+  },
+  {
+    title: 'calmer steps',
+    text: (
+      <>
+        a step shows its name, type, notes and tags. point at it for its screen in the pathway, and right-click it for{' '}
+        <b>details…</b>, with its status and detection scores.
+      </>
+    ),
+    find: () => first('.candidate-card', '.candidate-row', '.candidate-gallery-inspector', '#analysis-review-toolbar'),
+  },
+  {
+    title: 'one pattern for every command',
+    text: (
+      <>
+        press <code>/</code> for the command bar. commands now read as a verb, an object and which one:{' '}
+        <code>/accept 3-7</code>, <code>/export steps accepted</code>, <code>/delete run 2</code>. <code>/set</code>{' '}
+        lists every setting, and <code>←</code> <code>→</code> change it in place. the old commands still work.
+      </>
+    ),
+    find: () => first('.app-watermark-shell [aria-label="open command bar"]', '#analysis-review-toolbar'),
+  },
+  {
+    title: 'prune in the pathway',
+    text: (
+      <>
+        open <b>pathway</b> before you review, accept all steps there, and reject the screens you do not need from the
+        chart itself. <code>⌘Z</code> (<code>ctrl+Z</code>) takes a change back.
+      </>
+    ),
+    find: () => one('.review-mode-switch'),
+  },
+  {
+    title: 'the workspace stays open',
+    text: (
+      <>
+        click from video to video and run to run: the workspace only tucks away once you scroll into the steps. pull up at
+        the top of the page to bring it back. under <b>parameters</b>, you can now move and resize ignore areas.
       </>
     ),
     find: () => one('.analysis-layout-switch'),
   },
   {
-    title: 'slash opens a command bar',
+    title: 'menus at the top',
     text: (
       <>
-        press <code>/</code> or <code>:</code> outside a text field (or <code>⌘K</code> / <code>ctrl+K</code>) to
-        open the command bar at the bottom of the window. jump to a step (<code>/30</code>), accept a range (
-        <code>/accept 3-7</code>), adjust settings with <code>/set</code>, switch runs or export; <code>/help</code>{' '}
-        lists what works here.
+        <b>stepthrough</b> has the theme, settings and guides, <b>projects</b> opens or imports one, and{' '}
+        <b>analysis</b> switches videos and runs. right-click a project, run or step for a menu of its own.
       </>
     ),
-    find: () => first('.candidate-review-key-hint', '#analysis-review-toolbar'),
+    find: () => one('.app-menubar-left'),
   },
   {
-    title: 'the bar stays in view, and your place is kept',
+    title: 'dark mode',
     text: (
       <>
-        the filters, selection and layout stay at the top of the window as you scroll, and review clicks show at once.
-        a finished run reopens at the step you last worked on, with a link back to the start.
-      </>
-    ),
-    find: () => one('#analysis-review-toolbar'),
-  },
-  {
-    title: 'back to the top',
-    text: (
-      <>
-        once you scroll down, an orange <b>↑ top</b> tab slides out beside the watermark at the bottom right to take
-        you back to the top without invoking the command bar. this tour stays under <b>about</b>.
+        stepthrough follows the light or dark setting of your system, or the one you choose under <b>settings</b>. pathway
+        figures stay white, ready for publication. this tour stays under <b>about</b>.
       </>
     ),
     find: () => one('.app-watermark-shell'),
@@ -119,7 +183,7 @@ function around(elements: Element[]): Rect | null {
 /**
  * What changed, shown in place: each stop lights up one control, with the rest of the page dimmed, and says what it
  * does now. Next, back and skip (or the arrow keys and Escape); the page cannot be used meanwhile. Opened by itself
- * once per browser for each version, where the changes are (for 1.5.1 the steps of a finished run: AnalysisScreen),
+ * once per browser for each version, where the changes are (for 1.5.9 the steps of a finished run: AnalysisScreen),
  * and from about at any time. Without them on the page, the notes are shown in the middle of the window, with a word
  * to open them.
  */

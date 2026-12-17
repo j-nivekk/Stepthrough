@@ -94,9 +94,15 @@ export function LiveProvider({ enabled, children }: { enabled: boolean; children
           reconcileSoon(staleQueries(event));
           continue;
         }
-        // A whole task loaded again (a run or recording changed): spread, like the reloads above. The rest is small.
-        const into = event.kind === 'run' || event.kind === 'recording' ? taskStale : stale;
-        for (const key of staleQueries(event)) into.set(JSON.stringify(key), key);
+        // A whole task loaded again (a run or recording changed, or a deleted scheme item asks steps to reload):
+        // spread, like the reloads above. The rest (including the coding scheme itself) is small and reloads at once.
+        for (const key of staleQueries(event)) {
+          const into =
+            event.kind === 'run' || event.kind === 'recording' || (event.kind === 'coding_scheme' && key[0] === 'run')
+              ? taskStale
+              : stale;
+          into.set(JSON.stringify(key), key);
+        }
       }
       invalidate([...stale.values()]);
       if (taskStale.size) invalidateSoon([...taskStale.values()]);

@@ -68,7 +68,8 @@ def test_a_project_comes_back_as_it_was(client, video_factory):
 
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         manifest = json.loads(archive.read("project.json"))
-        assert manifest["format"] == "stepthrough-project" and manifest["format_version"] == project_file.FORMAT_VERSION
+        # Projects without a coding scheme stay format_version 1 so older servers can read them.
+        assert manifest["format"] == "stepthrough-project" and manifest["format_version"] == 1
         assert set(manifest["files"]) == {name for name in archive.namelist() if name != "project.json"}
         assert sum(name.startswith("videos/") for name in archive.namelist()) == 1
         assert sum(name.startswith("frames/") for name in archive.namelist()) == 3
@@ -172,6 +173,23 @@ def test_an_export_of_one_run_is_not_taken_for_a_project_file(client, video_fact
     export = client.get(bundle["zip_url"]).content
     refused = bring_in(client, project_id, export)
     assert refused.status_code == 400 and "export of one run" in refused.json()["detail"]
+
+    # Tables-only run export (no steps.json) and standalone pathway tables zip are recognised too.
+    tables_bundle = ok(client.post(f"/runs/{run_id}/export", json={"mode": "accepted", "include": ["pathway"]}))
+    tables_export = client.get(tables_bundle["zip_url"]).content
+    refused = bring_in(client, project_id, tables_export)
+    assert refused.status_code == 400 and "export of one run" in refused.json()["detail"]
+
+    pathway_tables = client.get(f"/runs/{run_id}/pathway/tables?mode=accepted").content
+    refused = bring_in(client, project_id, pathway_tables)
+    assert refused.status_code == 400 and "export of one run" in refused.json()["detail"]
+
+    unrelated = io.BytesIO()
+    with zipfile.ZipFile(unrelated, "w") as archive:
+        archive.writestr("notes.txt", "hello")
+    refused = bring_in(client, project_id, unrelated.getvalue())
+    assert refused.status_code == 400 and "not a Stepthrough project file" in refused.json()["detail"]
+
     refused = bring_in(client, project_id, b"not a zip at all")
     assert refused.status_code == 400 and "not a Stepthrough project file" in refused.json()["detail"]
 

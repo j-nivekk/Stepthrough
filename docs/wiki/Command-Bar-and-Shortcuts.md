@@ -89,6 +89,8 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/filter steps` | - | `‹filter›` | filter which steps show: `all`, `pending`, `accepted`, or `rejected` (also `/filter all`, etc.) | steps |
 | `/filter runs` | - | `‹filter›` | filter which runs show in the tasks list: `all`, `active`, `completed`, or `failed` (also `/filter tasks`, `/filter active`, etc.) | analysis page |
 | `/note` | - | `‹text›` | set the annotation note on the active step (or selected box or step in the pathway) | steps or pathway |
+| `/tag` | - | `[‹tag›]` | give a tag to the selected steps, or to the active one (prefix with the dimension's shorthand or full name, as `finished: yes`); omit the tag to open the tag list | steps |
+| `/untag` | - | `‹tag›` | take a tag off the selected steps, or off the active one (accepts the dimension's shorthand or full name as a prefix) | steps |
 | `/popup` | - | `[‹on or off›]` | mark or unmark the active or selected steps as a pop-up (omit to toggle) | steps or pathway |
 | `/stack` | - | `‹step, screen or auto›` | stack the active step with an earlier step or screen, `auto` for automatic stacking, or `together` for two or more selected boxes in the pathway | steps or pathway |
 | `/unstack` | - | `[‹all or visits›]` | give the active step a screen of its own; in the pathway also `all` (every step in the box) or `visits` (split by visit) | steps or pathway |
@@ -109,6 +111,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/open steps` | - | - | switch from the pathway to the steps view | pathway |
 | `/open pathway` | - | - | switch from the steps view to the pathway | steps |
 | `/open phases` | - | - | open the list of phases | pathway (with accepted steps) |
+| `/open step details` | - | - | show the details and detection scores of the active step (also `/open scores`) | steps |
 | `/open run` | - | `‹number or name›` | open a run of the selected video by number or name, or `next` / `previous` | analysis page (with runs) |
 | `/open task details` | - | `[‹run›]` | show or hide the details of a run in the tasks list (also `/open details`; omit for the open run) | analysis page (with runs) |
 | `/open video` | - | `‹name›` | select a video in the project | analysis page |
@@ -117,6 +120,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/open review` | - | - | switch to review mode (fold videos, parameters and tasks away) | with a finished run open |
 | `/open workspace` | - | - | switch to workspace mode (show videos, parameters and tasks) | with a finished run open |
 | `/open ignore areas` | - | - | open the ignore-area drawing tool on the parameters panel (also `/open areas`) | analysis page |
+| `/open coding scheme` | - | - | make or change the dimensions and tags of this project (also `/open scheme`) | in an open project |
 | `/open project` | - | `‹name›` | open a project by name | everywhere (with projects) |
 | `/open projects` | - | - | open the list of projects | everywhere |
 | `/open import` | - | - | open the import page for this project | in an open project |
@@ -158,12 +162,17 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/read text` | - | - | start reading the screen text of this run (asks first) | steps |
 | `/compare runs` | - | - | compare two finished runs of the selected video side by side | analysis page (2+ finished runs) |
 | `/new project` | - | `[‹name›]` | create a new project with the given name, or open the new-project dialog | everywhere |
+| `/new dimension` | - | `‹name›` | add a dimension to the coding scheme | in an open project |
+| `/new tag` | - | `‹dimension›: ‹name›` | add a tag to a dimension of the coding scheme (prefix with the dimension's full name or shorthand) | in an open project |
 | `/new phase` | - | `[‹name›]` | create a phase from the selected boxes or steps, or open the phases panel | pathway (with accepted steps) |
 | `/new step` | - | - | add a manual step at the current moment of the video | while a video preview is open |
 | `/import videos` | - | - | choose video files to add to this project | in an open project |
+| `/import codebook` | - | - | open the CSV codebook import view for this project (also `/import coding scheme`) | in an open project |
 | `/import project` | - | - | choose a `.stepthrough.zip` project file to import | everywhere |
-| `/export steps` | `/w` | `‹accepted or all›` | download the steps of the open run as a ZIP (`accepted` or `all`; also `/export accepted`, `/export all`) | analysis page (finished run) |
-| `/export pathway` | - | `‹png or svg›` | download the pathway figure as `png` or `svg` (also `/export figure`, `/export png`, `/export svg`) | pathway (once a figure is drawn) |
+| `/export steps` | `/w` | `‹accepted, all or choose›` | download the steps of the open run as a ZIP (`accepted` or `all`), or open the export menu (`choose`); also `/export accepted`, `/export all`, `/export choose` | analysis page (finished run) |
+| `/export codebook` | - | - | download the project's coding scheme as a CSV (also `/export coding scheme`) | in an open project with dimensions |
+| `/export template` | - | - | download a starter CSV codebook template (also `/export codebook template`) | everywhere |
+| `/export pathway` | - | `‹png, svg or csv›` | download the pathway figure (`png` or `svg`, in the pathway) or pathway tables (`csv`, in steps or pathway); also `/export figure`, `/export png`, `/export svg`, `/export csv` | finished run (`png` and `svg` in the pathway) |
 | `/export runs` | - | `‹selected, video or completed›` | download ZIP exports for `selected` runs, this `video`, or all `completed` runs (also `/export tasks`) | analysis page (with finished runs) |
 | `/export project` | - | `[‹project name›]` | download a `.stepthrough.zip` file with the project's videos and runs (omit for the open project) | everywhere (with projects) |
 | `/rename step` | - | `‹title›` | set the title of the active step (or selected box/step in the pathway; also `/rename screen`) | steps or pathway |
@@ -187,6 +196,7 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/set zoom` | - | `‹percent or fit›` | set pathway figure zoom (`25` to `150 %`, or `fit`) | pathway (with accepted steps) |
 | `/set boxes` | - | `‹screens or steps›` | set what a pathway box stands for: `screens` or `steps` | pathway (with accepted steps) |
 | `/set notes` | - | `‹under, key or off›` | set where pathway notes appear: `under`, `key`, or `off` | pathway (with accepted steps) |
+| `/set tags` | - | `‹shorthand, only or off›` | set how tags appear under the screens of the pathway: after the `shorthand` of their dimension, the tag `only`, or `off` | pathway (when its steps have tags) |
 | `/set detours` | - | `‹counted or out›` | set optional detours in the pathway: `counted` or `out` | pathway (when detours exist) |
 | `/set times` | - | `[‹on or off›]` | show or hide visit timestamps next to step numbers (omit to toggle) | pathway (with accepted steps) |
 | `/set legend` | - | `[‹on or off›]` | show or hide the title above the chart and legend below it (omit to toggle) | pathway (with accepted steps) |
@@ -261,6 +271,7 @@ Old command names from earlier versions still work: typing one expands it to its
 | `←` `→` in `/set` | change the highlighted setting |
 | `Esc` in the bar | put a preview back and close |
 | `a`, `r`, `u` | accept, reject, or reset the active step |
+| `t` | tag the selected steps, or the active one |
 | `x`, `Shift+x` | select the active step, or a range |
 | `←` `→` | the step before or after |
 | `p` | play the video from the active step |
@@ -270,3 +281,7 @@ Old command names from earlier versions still work: typing one expands it to its
 | `k` | add a step at this moment of the video |
 | `⌘Z` / `Ctrl+Z` | undo the last change in the pathway |
 | `Esc` | clear the selection, or close |
+
+With the mouse or a finger, **projects** and **analysis** at the top open a menu. Press and hold one of them to go to that
+page straight away: a line grows under the word, and the page opens when the line is as long as the word. Letting go
+earlier opens the menu as usual.

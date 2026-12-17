@@ -257,7 +257,7 @@ def accounts_tagged(names: dict[str, dict[str, Any]], tag: str | None) -> set[st
 LONG_MEASURES = {
     "working": "minutes making changes", "login": "logins", "project_created": "projects",
     "recording_uploaded": "videos uploaded", "analysis_started": "analyses", "step_decided": "steps decided",
-    "steps_decided": "steps decided", "step_annotated": "titles and notes", "step_added": "steps added",
+    "steps_decided": "steps decided", "step_annotated": "titles, notes and tags", "step_added": "steps added",
     "screen_corrected": "pathway corrections", "screens_merged": "screens merged", "exported": "exports",
     "figure_downloaded": "pathway figures", "comparison_opened": "comparisons", "tutorial_opened": "tutorial opened",
     "run_duplicated": "runs duplicated", "project_file_downloaded": "projects downloaded",

@@ -9,7 +9,7 @@ pathways**. On a practice recording you fold steps into screens, follow the jour
 grouping got wrong, correct it, and prepare the figure. Nothing in it changes your own runs.
 
 After an update, a short tour shows what changed, the first time you open the steps of a finished run: each stop lights
-up one control and says what it does. **skip** ends it, and it stays under **about** as **what's new in 1.5.1**. Used
+up one control and says what it does. **skip** ends it, and it stays under **about** as **what's new in 1.5.9**. Used
 pathways before version 1.4? Correcting them works differently now (see below), and lesson 5 of the tutorial has you try
 it.
 
@@ -30,6 +30,8 @@ it.
 - A dashed frame is a pop-up (a menu, dialog or sheet), when the change that led to it was labelled **modal**.
 - A screen takes the title of its first step that has one. Notes appear under the screen, with the step
   number in front when the screen has several steps.
+- Tags from the [coding scheme](Reviewing-Steps.md#coding-steps) appear under the screen too, as they look on the steps. When
+  only some of the steps on a screen have a tag, their numbers stand in front: `3 sponsored`, or `4, 6–7 tap`.
 
 ## Automatic grouping: screens vs steps
 
@@ -50,8 +52,8 @@ correct it.
 
 ## Correcting the pathway
 
-**When the pathway gets it wrong**, correct it on the step itself, under **steps**. Each step has a **screen**
-choice (under **annotate** on a card, or in the **label, screen** column of the list):
+**When the pathway gets it wrong**, correct it on the step itself, under **steps**. Each step has a **stacking**
+choice (under **annotate** on a card, or in the **label** column on the active row of the list):
 
 - **automatic** leaves the step where the rules above put it;
 - **a new screen** gives the step a box of its own, for two pages that look alike and were taken for one;
@@ -62,7 +64,7 @@ choice (under **annotate** on a card, or in the **label, screen** column of the 
   recognised by mistake). A pop-up always starts a box of its own.
 
 Your choice comes before everything automatic and applies to both kinds of boxes. A card shows it as
-`screen: same as 3`; switch to **pathway** to see the result.
+`stacking: same as 3`; switch to **pathway** to see the result.
 
 You can make the same corrections in the pathway itself, by pointing at what you want to change. What you
 select is what changes:
@@ -116,7 +118,7 @@ boxes or the step a phase starts with and choose **phase…**, or click **phases
 opens beside it with the phases named so far: **add a phase** asks for a name and the steps it runs from and to,
 and clicking a phase (in that panel, or its bracket in the chart) lets you change or remove it. Phase changes are
 taken back with **⌘Z** like the others, unless someone else has changed the phases since. In the step list, every accepted step has a **phase** choice
-too (under **annotate** on a card, or in the **label, screen** column of the list): one of the phases named so
+too (under **annotate** on a card, or in the **label** column on the active row of the list): one of the phases named so
 far, a new one, or none. A header above the first step of each phase gives its name, its stretch of the recording and
 how many accepted steps it holds; a dashed one marks where the steps go on outside every phase. A step can be in one phase at most: a phase that takes steps from another says so before
 you add it. The figure draws each phase as a bracket over the screens it reaches first, with its name, how many
@@ -141,6 +143,17 @@ counts every step, `path_step` has the numbers without the detours, and `detour`
 added are in it as well: `returns_to_step_id` in `steps.csv` and `steps.json`, and in `pathway.json` `returns_to` on the
 step and a move with the `origin` `researcher`, which no step leads to.
 
+## Tags in the pathway
+
+Once steps in the pathway have tags, the chart shows them under the screens, and so do the figures you save. You give
+them under **steps** (see [Coding steps](Reviewing-Steps.md#coding-steps)); the pathway only shows them.
+
+Under **display**, **tags** has the choice between the tag **with shorthand** (`finished yes`), the **tag only**
+(`yes`) and **off**. The full name of a dimension, often a whole question, is not in the chart; rest the pointer on a tag to
+read it, with the description of the tag. Dimensions without a shorthand show their tags alone either way. When tags of
+several dimensions are in use, each dimension has a switch of its own below, so that a figure can show the one it is
+about. Your choice is kept in this browser.
+
 ## Quick reference
 
 | to | do this |
@@ -155,9 +168,11 @@ step and a move with the `origin` `researcher`, which no step leads to.
 | count only the steps an activity needs | **display**, then **detours: left out**: trips off the main way that come back to it drop out of the counts and the numbers: their steps get letters, such as 13a |
 | name the parts of the walkthrough | select boxes and choose **phase…**, or **phases** above the chart |
 | move the notes | **display**, then **notes: under screens**, **in a key** below the chart, or **off** |
+| show the tags alone, with the shorthand of their dimension, or not at all | **display**, then **tags**: **with shorthand**, **tag only** or **off** |
+| show the tags of some dimensions only | **display**, then click a dimension under **tags** to leave it out or bring it back |
 | leave out the times, or the title and legend | **display**, then **show: times** and **title and legend**. The **display** button says what is not as it starts, such as *notes in a key, no times* |
 | change the size on the page, and how many screens fit on a row | the slider: the smaller, the more screens on a row; **fit** goes back to the width of the window at a readable size. Beyond 100% the rows stay as they are, and the chart can be moved sideways |
-| save the chart | **download: svg** or **png** |
+| save the chart or its tables | **download: svg**, **png** or **tables** |
 
 ## Saving figures (SVG and PNG)
 
@@ -178,3 +193,7 @@ At the bottom right, every figure carries a small badge: a QR code that leads to
 the date the figure was made, the version of Stepthrough that made it, and the addresses to find and cite
 it. The badge is drawn as shapes, not as text, so it looks the same on every computer. It is a group of its
 own too, which you can move or resize in a drawing program.
+
+**tables** beside **svg** and **png** downloads the pathway tables (`screens.csv`, `moves.csv`, `phases.csv`,
+`columns.csv` and `README.txt`) as a zip without replacing the run's latest export (see
+[Exports and project files](Exports-and-Project-Files.md)).

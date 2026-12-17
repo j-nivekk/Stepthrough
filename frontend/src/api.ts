@@ -5,8 +5,11 @@ import type {
   CandidateChanges,
   CandidateFrame,
   CandidateStatus,
+  CodebookCheck,
+  CodingScheme,
   ExportBundle,
   ExportMode,
+  ExportPart,
   ExternalAccountsStatus,
   HealthResponse,
   LinkDetails,
@@ -38,6 +41,7 @@ import type {
   VisitorProject,
 } from './types';
 import { ACTIVITY_HEADER, currentActivity, markActive } from './lib/activity';
+import { downloadBlob } from './lib/accountLinks';
 
 const configuredApiBase = import.meta.env.VITE_API_BASE_URL;
 
@@ -332,6 +336,7 @@ export interface ReviewCarryOverResult {
   decisions: number;
   titles: number;
   notes: number;
+  tags: number;
   screen_choices: number;
   added_manual: number;
   unmatched: number;
@@ -447,6 +452,85 @@ export function setCandidateStatuses(runId: string, candidateIds: string[], stat
   return request<void>(`/runs/${runId}/candidates/status`, jsonBody('POST', { candidate_ids: candidateIds, status }));
 }
 
+/** A project's coding scheme: ordered dimensions and their ordered tags. */
+export function getCodingScheme(projectId: string): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme`);
+}
+
+export function createCodingDimension(
+  projectId: string,
+  payload: { name: string; short_name?: string | null; description?: string | null; multiple?: boolean; tags?: string[] },
+): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions`, jsonBody('POST', payload));
+}
+
+export function updateCodingDimension(
+  projectId: string,
+  dimensionId: string,
+  payload: {
+    name?: string;
+    short_name?: string | null;
+    description?: string | null;
+    multiple?: boolean;
+    position?: number;
+    previous_name?: string;
+    previous_short_name?: string;
+    previous_description?: string;
+    previous_order?: string[];
+  },
+): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}`, jsonBody('PATCH', payload));
+}
+
+export function deleteCodingDimension(
+  projectId: string,
+  dimensionId: string,
+  seen?: { seen_uses: number; seen_tags: number },
+): Promise<CodingScheme> {
+  const query = seen ? `?seen_uses=${seen.seen_uses}&seen_tags=${seen.seen_tags}` : '';
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}${query}`, { method: 'DELETE' });
+}
+
+export function createCodingTag(
+  projectId: string,
+  dimensionId: string,
+  payload: { name: string; description?: string | null },
+): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}/tags`, jsonBody('POST', payload));
+}
+
+export function updateCodingTag(
+  projectId: string,
+  tagId: string,
+  payload: {
+    name?: string;
+    description?: string | null;
+    position?: number;
+    previous_name?: string;
+    previous_description?: string;
+    previous_order?: string[];
+  },
+): Promise<CodingScheme> {
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/tags/${tagId}`, jsonBody('PATCH', payload));
+}
+
+export function deleteCodingTag(
+  projectId: string,
+  tagId: string,
+  seen?: { seen_uses: number },
+): Promise<CodingScheme> {
+  const query = seen ? `?seen_uses=${seen.seen_uses}` : '';
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/tags/${tagId}${query}`, { method: 'DELETE' });
+}
+
+/** Add or remove tags on one or more steps of a run; answers with the resulting tag ids per step. */
+export function tagRunCandidates(
+  runId: string,
+  payload: { candidate_ids: string[]; add: string[]; remove: string[] },
+): Promise<{ tags: Record<string, string[]> }> {
+  return request<{ tags: Record<string, string[]> }>(`/runs/${runId}/tags`, jsonBody('POST', payload));
+}
+
 export function createManualCandidate(runId: string, timestampMs: number): Promise<CandidateFrame> {
   return request<CandidateFrame>(`/runs/${runId}/candidates/manual`, {
     method: 'POST',
@@ -455,12 +539,84 @@ export function createManualCandidate(runId: string, timestampMs: number): Promi
   });
 }
 
-export function exportRun(runId: string, mode: ExportMode | 'auto' = 'accepted'): Promise<ExportBundle> {
-  return request<ExportBundle>(`/runs/${runId}/export`, {
+export function exportRun(
+  runId: string,
+  mode: ExportMode | 'auto' = 'accepted',
+  include?: ExportPart[],
+): Promise<ExportBundle> {
+  const payload = include === undefined ? { mode } : { mode, include };
+  return request<ExportBundle>(`/runs/${runId}/export`, jsonBody('POST', payload));
+}
+
+function filenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted?.[1]) return quoted[1];
+  const bare = /filename=([^;\s]+)/i.exec(header);
+  return bare?.[1] || fallback;
+}
+
+async function downloadApiFile(path: string, fallbackFilename: string): Promise<string> {
+  const headers = new Headers();
+  headers.set(ACTIVITY_HEADER, currentActivity());
+  const response = await fetch(apiUrl(path), { credentials: 'include', headers });
+  if (!response.ok) {
+    const contentType = response.headers.get('content-type') ?? '';
+    const payload = contentType.includes('application/json') ? await response.json() : await response.text();
+    const detail = typeof payload === 'string' ? payload : payload.detail;
+    const message = typeof detail === 'string' ? detail : 'Request failed';
+    if (response.status === 401) {
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    }
+    throw new ApiError(response.status, message);
+  }
+  const filename = filenameFromDisposition(response.headers.get('content-disposition'), fallbackFilename);
+  downloadBlob(filename, await response.blob());
+  return filename;
+}
+
+/** Download a project's coding scheme as a CSV codebook. */
+export function downloadCodebook(projectId: string): Promise<string> {
+  return downloadApiFile(`/projects/${projectId}/coding-scheme.csv`, 'coding-scheme.csv');
+}
+
+/** Download a starter CSV codebook template to edit in a spreadsheet. */
+export function downloadCodebookTemplate(): Promise<string> {
+  return downloadApiFile('/coding-scheme/template.csv', 'coding-scheme-template.csv');
+}
+
+/** Check a CSV codebook against a project's coding scheme without changing anything. */
+export async function checkCodebook(projectId: string, file: File): Promise<CodebookCheck> {
+  // Probe a byte first so a file edited on disk raises NotReadableError cleanly rather than a generic network error.
+  await file.slice(0, 1).arrayBuffer();
+  const formData = new FormData();
+  formData.set('file', file);
+  return request<CodebookCheck>(`/projects/${projectId}/coding-scheme/import/check`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode }),
+    body: formData,
   });
+}
+
+/** Import a checked CSV codebook into a project, applying the file's values for `useFile` difference keys. */
+export async function importCodebook(
+  projectId: string,
+  file: File,
+  options: { seen: string; useFile: string[] },
+): Promise<CodingScheme> {
+  await file.slice(0, 1).arrayBuffer();
+  const formData = new FormData();
+  formData.set('file', file);
+  formData.set('seen', options.seen);
+  formData.set('use_file', JSON.stringify(options.useFile));
+  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/import`, {
+    method: 'POST',
+    body: formData,
+  });
+}
+
+/** Download a run's pathway tables (screens, moves, phases, columns and README) as a ZIP. */
+export function downloadPathwayTables(runId: string, mode: ExportMode = 'accepted'): Promise<string> {
+  return downloadApiFile(`/runs/${runId}/pathway/tables?mode=${mode}`, 'pathway-tables.zip');
 }
 
 export function health(): Promise<HealthResponse> {

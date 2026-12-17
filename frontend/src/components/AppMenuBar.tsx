@@ -64,7 +64,11 @@ export interface AnalysisMenuData {
   canExportAll?: boolean;
   canExportAccepted?: boolean;
   exportPending?: boolean;
+  hasDimensions?: boolean;
   onExportRun?: (mode: 'accepted' | 'all') => void;
+  onDownloadCodebook?: () => void;
+  onDownloadPathwayTables?: () => void;
+  onChooseExport?: () => void;
   canDownloadPathway?: boolean;
   onDownloadPathway?: (format: 'png' | 'svg') => void;
 }

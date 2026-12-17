@@ -13,6 +13,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     import app.config as config
     import app.database as database
     import app.main as main
+    import app.project_file as project_file
     import app.storage as storage
 
     data_root = tmp_path / 'data'
@@ -23,6 +24,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(database, 'DB_PATH', db_path)
     monkeypatch.setattr(storage, 'DATA_ROOT', data_root)
     monkeypatch.setattr(main, 'DATA_ROOT', data_root)
+    monkeypatch.setattr(project_file, 'DATA_ROOT', data_root)
     monkeypatch.setattr(main, '_start_background_ocr_probe', lambda: None)
     monkeypatch.setattr(main, '_start_account_cleanup', lambda: None)
     # Runs build the working copy themselves; a background transcode would outlive the test's tmp dir.

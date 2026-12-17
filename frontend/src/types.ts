@@ -21,6 +21,7 @@ export type DetectorMode = 'content' | 'adaptive';
 export type CandidateStatus = 'pending' | 'accepted' | 'rejected';
 export type CandidateOrigin = 'detected' | 'manual';
 export type ExportMode = 'accepted' | 'all';
+export type ExportPart = 'codebook' | 'pathway' | 'images' | 'text' | 'json';
 export type RunStatus = 'queued' | 'running' | 'awaiting_fallback' | 'completed' | 'failed' | 'cancelled';
 export type RunPhase =
   | 'queued'
@@ -244,8 +245,91 @@ export interface CandidateFrame {
   returns_to?: string | null;
   /** Whether the text of its screenshot has been read; empty: not asked for. */
   text_state?: TextState | null;
+  /** Tag ids from the project's coding scheme; ids removed from the scheme are skipped when shown. */
+  tags?: string[];
   created_at: string;
   updated_at: string;
+}
+
+/** One tag within a dimension of a project's coding scheme. */
+export interface CodingTag {
+  id: string;
+  name: string;
+  description: string | null;
+  /** How many steps across the whole project carry this tag. */
+  step_count: number;
+}
+
+/** One dimension of a project's coding scheme; becomes a column in the CSV export. */
+export interface CodingDimension {
+  id: string;
+  name: string;
+  short_name: string | null;
+  description: string | null;
+  multiple: boolean;
+  /** Export column name, e.g. `tags_type_of_post`. */
+  column: string;
+  tags: CodingTag[];
+}
+
+/** A project's ordered coding scheme: dimensions, each with ordered tags. */
+export interface CodingScheme {
+  dimensions: CodingDimension[];
+}
+
+export interface CodebookProblem {
+  row: number | null;
+  message: string;
+}
+
+export interface CodebookNewDimension {
+  name: string;
+  tags_per_step: 'several' | 'one';
+  tags: string[];
+}
+
+export interface CodebookNewTags {
+  dimension: string;
+  tags: string[];
+}
+
+export interface CodebookFilled {
+  dimension: string;
+  tag: string | null;
+  field: 'short_name' | 'description';
+  value: string;
+}
+
+export interface CodebookDifference {
+  key: string;
+  dimension: string;
+  tag: string | null;
+  field: 'name' | 'short_name' | 'description' | 'tags_per_step';
+  current: string;
+  from_file: string;
+  blocked_by_steps: number;
+}
+
+export interface CodebookMissing {
+  dimension: string;
+  tag: string | null;
+  step_count: number;
+  maybe_renamed: boolean;
+}
+
+/** Result of checking a CSV codebook against a project's coding scheme before importing. */
+export interface CodebookCheck {
+  dimension_count: number;
+  tag_count: number;
+  problems: CodebookProblem[];
+  guessed_encoding: boolean;
+  ignored_columns: string[];
+  seen: string;
+  new_dimensions: CodebookNewDimension[];
+  new_tags: CodebookNewTags[];
+  filled: CodebookFilled[];
+  differences: CodebookDifference[];
+  missing: CodebookMissing[];
 }
 
 /** How far the reading of a run's text is, in steps, and why it was not read when it could not be. */
@@ -260,10 +344,23 @@ export interface RunText {
   seconds_left?: number | null;
 }
 
-/** The text of every step of a run, each in one piece: to look for words in. */
+/** One line of text on a screenshot in compact form: text, x, y, width and height, in pixels of the screenshot. */
+export type RunTextLine = [string, number, number, number, number];
+
+/** The text of one step of a run, with the places of its lines when known. */
+export interface RunStepText {
+  candidate_id: string;
+  state: TextState | null;
+  text: string | null;
+  width: number | null;
+  height: number | null;
+  lines: RunTextLine[];
+}
+
+/** The text of every step of a run, with where its lines are: to look for words in and mark them. */
 export interface RunTextDetail {
   summary: RunText;
-  steps: Array<{ candidate_id: string; state: TextState | null; text: string | null }>;
+  steps: RunStepText[];
 }
 
 /** A line of text on a screenshot, and where it is, in pixels of the screenshot. */
@@ -306,18 +403,21 @@ export interface CandidateChanges {
 /** A change in a shared account, from the live feed (backend/app/live.py). `by` is the browser that made it. */
 export interface LiveEvent {
   seq: number;
-  kind: 'projects' | 'project' | 'project_deleted' | 'recording' | 'run' | 'candidate' | 'settings' | 'state';
+  kind: 'projects' | 'project' | 'project_deleted' | 'recording' | 'run' | 'candidate' | 'coding_scheme' | 'settings' | 'state';
   project_id: string | null;
   recording_id: string | null;
   run_id: string | null;
   by: string | null;
   candidate?: CandidateFrame;
+  /** Set on a `coding_scheme` event when a dimension or tag was deleted, so steps reload without stale ids. */
+  removed?: boolean;
 }
 
-/** What a browser of the account is doing: editing a step's title and notes, or uploading a video. `since` (in
- *  seconds, the server's clock) settles who came first. */
+/** What a browser of the account is doing: editing a step's title and notes, editing a coding scheme item,
+ *  or uploading a video. `since` (in seconds, the server's clock) settles who came first. */
 export type LivePresenceTarget =
   | { kind: 'editing'; run_id: string; candidate_id: string; since?: number }
+  | { kind: 'editing_scheme'; project_id: string; item_id: string; since?: number }
   | { kind: 'uploading'; project_id: string; name: string; progress: number | null; since?: number }
   | { kind: 'importing_project'; name: string; progress: number | null; since?: number };
 

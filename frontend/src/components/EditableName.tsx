@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { lowerOutsideQuotes } from '../lib/formatters';
 import { joinFilename, splitFilename } from '../lib/utils';
 
 export interface EditableNameProps {
@@ -8,12 +9,22 @@ export interface EditableNameProps {
   containerClassName?: string;
   disabled?: boolean;
   displayButtonClassName?: string;
+  /** Optional extra classes on the inline edit wrapper (e.g. a field wrapper with a save button inside). */
+  editClassName?: string;
   editRequestToken?: number | string | null;
   inputClassName?: string;
   lockedExtension?: boolean;
+  maxLength?: number;
   onDisplayClick?: () => void;
+  /** Called whenever inline editing begins or ends (including on unmount), for shared-account presence. */
+  onEditingChange?: (editing: boolean) => void;
   onSave: (nextValue: string, previousValue: string) => Promise<void> | void;
   renameLabel: string;
+  /** Double-clicking the name starts renaming too (for names that a click does not open). */
+  renameOnDoubleClick?: boolean;
+  saveButtonClassName?: string;
+  /** When set, renders a save button inside the edit wrapper; elsewhere the component stays unchanged. */
+  saveLabel?: string;
   showRenameButton?: boolean;
   textClassName?: string;
   value: string;
@@ -25,12 +36,18 @@ export function EditableName({
   containerClassName,
   disabled = false,
   displayButtonClassName,
+  editClassName,
   editRequestToken,
   inputClassName,
   lockedExtension = false,
+  maxLength,
   onDisplayClick,
+  onEditingChange,
   onSave,
   renameLabel,
+  renameOnDoubleClick = false,
+  saveButtonClassName,
+  saveLabel,
   showRenameButton = true,
   textClassName,
   value,
@@ -42,11 +59,30 @@ export function EditableName({
   const [originalValue, setOriginalValue] = useState(value);
   const saving = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const onEditingChangeRef = useRef(onEditingChange);
+  onEditingChangeRef.current = onEditingChange;
+  const wasEditingRef = useRef(false);
   const editValue = isEditing ? originalValue : value;
   const { base, extension } = useMemo(
     () => (lockedExtension ? splitFilename(editValue) : { base: editValue, extension: '' }),
     [lockedExtension, editValue],
   );
+
+  useEffect(() => {
+    if (wasEditingRef.current !== isEditing) {
+      wasEditingRef.current = isEditing;
+      onEditingChangeRef.current?.(isEditing);
+    }
+  }, [isEditing]);
+
+  useEffect(() => {
+    return () => {
+      if (wasEditingRef.current) {
+        wasEditingRef.current = false;
+        onEditingChangeRef.current?.(false);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isEditing) {
@@ -104,7 +140,7 @@ export function EditableName({
       setError('');
       return true;
     } catch (renameError) {
-      setError(renameError instanceof Error ? renameError.message.toLocaleLowerCase() : 'could not rename.');
+      setError(renameError instanceof Error ? lowerOutsideQuotes(renameError.message) : 'could not rename.');
       return false;
     } finally {
       saving.current = false;
@@ -112,14 +148,24 @@ export function EditableName({
     }
   }
 
+  const canDoubleClick = renameOnDoubleClick && !disabled;
+  const rootClassName = [
+    'editable-name',
+    containerClassName,
+    isEditing ? 'editable-name-editing' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <div className={containerClassName ? `editable-name ${containerClassName}` : 'editable-name'}>
+    <div className={rootClassName}>
       {isEditing ? (
-        <div className="editable-name-edit">
+        <div className={editClassName ? `editable-name-edit ${editClassName}` : 'editable-name-edit'}>
           <input
             aria-label={renameLabel}
             className={inputClassName ? `editable-name-input ${inputClassName}` : 'editable-name-input'}
             disabled={isSaving}
+            maxLength={maxLength}
             onBlur={() => {
               void commitRename();
             }}
@@ -147,6 +193,19 @@ export function EditableName({
             value={draft}
           />
           {lockedExtension && extension ? <span className="editable-name-suffix">{extension}</span> : null}
+          {saveLabel ? (
+            <button
+              className={saveButtonClassName ?? 'analysis-pill success'}
+              disabled={isSaving}
+              onClick={() => void commitRename()}
+              // Keep the input focused until click runs so blur does not trigger a second save.
+              onMouseDown={(event) => event.preventDefault()}
+              onPointerDown={(event) => event.preventDefault()}
+              type="button"
+            >
+              {saveLabel}
+            </button>
+          ) : null}
         </div>
       ) : (
         <>
@@ -168,7 +227,13 @@ export function EditableName({
               </span>
             </button>
           ) : (
-            <span className={textClassName ? `editable-name-text ${textClassName}` : 'editable-name-text'} title={value}>
+            <span
+              className={textClassName ? `editable-name-text ${textClassName}` : 'editable-name-text'}
+              onDoubleClick={canDoubleClick ? startEditing : undefined}
+              // The second press would select a word of the name just before the field takes its place.
+              onMouseDown={canDoubleClick ? (event) => event.detail > 1 && event.preventDefault() : undefined}
+              title={value}
+            >
               {value}
             </span>
           )}

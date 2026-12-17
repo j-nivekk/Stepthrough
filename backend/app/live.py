@@ -4,9 +4,9 @@ A shared account (tagged ``shared``, never an administrator) is used by many peo
 own browser. Every change in its projects is told to all of them through a feed they wait on (``GET /me/live``), so
 each browser shows what the others did within a moment instead of after a reload. The feed also carries:
 
-- presence: what a browser is doing that others should see, such as editing a step's notes or uploading a video.
-  It lasts while the browser keeps saying so, and ends PRESENCE_SECONDS after it stops (a closed tab, a sleeping
-  laptop);
+- presence: what a browser is doing that others should see, such as editing a step's notes, editing a dimension or
+  tag of a coding scheme, or uploading a video. It lasts while the browser keeps saying so, and ends PRESENCE_SECONDS
+  after it stops (a closed tab, a sleeping laptop);
 - busy entries: a change that rewrites a whole task (adding a step by hand renumbers every step, for instance)
   while it runs, so the others see why the task is about to change.
 
@@ -161,8 +161,8 @@ def _target_key(target: dict[str, Any]) -> tuple:
 
 
 def clean_targets(raw: Any) -> list[dict[str, Any]]:
-    """Presence from a browser, kept to the shapes the app shows: editing a step, uploading a video, or bringing in a
-    project file from the list of projects (not in a project yet)."""
+    """Presence from a browser, kept to the shapes the app shows: editing a step, editing a dimension or tag of a
+    coding scheme, uploading a video, or bringing in a project file from the list of projects (not in a project yet)."""
     if not isinstance(raw, list):
         raise HTTPException(422, "Presence is a list.")
     targets: list[dict[str, Any]] = []
@@ -172,6 +172,12 @@ def clean_targets(raw: Any) -> list[dict[str, Any]]:
         kind = item.get("kind")
         if kind == "editing" and all(isinstance(item.get(key), str) for key in ("run_id", "candidate_id")):
             targets.append({"kind": "editing", "run_id": item["run_id"][:64], "candidate_id": item["candidate_id"][:64]})
+        elif kind == "editing_scheme" and all(isinstance(item.get(key), str) for key in ("project_id", "item_id")):
+            targets.append({
+                "kind": "editing_scheme",
+                "project_id": item["project_id"][:64],
+                "item_id": item["item_id"][:64],
+            })
         elif kind == "uploading" and isinstance(item.get("project_id"), str) and isinstance(item.get("name"), str):
             progress = item.get("progress")
             targets.append({

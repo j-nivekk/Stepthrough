@@ -844,10 +844,11 @@ def duplicate_run_record(
     candidates: list[dict[str, Any]],
     phases: Sequence[tuple[int, str]],
     message: str,
+    step_id_map: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Insert a duplicated completed run with its copied steps and phases in one transaction. The copy is made now,
-    but keeps when its analysis started and finished, so it says how long that took. Every column of a step is
-    copied, also one added later."""
+    """Insert a duplicated completed run with its copied steps, tags and phases in one transaction. The copy is
+    made now, but keeps when its analysis started and finished, so it says how long that took. Every column of a
+    step is copied, also one added later."""
     recording_id = source_run["recording_id"]
     now = utc_now()
     with connect() as conn:
@@ -936,6 +937,26 @@ def duplicate_run_record(
                 f"INSERT INTO candidate_frames ({', '.join(keys)}) VALUES ({', '.join(f':{key}' for key in keys)})",
                 rows,
             )
+            if step_id_map:
+                source_tags = conn.execute(
+                    """
+                    SELECT st.step_id, st.tag_id, st.tagged_by, st.tagged_at
+                    FROM step_tags st
+                    JOIN candidate_frames c ON c.id = st.step_id
+                    WHERE c.run_id = ?
+                    """,
+                    (source_run["id"],),
+                ).fetchall()
+                copied_tags = [
+                    (step_id_map[row["step_id"]], row["tag_id"], row["tagged_by"], row["tagged_at"])
+                    for row in source_tags
+                    if row["step_id"] in step_id_map
+                ]
+                if copied_tags:
+                    conn.executemany(
+                        "INSERT INTO step_tags (step_id, tag_id, tagged_by, tagged_at) VALUES (?, ?, ?, ?)",
+                        copied_tags,
+                    )
         if phases:
             conn.executemany(
                 "INSERT INTO run_phases (run_id, start_ms, name) VALUES (?, ?, ?)",
@@ -967,8 +988,23 @@ def delete_run_record(run_id: str) -> None:
 
 
 def replace_candidates(run_id: str, recording_id: str, candidates: list[dict[str, Any]]) -> None:
-    """Replace the steps and update the run's summary together, retaining shared download snapshots."""
+    """Replace the steps and update the run's summary together, retaining shared download snapshots.
+
+    Deleting the run's steps cascades to ``step_tags``, so tags of steps that remain (for instance when a
+    manual step is added and the run is resequenced) are read before the delete and put back in the same
+    transaction with their original ``tagged_by`` and ``tagged_at``.
+    """
     with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        preserved_tags = conn.execute(
+            """
+            SELECT st.step_id, st.tag_id, st.tagged_by, st.tagged_at
+            FROM step_tags st
+            JOIN candidate_frames c ON c.id = st.step_id
+            WHERE c.run_id = ?
+            """,
+            (run_id,),
+        ).fetchall()
         conn.execute("DELETE FROM candidate_frames WHERE run_id = ?", (run_id,))
         if candidates:
             conn.executemany(
@@ -1011,6 +1047,17 @@ def replace_candidates(run_id: str, recording_id: str, candidates: list[dict[str
                     for candidate in candidates
                 ],
             )
+            kept_ids = {candidate["id"] for candidate in candidates}
+            restored_tags = [
+                (row["step_id"], row["tag_id"], row["tagged_by"], row["tagged_at"])
+                for row in preserved_tags
+                if row["step_id"] in kept_ids
+            ]
+            if restored_tags:
+                conn.executemany(
+                    "INSERT INTO step_tags (step_id, tag_id, tagged_by, tagged_at) VALUES (?, ?, ?, ?)",
+                    restored_tags,
+                )
         conn.execute("DELETE FROM export_bundles WHERE run_id = ? AND retained = 0", (run_id,))
         conn.execute(
             "UPDATE detection_runs SET candidate_count = ?, export_bundle_id = NULL, updated_at = ? WHERE id = ?",
@@ -1024,7 +1071,24 @@ def list_candidates(run_id: str) -> list[dict[str, Any]]:
             "SELECT * FROM candidate_frames WHERE run_id = ? ORDER BY detector_index ASC",
             (run_id,),
         ).fetchall()
-    return [dict(row) for row in rows]
+        if not rows:
+            return []
+        tag_rows = conn.execute(
+            """
+            SELECT st.step_id, st.tag_id
+            FROM step_tags st
+            JOIN candidate_frames c ON c.id = st.step_id
+            JOIN tags t ON t.id = st.tag_id
+            JOIN tag_dimensions d ON d.id = t.dimension_id
+            WHERE c.run_id = ?
+            ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
+            """,
+            (run_id,),
+        ).fetchall()
+    tags_by_step: dict[str, list[str]] = {}
+    for tag_row in tag_rows:
+        tags_by_step.setdefault(tag_row["step_id"], []).append(tag_row["tag_id"])
+    return [{**dict(row), "tags": tags_by_step.get(row["id"], [])} for row in rows]
 
 
 def get_candidate(candidate_id: str) -> dict[str, Any] | None:
@@ -1033,7 +1097,20 @@ def get_candidate(candidate_id: str) -> dict[str, Any] | None:
             "SELECT * FROM candidate_frames WHERE id = ?",
             (candidate_id,),
         ).fetchone()
-    return _row_to_dict(row)
+        if row is None:
+            return None
+        tag_rows = conn.execute(
+            """
+            SELECT st.tag_id
+            FROM step_tags st
+            JOIN tags t ON t.id = st.tag_id
+            JOIN tag_dimensions d ON d.id = t.dimension_id
+            WHERE st.step_id = ?
+            ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
+            """,
+            (candidate_id,),
+        ).fetchall()
+    return {**dict(row), "tags": [tag_row["tag_id"] for tag_row in tag_rows]}
 
 
 def update_candidate(candidate_id: str, **fields: Any) -> dict[str, Any] | None:

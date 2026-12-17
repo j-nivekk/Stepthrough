@@ -47,6 +47,10 @@
   --muted: #6f665a;
   --ink: #000;
   --ink-rgb: 0, 0, 0;
+  /* Corners. Control: whatever one clicks or types in (buttons, fields, switches, tags to choose). Small: what sits in
+     or on those, or is as low as a line of text (the tags on a step). Windows, menus and step cards stay straight. */
+  --radius-control: 6px;
+  --radius-small: 4px;
   --menubar-height: 36px;
   --menubar-bg: #ffffff;
   --link-underline: rgba(var(--ink-rgb), 0.36);
@@ -83,6 +87,8 @@
   --compare-both: #6b6b66;
   --compare-shifted: #cd6d1e;
   --compare-left: #bf2725;
+  --text-hit-fill: #ffd400;
+  --text-hit-stroke: #e09a00;
   background: var(--bg);
   color: var(--text);
 }
@@ -587,7 +593,7 @@ a {
   margin-top: 4px;
   padding: 8px 10px;
   border: 1px solid rgba(var(--ink-rgb), 0.22);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   background: var(--field-bg-strong);
   color: var(--ink);
   font: inherit;
@@ -600,7 +606,7 @@ a {
   border-color: rgba(var(--ink-rgb), 0.45);
 }
 
-/* For what costs others something (ReadTextQuestion): marked like a crash-test dummy. */
+/* For what is worth a second thought (ReadTextQuestion, CodebookQuestion): marked like a crash-test dummy. */
 .confirm-dialog.is-caution {
   --caution-yellow: #efc739;
   width: min(444px, 100%);
@@ -659,20 +665,14 @@ a {
   margin-left: 1px;
 }
 
-/* Echoes the crash-test mark's top-right and bottom-left black quarters. */
-.analysis-pill.caution {
-  background-color: #efc739;
-  background-image:
-    linear-gradient(#000, #000),
-    linear-gradient(#000, #000);
-  background-size: 9px 9px;
-  background-position: top right, bottom left;
-  background-repeat: no-repeat;
-  color: #000;
+.confirm-dialog-detail .confirm-dialog-note:empty {
+  display: none;
 }
 
-.confirm-dialog-actions .analysis-pill.caution {
-  padding-inline: 18px;
+/* The yellow of the crash-test mark. */
+.analysis-pill.caution {
+  background: #efc739;
+  color: #000;
 }
 
 /* ── "how it works" demo ─────────────────────────────────────────────── */
@@ -2138,7 +2138,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: transparent;
   padding: 1px 7px;
   font-size: 11px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: rgba(var(--ink-rgb), 0.6);
   line-height: 1.6;
@@ -2168,7 +2168,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: var(--danger);
   color: #fff;
   padding: 2px 9px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 11px;
   cursor: pointer;
   line-height: 1.6;
@@ -2602,8 +2602,9 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .app-menubar-item {
+  --menubar-item-pad: 6px;
   display: inline-block;
-  padding: 4px 6px;
+  padding: 4px var(--menubar-item-pad);
   border: none;
   border-radius: 4px;
   background: transparent;
@@ -2643,6 +2644,36 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 
 .app-menubar-item.has-menu.is-active {
   cursor: pointer;
+}
+
+/* Held down, the word gets the line of the page you are on, from left to right; complete, that page opens
+   (StageNavigator). It is the same underline, on an unseen copy of the word, so that it ends up exactly there. */
+.app-menubar-item[data-label] {
+  position: relative;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.app-menubar-item[data-label]::after {
+  content: attr(data-label);
+  content: attr(data-label) / '';
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  color: transparent;
+  text-decoration: inherit;
+  text-decoration-color: var(--ink);
+  text-underline-offset: inherit;
+  clip-path: inset(0 calc(100% - var(--menubar-item-pad)) -4px 0);
+  transition: clip-path var(--motion-fast) var(--ease-out);
+  pointer-events: none;
+}
+
+.app-menubar-item[data-label].is-held::after {
+  clip-path: inset(0 var(--menubar-item-pad) -4px 0);
+  transition: clip-path var(--hold-draws, 450ms) linear;
 }
 
 .app-menubar-item:disabled:not(.is-active) {
@@ -2719,7 +2750,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   background: var(--field-bg-strong);
   color: var(--ink);
   border: 1px solid rgba(var(--ink-rgb), 0.25);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
 }
 
 .app-menubar-right {
@@ -2744,18 +2775,18 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   flex: 0 0 auto;
   height: 24px;
   padding: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(var(--ink-rgb), 0.075);
 }
 
 .app-menubar .analysis-layout-thumb {
-  border-radius: 3px;
+  border-radius: var(--radius-small);
 }
 
 .app-menubar .analysis-layout-btn {
   padding: 0 9px;
   font-size: 12px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
 }
 
 @media (max-width: 860px) {
@@ -2886,7 +2917,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   width: 82px;
   height: 36px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: #48af7c;
   color: #fff;
   font-size: 20px;
@@ -3650,7 +3681,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 
 .analysis-pill {
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   padding: 3px 9px;
   display: inline-flex;
   align-items: center;
@@ -3658,6 +3689,22 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   font-size: 12px;
   line-height: 1.2;
   cursor: pointer;
+  transition:
+    transform var(--motion-base) var(--ease-out),
+    filter var(--motion-base) var(--ease-out);
+}
+
+/* Pressed, with the pointer or with enter (lib/pressResponse.ts): down at once, and easing back. */
+.analysis-pill[data-pressed] {
+  transform: scale(var(--pressed-scale, 0.96));
+  filter: brightness(0.86);
+  transition-duration: 40ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-pill[data-pressed] {
+    transform: none;
+  }
 }
 
 .analysis-pill:focus-visible,
@@ -3671,8 +3718,9 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   border-radius: 8px;
 }
 
+.analysis-pill:focus-visible,
 .analysis-tuning-summary:focus-visible {
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .analysis-pill.success {
@@ -4558,7 +4606,174 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .candidate-export-popover {
   border: 1px solid rgba(var(--ink-rgb), 0.14);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
-  z-index: 18;
+  z-index: 30;
+  width: min(296px, calc(100vw - 24px));
+  min-width: 0;
+  max-height: min(520px, calc(100vh - 100px));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
+/* The analysis page is a layer of its own, below the version line and the top button in the corner (20): lift it over
+   them while the menu is open, still below the menu bar (25). */
+.analysis-screen:has(.candidate-export-popover) {
+  z-index: 21;
+}
+
+.export-menu-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.export-menu-footer {
+  flex: 0 0 auto;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: var(--analysis-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-menu-mode-switch {
+  width: 100%;
+  height: 28px;
+}
+
+.export-menu-mode-btn {
+  flex: 1 1 0;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.export-menu-mode-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.export-menu-mode-btn:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.48);
+  outline-offset: -2px;
+}
+
+.export-menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-menu-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.export-menu-section-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(var(--ink-rgb), 0.72);
+}
+
+.export-menu-presets {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.candidate-export-popover .export-menu-preset {
+  font-size: 11.5px;
+}
+
+.candidate-export-popover .export-menu-preset.is-current {
+  color: var(--ink);
+}
+
+.export-menu-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-menu-part {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.export-menu-part.is-disabled {
+  cursor: default;
+}
+
+.export-menu-part input[type='checkbox'] {
+  margin-top: 2px;
+}
+
+.export-menu-part-copy {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* Which files an entry puts in the zip: at the right, as ".zip" in the name field above. */
+.export-menu-part-type {
+  flex: none;
+  font-size: 11.5px;
+  line-height: calc(12.5px * 1.25); /* level with the label */
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+.export-menu-part.is-disabled .export-menu-part-type {
+  color: rgba(var(--ink-rgb), 0.42);
+}
+
+.export-menu-part-label {
+  font-size: 12.5px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.export-menu-part.is-disabled .export-menu-part-label {
+  color: rgba(var(--ink-rgb), 0.56);
+}
+
+.export-menu-part-desc {
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+.export-menu-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.candidate-export-popover .analysis-export-status {
+  white-space: normal;
+}
+
+.export-menu-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #b42318;
+}
+
+.export-menu-submit {
+  width: 100%;
+  justify-content: center;
 }
 
 .analysis-toolbar-popover-wide {
@@ -4585,19 +4800,19 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 /* The export menu, with the file's name at the top (left empty, the server names it). */
+.candidate-export-popover .candidate-export-name-wrap {
+  width: 100%;
+  box-sizing: border-box;
+}
+
 .candidate-export-popover .candidate-export-name-field {
-  width: 200px;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
 }
 
 .candidate-export-popover .candidate-export-name-preview {
-  max-width: 250px;
-}
-
-.candidate-export-option-list {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  max-width: 100%;
 }
 
 .analysis-toolbar-popover .analysis-task-link {
@@ -5617,7 +5832,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   height: 32px;
   padding: 0 12px 0 10px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: #48af7c;
   color: #fff;
   font-size: 13px;
@@ -5942,7 +6157,6 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 }
 
 .analysis-screen .summary-block,
-.analysis-screen .accepted-step-chip,
 .analysis-screen .disclosure-card,
 .analysis-screen .log-row,
 .analysis-screen .banner {
@@ -6047,9 +6261,7 @@ small {
 .run-title-row,
 .field-headline,
 .management-row,
-.log-meta,
-.accepted-step-topline,
-.linked-scene-row {
+.log-meta {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -6506,16 +6718,6 @@ button:disabled {
   gap: 12px;
 }
 
-.accepted-strip-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-}
-
 /* The filters, the selection and the layout stay docked right below the pinned menu bar while the steps scroll
    under them, as the pathway's controls do (.pathway-sticky). One pixel of the bar crosses the menu bar's bottom
    edge when it sticks, which is how the page knows (useStuck); the padding and margins cancel out, so the bar sits
@@ -6591,38 +6793,6 @@ button:disabled {
   line-height: 1.2;
 }
 
-.accepted-strip {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 12px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 6px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  overscroll-behavior-x: contain;
-  scrollbar-gutter: stable both-edges;
-  scroll-snap-type: x proximity;
-  cursor: grab;
-}
-
-.accepted-strip.is-panning {
-  cursor: grabbing;
-  scroll-snap-type: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.accepted-step-chip {
-  transition: transform var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
-}
-
-.accepted-step-chip:hover,
-.accepted-step-chip.is-cross-hovered {
-  box-shadow: inset 0 0 0 1.5px rgba(205, 109, 30, 0.65);
-}
-
 .candidate-filter-tabs {
   display: flex;
   align-items: baseline;
@@ -6659,7 +6829,7 @@ button:disabled {
   gap: 4px;
   padding: 3px 9px 3px 6px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font: inherit;
   font-size: 12px;
   line-height: 1.2;
@@ -6738,6 +6908,19 @@ button:disabled {
   height: 30px;
 }
 
+/* On the export button when the kept choice leaves something of this run out; its tooltip says what. Not beyond the
+   button's right edge, where the page ends and would cut it off. */
+.export-left-out-sign {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
 .candidate-review-nav-group {
   display: flex;
   align-items: center;
@@ -6757,7 +6940,7 @@ button:disabled {
   height: 30px;
   background: var(--analysis-surface-overlay);
   border: 1px solid rgba(var(--ink-rgb), 0.24);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   cursor: text;
   transition: border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out);
 }
@@ -6837,23 +7020,6 @@ button:disabled {
 .candidate-filter-tab.active {
   color: var(--ink);
   text-decoration-color: currentColor;
-}
-
-.accepted-step-chip {
-  flex: 0 0 220px;
-  max-width: 220px;
-  min-width: 0;
-  padding: 12px;
-  border-radius: 0;
-  border: none;
-  background: var(--analysis-surface-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  overflow: hidden;
-  scroll-margin: 100px;
-  scroll-snap-align: start;
-  cursor: pointer;
 }
 
 .candidate-timeline-shell {
@@ -7031,26 +7197,6 @@ button:disabled {
   opacity: 1;
 }
 
-.accepted-step-id,
-.accepted-step-link-label {
-  color: rgba(var(--ink-rgb), 0.6);
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.accepted-step-title {
-  min-width: 0;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.2;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-
 .inline-link-button {
   border: none;
   background: transparent;
@@ -7088,7 +7234,6 @@ button:disabled {
   color: #1d4566;
 }
 
-.accepted-step-chip:focus-visible,
 .candidate-card:focus-visible {
   outline: 2px solid rgba(72, 175, 124, 0.32);
   outline-offset: 3px;
@@ -7331,13 +7476,13 @@ button:disabled {
   cursor: pointer;
 }
 
-/* steps | pathway on the left, export right-aligned directly under the run's finished time. */
+/* steps | pathway on the left, the text on the screens in the middle of the page, export right-aligned directly under
+   the run's finished time. The two sides are equally wide, so that the middle stays the middle. */
 .review-mode-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 10px 16px;
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(var(--ink-rgb), 0.12);
 }
@@ -7346,8 +7491,6 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px 18px;
-  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -7355,7 +7498,8 @@ button:disabled {
 .run-text {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 6px 10px;
   flex-wrap: wrap;
   min-width: 0;
   font-size: 12px;
@@ -7375,11 +7519,67 @@ button:disabled {
   font-size: 12px;
 }
 
+.run-text-home {
+  width: 220px;
+  max-width: 100%;
+  min-height: 27px; /* the field's, so that nothing moves when it floats */
+}
+
+.run-text-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Scrolled past while in use: below the bar over the steps, where that bar is when it sticks. */
+.run-text-field.is-floating {
+  position: fixed;
+  top: calc(var(--menubar-height) + var(--steps-bar-height, 40px) + 6px);
+  left: 50%;
+  z-index: 9;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 5px;
+  border-radius: calc(var(--radius-control) + 5px);
+  background: var(--bg);
+  box-shadow: 0 0 0 1px rgba(var(--ink-rgb), 0.1), 0 8px 24px rgba(0, 0, 0, 0.16);
+  transform: translateX(-50%);
+  animation: run-text-float-in var(--motion-fast) var(--ease-out);
+}
+
+@keyframes run-text-float-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-text-field.is-floating {
+    animation: none;
+  }
+}
+
+.run-text-found {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-right: 6px;
+  color: rgba(var(--ink-rgb), 0.6);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 .run-text-find {
-  width: 168px;
+  flex: 0 1 220px;
+  width: 220px;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 5px 9px;
   border: 1px solid rgba(var(--ink-rgb), 0.16);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: #fff;
   color: #111;
   font: inherit;
@@ -7392,6 +7592,22 @@ button:disabled {
   outline-offset: 1px;
 }
 
+/* On a narrow page the text goes below the other two. */
+@media (max-width: 680px) {
+  .review-mode-bar {
+    grid-template-columns: 1fr auto;
+  }
+
+  .review-mode-bar .run-text {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .review-mode-bar .run-text:empty {
+    display: none;
+  }
+}
+
 .review-mode-switch {
   display: flex;
   align-items: baseline;
@@ -7400,50 +7616,6 @@ button:disabled {
 
 .review-mode-switch .candidate-filter-tab {
   font-size: 20px;
-}
-
-/* The heading of the accepted steps folds the strip away, like a group in the task list. */
-.accepted-strip-toggle {
-  display: inline-flex;
-  align-items: baseline;
-  align-self: flex-start;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.accepted-strip-toggle:focus-visible {
-  outline: 2px solid rgba(205, 109, 30, 0.6);
-  outline-offset: 2px;
-}
-
-.accepted-strip-title {
-  font-size: 16px;
-  line-height: 1.2;
-}
-
-.accepted-strip-toggle small {
-  color: rgba(var(--ink-rgb), 0.5);
-  font-size: 12px;
-}
-
-.accepted-strip-shell.collapsed .analysis-task-group-chevron {
-  transform: rotate(-90deg);
-}
-
-.accepted-strip-toggle:hover .analysis-task-group-chevron,
-.accepted-strip-toggle:focus-visible .analysis-task-group-chevron {
-  border-top-color: #000;
-}
-
-.accepted-strip[hidden] {
-  display: none;
 }
 
 .pathway-panel {
@@ -7623,9 +7795,17 @@ button:disabled {
   position: relative;
 }
 
+/* Drawn rather than typed: the "▾" of a font sits too low, and differs per font. "middle" is half the height of
+   lowercase letters, so it stays level with the word. */
 .pathway-display-caret {
-  font-size: 10px;
-  text-decoration: none;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-left: 6px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  vertical-align: middle;
 }
 
 .pathway-display-popover {
@@ -7650,6 +7830,26 @@ button:disabled {
 
 .pathway-display-popover .pathway-control-label {
   min-width: 52px;
+}
+
+/* One switch per dimension, under the choice for tags. A scheme can have many, with long names. */
+.pathway-display-dimensions {
+  max-width: 400px;
+  row-gap: 6px;
+  padding-left: 64px;
+}
+
+.pathway-display-popover .pathway-display-dimensions .pathway-control-label {
+  display: none;
+}
+
+.pathway-display-dimensions .candidate-filter-tab {
+  max-width: 100%;
+  overflow: hidden;
+  padding-bottom: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
 }
 
 /* Changes to the selected box of the pathway, in a strip above the figure. It stays in view while a long
@@ -8161,7 +8361,7 @@ button:disabled {
 .pathway-tool-title {
   height: 26px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font: inherit;
   font-size: 12px;
   color: var(--text);
@@ -8660,7 +8860,7 @@ button:disabled {
   padding: 5px 9px 0;
   white-space: nowrap;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.68);
   font: inherit;
   font-size: 12px;
@@ -8886,11 +9086,11 @@ button:disabled {
      heading row, whose cells are mostly empty, divides the width the same way as the rows below it. */
   display: grid;
   grid-template-columns:
-    18px var(--candidate-thumb-width) 76px minmax(110px, 0.8fr) 64px
-    minmax(140px, 1.3fr) minmax(140px, 1.3fr) calc(3 * 28px + 2 * 6px);
+    18px var(--candidate-thumb-width) 84px minmax(190px, 1.3fr) 58px
+    minmax(130px, 1.1fr) minmax(130px, 1.3fr) calc(3 * 28px + 2 * 6px);
   grid-template-areas: 'select thumb step label duration title notes actions';
   align-items: center;
-  column-gap: 14px;
+  column-gap: 12px;
   padding: 6px 10px;
   background: var(--analysis-surface-soft);
   min-width: 0;
@@ -8975,16 +9175,23 @@ button:disabled {
 }
 
 .candidate-row-step-head {
+  position: relative;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: baseline;
+  flex-wrap: nowrap;
   gap: 5px;
+  min-width: 0;
 }
 
 .candidate-row-step strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ink);
   font-size: 14px;
   font-weight: 400;
+  line-height: 1.2;
 }
 
 /* A candidate that is no step (yet), where accepted steps are shown by their number alone. */
@@ -9005,6 +9212,28 @@ button:disabled {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+  min-width: 0;
+}
+
+.candidate-row-label-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 3px;
+  min-width: 0;
+}
+
+.candidate-row-label-head:empty {
+  display: none;
+}
+
+.candidate-row-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  row-gap: 4px;
   min-width: 0;
 }
 
@@ -9038,9 +9267,13 @@ button:disabled {
   gap: 6px;
 }
 
-.candidate-row.accepted .candidate-row-actions,
-.candidate-row.rejected .candidate-row-actions {
-  opacity: 0.7;
+@media (max-width: 1060px) {
+  .candidate-row {
+    grid-template-columns:
+      18px var(--candidate-thumb-width) 82px minmax(140px, 1.3fr) 58px
+      minmax(100px, 1.1fr) minmax(100px, 1.3fr) calc(3 * 28px + 2 * 6px);
+    column-gap: 10px;
+  }
 }
 
 @media (max-width: 900px) {
@@ -9154,7 +9387,7 @@ button:disabled {
   gap: 6px;
   padding: 6px 10px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(20, 20, 20, 0.72);
   color: #fff;
   font-size: 12px;
@@ -9192,7 +9425,8 @@ button:disabled {
   .hover-waiting > .candidate-hover-progress,
   .candidate-live-video,
   .candidate-card,
-  .candidate-row {
+  .candidate-row,
+  .candidate-decision-button {
     transition: none;
   }
 
@@ -9250,11 +9484,6 @@ button:disabled {
   border-radius: 0;
 }
 
-.candidate-card.accepted .candidate-overlay-actions,
-.candidate-card.rejected .candidate-overlay-actions {
-  opacity: 0.7;
-}
-
 .candidate-timecode {
   display: inline-flex;
   align-items: center;
@@ -9300,6 +9529,8 @@ button:disabled {
 }
 
 .candidate-heading-copy {
+  flex: 1 1 auto;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -9309,16 +9540,31 @@ button:disabled {
 .candidate-heading-meta {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  column-gap: 8px;
+  row-gap: 3px;
   flex-wrap: wrap;
+}
+
+.candidate-heading-meta:empty {
+  display: none;
+}
+
+.candidate-card .candidate-heading-meta {
+  justify-content: space-between;
 }
 
 .candidate-title-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+}
+
+.candidate-card .candidate-title-row {
+  position: relative;
+  justify-content: space-between;
+  flex-wrap: nowrap;
 }
 
 .candidate-title {
@@ -9328,45 +9574,73 @@ button:disabled {
   line-height: 1.2;
 }
 
-.candidate-screen-badge {
+.candidate-card .candidate-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-link-button.candidate-screen-link {
   display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  border: 1px solid rgba(var(--ink-rgb), 0.22);
-  border-radius: 999px;
-  background: rgba(var(--ink-rgb), 0.04);
-  color: rgba(var(--ink-rgb), 0.78);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1;
+  flex: none;
+  color: rgba(var(--ink-rgb), 0.6);
+  font-size: 11px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--motion-fast) var(--ease-out),
-    border-color var(--motion-fast) var(--ease-out),
-    color var(--motion-fast) var(--ease-out);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-.candidate-screen-badge:hover,
-.candidate-screen-badge:focus-visible {
-  background: rgba(var(--ink-rgb), 0.11);
-  border-color: rgba(var(--ink-rgb), 0.45);
+.inline-link-button.candidate-screen-link:hover,
+.inline-link-button.candidate-screen-link:focus-visible {
   color: var(--ink);
-  outline: none;
 }
 
-.candidate-code-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 3px;
-  background: rgba(var(--ink-rgb), 0.07);
-  color: rgba(var(--ink-rgb), 0.68);
-  font-size: 10.5px;
-  line-height: 1;
+.candidate-card .candidate-screen-link,
+.candidate-row .candidate-screen-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.candidate-card:hover .candidate-screen-link,
+.candidate-card:focus-within .candidate-screen-link,
+.candidate-card.active .candidate-screen-link,
+.candidate-row:hover .candidate-screen-link,
+.candidate-row:focus-within .candidate-screen-link,
+.candidate-row.active .candidate-screen-link {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+}
+
+@media (hover: none) {
+  .candidate-card:hover:not(.active):not(:focus-within) .candidate-screen-link,
+  .candidate-row:hover:not(.active):not(:focus-within) .candidate-screen-link {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+}
+
+.candidate-code-text {
+  color: rgba(var(--ink-rgb), 0.6);
+  font-size: 11px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -9406,10 +9680,33 @@ button:disabled {
   color: #fff;
   opacity: 0.82;
   cursor: pointer;
+  transition: opacity var(--motion-fast) var(--ease-out);
 }
 
 .candidate-decision-button.active {
   opacity: 1;
+}
+
+.candidate-card.accepted .candidate-decision-button:not(.active),
+.candidate-card.rejected .candidate-decision-button:not(.active),
+.candidate-row.accepted .candidate-decision-button:not(.active),
+.candidate-row.rejected .candidate-decision-button:not(.active) {
+  opacity: 0.35;
+}
+
+.candidate-card.accepted:hover .candidate-decision-button:not(.active),
+.candidate-card.accepted:focus-within .candidate-decision-button:not(.active),
+.candidate-card.accepted.active .candidate-decision-button:not(.active),
+.candidate-card.rejected:hover .candidate-decision-button:not(.active),
+.candidate-card.rejected:focus-within .candidate-decision-button:not(.active),
+.candidate-card.rejected.active .candidate-decision-button:not(.active),
+.candidate-row.accepted:hover .candidate-decision-button:not(.active),
+.candidate-row.accepted:focus-within .candidate-decision-button:not(.active),
+.candidate-row.accepted.active .candidate-decision-button:not(.active),
+.candidate-row.rejected:hover .candidate-decision-button:not(.active),
+.candidate-row.rejected:focus-within .candidate-decision-button:not(.active),
+.candidate-row.rejected.active .candidate-decision-button:not(.active) {
+  opacity: 0.82;
 }
 
 .candidate-decision-button.accepted {
@@ -9462,16 +9759,6 @@ button:disabled {
 
 .candidate-scores summary::-webkit-details-marker {
   display: none;
-}
-
-.candidate-scores-body {
-  margin-top: 6px;
-  font-size: 12px;
-  color: rgba(var(--ink-rgb), 0.6);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
 }
 
 /* The text read on a screenshot: its lines, and where they are on it. */
@@ -9544,6 +9831,47 @@ button:disabled {
 .step-text-box.is-highlighted {
   border-color: #cd6d1e;
   background: rgba(205, 109, 30, 0.2);
+}
+
+.text-hits {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* On a desktop recording a line can be 2 px high in a thumbnail; the non-scaling stroke keeps hits visible. */
+.text-hits path {
+  fill: var(--text-hit-fill);
+  fill-opacity: 0.28;
+  stroke: var(--text-hit-stroke);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* The time, the tick box and the decision buttons lie over the screenshot, and a word found can be right under them:
+   while words are marked they step back, until the card is pointed at or in use. */
+.candidate-image-wrap > .candidate-overlay,
+.candidate-image-wrap > .candidate-overlay-actions {
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .candidate-card:not(:hover, :focus-within) .candidate-image-wrap:has(> .text-hits) > :is(.candidate-overlay, .candidate-overlay-actions) {
+    opacity: 0.12;
+  }
+}
+
+/* How many hits a step has, after its label. */
+.candidate-card .text-hit-count {
+  flex: none;
+  margin-right: auto;
+  color: rgba(var(--ink-rgb), 0.62);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .candidate-gallery-text-overlay .step-text-lines {
@@ -9638,7 +9966,7 @@ button:disabled {
   min-width: 0;
   box-sizing: border-box;
   border: none;
-  border-radius: 0;
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.68);
   color: var(--ink);
   padding: 8px 10px;
@@ -9712,10 +10040,12 @@ button:disabled {
   min-width: 0;
 }
 
-.candidate-gallery-counter {
+.candidate-gallery-counter,
+.candidate-gallery-stage-meta .text-hit-count {
   font-size: 12px;
   color: rgba(var(--ink-rgb), 0.52);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .candidate-gallery-stage-select {
@@ -9750,7 +10080,7 @@ button:disabled {
   width: 30px;
   height: 46px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid rgba(var(--ink-rgb), 0.14);
   background: rgba(255, 255, 255, 0.92);
   color: #111;
@@ -9830,7 +10160,7 @@ button:disabled {
   gap: 6px;
   padding: 5px 10px;
   border: 1px solid rgba(var(--ink-rgb), 0.14);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, 0.92);
   color: #111;
   font: inherit;
@@ -9970,16 +10300,16 @@ button:disabled {
 }
 
 .candidate-gallery-notes-group {
-  flex: 1 1 auto;
-  min-height: 76px;
+  flex: 1 1 0;
+  min-height: 52px;
   display: flex;
   flex-direction: column;
 }
 
 .candidate-gallery-notes {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   height: 100%;
-  min-height: 58px;
+  min-height: 34px;
   max-height: none;
   resize: none;
 }
@@ -10354,14 +10684,6 @@ button:disabled {
   font-family: inherit;
 }
 
-.info-text {
-  color: var(--info);
-}
-
-.warning-text {
-  color: var(--warning);
-}
-
 .log-row {
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -10482,7 +10804,8 @@ button:disabled {
   }
 
   .app-menubar-item {
-    padding: 0 7px;
+    --menubar-item-pad: 7px;
+    padding: 0 var(--menubar-item-pad);
     font-size: 12px;
   }
 
@@ -10513,11 +10836,6 @@ button:disabled {
 
   .run-row-status {
     align-items: flex-start;
-  }
-
-  .accepted-step-chip {
-    flex-basis: 190px;
-    max-width: 190px;
   }
 
   .secondary-button,
@@ -10610,7 +10928,7 @@ button:disabled {
 
 .analysis-tuning-summary {
   align-items: center;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--accent);
   color: #fff;
   cursor: pointer;
@@ -14377,4 +14695,1475 @@ button:disabled {
   border-color: rgba(255, 255, 255, 0.11);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   color: #f0f1f4;
+}
+
+
+/* ── Coding scheme: chips on steps, TagChoice popover, CodingSchemeDialog ── */
+
+.candidate-bulk-decision.tags {
+  padding-left: 9px;
+  color: var(--ink);
+  background: rgba(var(--ink-rgb), 0.08);
+}
+
+.coding-scheme-toolbar-btn {
+  white-space: nowrap;
+}
+
+.step-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.step-tag-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: var(--radius-small);
+  background: rgba(var(--ink-rgb), 0.08);
+  color: rgba(var(--ink-rgb), 0.78);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-tag-chip-grouped {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  column-gap: 4px;
+  row-gap: 1px;
+  white-space: normal;
+}
+
+.step-tag-chip-grouped.has-many {
+  flex-wrap: wrap;
+}
+
+.step-tag-dim {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(var(--ink-rgb), 0.6);
+}
+
+.step-tag-item {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.step-tag-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-link-button.step-tag-trigger {
+  color: rgba(var(--ink-rgb), 0.5);
+  font-size: 11px;
+  line-height: 1.3;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.inline-link-button.step-tag-trigger:hover,
+.inline-link-button.step-tag-trigger:focus-visible {
+  color: var(--ink);
+}
+
+.inline-link-button.step-tag-trigger.is-compact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-small);
+  text-decoration: none;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.inline-link-button.step-tag-trigger.is-compact:hover,
+.inline-link-button.step-tag-trigger.is-compact:focus-visible {
+  background: rgba(var(--ink-rgb), 0.09);
+}
+
+.candidate-card.compact .step-card-tags {
+  gap: 3px;
+}
+
+.candidate-card.compact .step-tag-chip {
+  padding: 0 5px;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.candidate-card.compact .inline-link-button.step-tag-trigger.is-compact {
+  min-width: 16px;
+  padding: 0 4px;
+}
+
+.candidate-gallery-tags-group {
+  flex: none;
+}
+
+.candidate-gallery-tags-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.candidate-gallery-tags-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 5px 8px;
+  background: var(--field-bg-strong);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+}
+
+.candidate-gallery-tags-empty {
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: rgba(var(--ink-rgb), 0.45);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.candidate-gallery-tags-empty:hover,
+.candidate-gallery-tags-empty:focus-visible {
+  color: var(--ink);
+}
+
+/* StepScores floating popover (extends .screen-choice-popover). */
+.step-scores-popover {
+  width: 248px;
+  outline: none;
+}
+
+.step-scores-list {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.step-scores-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.step-scores-name {
+  color: rgba(var(--ink-rgb), 0.62);
+}
+
+.step-scores-value {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink);
+}
+
+.step-scores-value.candidate-status-copy {
+  line-height: 1.35;
+}
+
+.step-scores-divider {
+  border: none;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.12);
+  margin: 2px 0;
+}
+
+.inline-link-button.step-details-link {
+  font-weight: 600;
+  font-size: inherit;
+  line-height: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.inline-link-button.step-details-link:hover,
+.inline-link-button.step-details-link:focus-visible {
+  color: var(--accent-strong);
+}
+
+/* TagChoice floating popover (extends .screen-choice-popover). */
+.tag-choice-popover {
+  width: 296px;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.tag-choice-filter {
+  flex: none;
+  height: 28px;
+  padding: 3px 8px;
+  font-size: 12.5px;
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+}
+
+.tag-choice-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 1px;
+}
+
+.tag-choice-dimension {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tag-choice-dim-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tag-choice-dim-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(var(--ink-rgb), 0.72);
+}
+
+.tag-choice-dim-hint {
+  flex: none;
+  white-space: nowrap;
+}
+
+.tag-choice-dim-hint,
+.tag-choice-dim-empty,
+.tag-choice-note {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(var(--ink-rgb), 0.5);
+}
+
+.tag-choice-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tag-choice-pill {
+  padding: 3px 8px;
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+
+.tag-choice-pill:hover {
+  background: var(--field-bg-hover);
+  border-color: rgba(var(--ink-rgb), 0.3);
+}
+
+.tag-choice-pill.is-on {
+  background: rgba(205, 109, 30, 0.22);
+  border-color: rgba(205, 109, 30, 0.58);
+  color: var(--ink);
+}
+
+.tag-choice-pill.is-mixed {
+  background: rgba(205, 109, 30, 0.1);
+  border-style: dashed;
+  border-color: rgba(205, 109, 30, 0.65);
+  color: var(--ink);
+}
+
+.tag-choice-pill.is-marked {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tag-choice-add-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+}
+
+.tag-choice-add.is-marked {
+  background: rgba(var(--ink-rgb), 0.09);
+}
+
+.tag-choice-footer {
+  flex: none;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.1);
+  display: flex;
+  flex-direction: column;
+}
+
+.tag-choice-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.tag-choice-empty {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: rgba(var(--ink-rgb), 0.68);
+}
+
+.tag-choice-setup {
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+
+/* CodingSchemeDialog modal (sits below ConfirmDialog's z-index: 90). */
+.coding-scheme-overlay {
+  z-index: 80;
+}
+
+.coding-scheme-overlay {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.coding-scheme-overlay.is-sorting,
+.coding-scheme-overlay.is-sorting * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.coding-scheme-dialog {
+  /* Fields with a button inside: the room between the button and the border. */
+  --cs-field-border: 1px;
+  --cs-field-pad: 3px;
+  width: min(640px, 100%);
+  max-width: 100%;
+  min-width: 0;
+  max-height: min(84vh, 760px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.coding-scheme-dialog .editable-name-error {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.coding-scheme-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+/* The title shares its line with the links and the close button; what is said below it has the full width. */
+.coding-scheme-header-copy {
+  display: contents;
+}
+
+.coding-scheme-header-copy > h2 {
+  flex: 1 1 auto;
+}
+
+.coding-scheme-header-copy > p {
+  order: 1;
+  flex: 0 0 100%;
+}
+
+@media (max-width: 560px) {
+  .coding-scheme-header-actions:not(:empty) {
+    order: 2;
+    flex: 0 0 100%;
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
+}
+
+.coding-scheme-header-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 12px;
+}
+
+.coding-scheme-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--success);
+  overflow-wrap: anywhere;
+}
+
+.coding-scheme-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.coding-scheme-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: rgba(var(--ink-rgb), 0.6);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.coding-scheme-close:hover,
+.coding-scheme-close:focus-visible {
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--ink);
+}
+
+.coding-scheme-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  /* Bleed slightly into the dialog's side padding so focus rings inside the scroll box are never clipped,
+     while the dimension cards keep the same left and right edges as the "new dimension" field below. */
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.coding-scheme-empty {
+  margin: 12px 0;
+  font-size: 13px;
+  color: rgba(var(--ink-rgb), 0.6);
+}
+
+.coding-scheme-empty .analysis-task-link {
+  font-size: inherit;
+}
+
+.coding-scheme-dimensions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 5px 0;
+  min-width: 0;
+}
+
+.coding-scheme-dimension {
+  position: relative;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--field-bg);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border-radius: var(--radius-control);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coding-scheme-dimension.is-dragged,
+.coding-scheme-tag-row-wrap.is-dragged {
+  opacity: 0.42;
+}
+
+.coding-scheme-dimension.is-drop-before::before,
+.coding-scheme-dimension.is-drop-after::after,
+.coding-scheme-tag-row-wrap.is-drop-before::before,
+.coding-scheme-tag-row-wrap.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.coding-scheme-dimension.is-drop-before::before {
+  top: -8px;
+}
+
+.coding-scheme-dimension:first-child.is-drop-before::before {
+  top: -4px;
+}
+
+.coding-scheme-dimension.is-drop-after::after {
+  bottom: -8px;
+}
+
+.coding-scheme-dimension:last-child.is-drop-after::after {
+  bottom: -4px;
+}
+
+/* Sits on the row's baseline with the dots nudged slightly so they centre visually on the label text. */
+.coding-scheme-grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 3px;
+  margin: -2px -2px -2px -3px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  font: inherit;
+  color: rgba(var(--ink-rgb), 0.34);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.coding-scheme-grip svg {
+  display: block;
+  transform: translateY(1px);
+}
+
+.coding-scheme-grip:hover,
+.coding-scheme-grip:focus-visible,
+.coding-scheme-grip.is-dragging {
+  color: var(--ink);
+}
+
+.coding-scheme-grip.is-dragging {
+  cursor: grabbing;
+}
+
+.coding-scheme-grip.is-disabled {
+  cursor: default;
+}
+
+.coding-scheme-dim-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.coding-scheme-dim-name-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* Centred elsewhere; here "rename" flows directly after a wrapping name while short ones stay on one line. */
+.editable-name.coding-scheme-editable {
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.editable-name.coding-scheme-editable:not(.editable-name-editing) {
+  display: block;
+}
+
+.editable-name.coding-scheme-editable:not(.editable-name-editing) .editable-name-button {
+  margin-left: 8px;
+}
+
+.editable-name.coding-scheme-editable.editable-name-editing {
+  flex: 1 1 120px;
+  max-width: 100%;
+}
+
+.editable-name.coding-scheme-editable .editable-name-error {
+  flex-basis: 100%;
+}
+
+.coding-scheme-dialog .editable-name-button,
+.coding-scheme-describe-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: rgba(var(--ink-rgb), 0.5);
+  cursor: pointer;
+}
+
+.coding-scheme-dialog .editable-name-button:hover:not(:disabled),
+.coding-scheme-dialog .editable-name-button:focus-visible:not(:disabled),
+.coding-scheme-describe-btn:hover:not(:disabled),
+.coding-scheme-describe-btn:focus-visible:not(:disabled) {
+  color: var(--ink);
+}
+
+.coding-scheme-dialog .editable-name-button:focus-visible,
+.coding-scheme-describe-btn:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.45);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
+.coding-scheme-describe-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.coding-scheme-live-pill {
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 1px 6px;
+  white-space: normal;
+  max-width: 100%;
+}
+
+/* Shared text-field wrapper carrying border, background, focus ring and the green action button inside at the right. */
+.coding-scheme-field {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: var(--cs-field-border) solid rgba(var(--ink-rgb), 0.16);
+  border-radius: var(--radius-control);
+  padding: var(--cs-field-pad);
+  background: rgba(255, 255, 255, 0.68);
+}
+
+.coding-scheme-field:focus-within {
+  box-shadow: 0 0 0 2px rgba(72, 175, 124, 0.28);
+}
+
+.coding-scheme-field.is-readonly {
+  background: repeating-linear-gradient(135deg, rgba(209, 109, 56, 0.2) 0 8px, rgba(209, 109, 56, 0.08) 8px 16px);
+  cursor: not-allowed;
+}
+
+.coding-scheme-field.is-readonly:focus-within {
+  box-shadow: none;
+}
+
+.coding-scheme-field.is-readonly .coding-scheme-field-input {
+  cursor: not-allowed;
+}
+
+.coding-scheme-field-lg {
+  --cs-field-pad: 4px;
+  height: 34px;
+}
+
+.coding-scheme-field-sm {
+  height: 28px;
+}
+
+/* With a text that grows: one line as high as the other fields, the button at the end of the last one. */
+.coding-scheme-field.is-growing {
+  height: auto;
+  min-height: 28px;
+  align-items: flex-end;
+}
+
+.coding-scheme-field.is-growing .coding-scheme-field-btn {
+  height: 20px;
+}
+
+/* The field and a hidden copy of its text in the same place: the copy makes the room (GrowingText). */
+.growing-text {
+  flex: 1 1 0%;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  max-height: 132px; /* eight lines */
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.coding-scheme-tag-row .growing-text {
+  font-size: 11.5px;
+}
+
+.growing-text::after {
+  content: attr(data-text) ' ';
+  visibility: hidden;
+}
+
+.growing-text::after,
+.growing-text > textarea {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 6px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.growing-text > textarea {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  resize: none;
+  overflow-y: auto;
+}
+
+/* Borderless input inside .coding-scheme-field: width: 0 lets flex shrink it cleanly so long text scrolls inside. */
+.coding-scheme-field-input,
+.coding-scheme-dialog .editable-name-input.coding-scheme-field-input {
+  flex: 1 1 0%;
+  min-width: 0;
+  width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  outline: none;
+  box-shadow: none;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+}
+
+.coding-scheme-dialog .editable-name-input.coding-scheme-field-input:focus-visible {
+  box-shadow: none;
+}
+
+.coding-scheme-desc-input {
+  font-size: 12px;
+}
+
+.coding-scheme-field-btn {
+  flex: none;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: var(--radius-control);
+  padding: 0 9px;
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.coding-scheme-field-lg .coding-scheme-field-btn {
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.coding-scheme-field-btn:focus-visible {
+  border-radius: var(--radius-control);
+  outline-offset: 1px;
+}
+
+/* Negative vertical margin offsets the border and padding so starting a rename keeps the row height and
+   text baseline aligned with "describe", the step count and "delete". */
+.editable-name-edit.coding-scheme-rename-field {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  margin: calc(-1 * (var(--cs-field-border) + var(--cs-field-pad))) 0;
+}
+
+.coding-scheme-dim-name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.coding-scheme-dialog .editable-name-input.coding-scheme-dim-name-input {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0 5px;
+}
+
+.coding-scheme-column {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  align-self: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: rgba(var(--ink-rgb), 0.5);
+  background: rgba(var(--ink-rgb), 0.06);
+  padding: 1px 5px;
+  border-radius: var(--radius-small);
+}
+
+.coding-scheme-row-actions {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: none;
+}
+
+.coding-scheme-delete-btn {
+  font-size: 12px;
+}
+
+/* What always holds for a dimension: its column, how its tags are shown on steps, and how many of them a step takes. */
+.coding-scheme-dim-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.coding-scheme-dim-facts {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 28px; /* as high as the switch beside it, also with the field for the shorthand in it */
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.coding-scheme-dim-facts > .coding-scheme-text-edit {
+  flex: 0 0 200px;
+}
+
+.coding-scheme-shorthand {
+  flex: none;
+  font-size: 12px;
+  color: rgba(var(--ink-rgb), 0.58);
+  white-space: nowrap;
+}
+
+.coding-scheme-shorthand-text {
+  color: var(--ink);
+}
+
+@media (max-width: 540px) {
+  .coding-scheme-dim-meta,
+  .coding-scheme-dim-facts {
+    flex-wrap: wrap;
+  }
+
+  .coding-scheme-dim-facts {
+    flex-basis: 100%;
+  }
+}
+
+.coding-scheme-mode-wrap {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.coding-scheme-mode-switch {
+  display: inline-flex;
+  gap: 2px;
+  height: 28px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  border-radius: var(--radius-control);
+}
+
+/* The chosen half is a small box inside the switch, like the one for workspace and review in the menu bar. */
+.coding-scheme-mode-btn {
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  border-radius: var(--radius-small);
+  padding: 0 6px;
+  background: transparent;
+  color: rgba(var(--ink-rgb), 0.65);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.coding-scheme-mode-btn.active {
+  background: rgba(var(--ink-rgb), 0.11);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.coding-scheme-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 3px 0;
+  margin-top: 2px;
+  min-width: 0;
+}
+
+.coding-scheme-tags:empty {
+  display: none;
+}
+
+.coding-scheme-tag-row-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.coding-scheme-tag-row-wrap.is-drop-before::before {
+  top: -3px;
+}
+
+.coding-scheme-tag-row-wrap.is-drop-after::after {
+  bottom: -3px;
+}
+
+/* As high as the rename field's content, so that the row keeps its height when that takes the name's place. */
+.coding-scheme-tag-row .coding-scheme-editable {
+  line-height: 20px;
+}
+
+.coding-scheme-tag-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 35px;
+  padding: 7px 6px;
+  border-radius: var(--radius-control);
+  background: rgba(var(--ink-rgb), 0.035);
+  min-width: 0;
+}
+
+.coding-scheme-tag-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.coding-scheme-tag-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.coding-scheme-tag-editable {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.editable-name.coding-scheme-tag-editable.editable-name-editing {
+  flex: 1 1 0%;
+  max-width: 100%;
+}
+
+.coding-scheme-tag-name {
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.coding-scheme-dialog .editable-name-input.coding-scheme-tag-name-input {
+  font-size: 13px;
+  padding: 0 5px;
+}
+
+/* The description of a dimension or tag, as text. */
+.coding-scheme-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(var(--ink-rgb), 0.66);
+  overflow-wrap: anywhere;
+}
+
+.coding-scheme-tag-row .coding-scheme-desc {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+/* The field of a short name or description, while it is open. */
+.coding-scheme-text-edit {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.coding-scheme-count {
+  flex: none;
+  font-size: 11.5px;
+  color: rgba(var(--ink-rgb), 0.5);
+  font-variant-numeric: tabular-nums;
+}
+
+.coding-scheme-add-tag,
+.coding-scheme-new-dim {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.coding-scheme-new-dim {
+  flex: none;
+}
+
+/* CSV codebook import view inside CodingSchemeDialog */
+.codebook-file-input {
+  display: none;
+}
+
+.codebook-import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.codebook-choose {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.codebook-dropzone {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.35;
+  padding: 20px 18px;
+  border-radius: var(--radius-control);
+}
+
+.codebook-dropzone:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.48);
+  outline-offset: 2px;
+}
+
+.codebook-choose-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.codebook-problems {
+  padding: 10px 12px;
+  border: 1px solid rgba(177, 69, 60, 0.35);
+  border-radius: var(--radius-control);
+  background: rgba(177, 69, 60, 0.08);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.codebook-problems-lead {
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+
+/* Focused so that what was found in the file is read out, not as something to use. */
+.codebook-problems-lead:focus,
+.codebook-check-summary:focus {
+  outline: none;
+}
+
+.codebook-problems-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.codebook-check-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.codebook-check-summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: rgba(var(--ink-rgb), 0.72);
+  overflow-wrap: anywhere;
+}
+
+.codebook-note {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  border-radius: var(--radius-control);
+  background: rgba(var(--ink-rgb), 0.04);
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(var(--ink-rgb), 0.76);
+  overflow-wrap: anywhere;
+}
+
+.codebook-note.is-warning {
+  border-color: rgba(162, 105, 27, 0.35);
+  background: rgba(162, 105, 27, 0.09);
+  color: var(--warning);
+}
+
+.codebook-empty-note {
+  margin: 4px 0;
+  font-size: 13px;
+  color: rgba(var(--ink-rgb), 0.65);
+}
+
+.codebook-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.codebook-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.codebook-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(var(--ink-rgb), 0.68);
+}
+
+.codebook-bulk-choices {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.codebook-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.codebook-item {
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.codebook-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.codebook-item-name {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.codebook-item-meta {
+  font-size: 12px;
+  color: rgba(var(--ink-rgb), 0.6);
+  overflow-wrap: anywhere;
+}
+
+.codebook-item-detail,
+.codebook-item-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: rgba(var(--ink-rgb), 0.66);
+  overflow-wrap: anywhere;
+}
+
+.codebook-item-hint {
+  color: var(--warning);
+}
+
+.codebook-item-line {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.codebook-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.codebook-diff {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.codebook-diff-legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.codebook-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  border-radius: var(--radius-small);
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  min-width: 0;
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
+}
+
+.codebook-choice:hover {
+  border-color: rgba(var(--ink-rgb), 0.28);
+}
+
+.codebook-choice.is-selected {
+  border-color: #48af7c;
+  background: rgba(72, 175, 124, 0.14);
+}
+
+.codebook-choice input[type="radio"] {
+  flex: none;
+  margin: 2px 0 0;
+  accent-color: var(--success);
+  cursor: pointer;
+}
+
+.codebook-choice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.codebook-choice-tag {
+  color: rgba(var(--ink-rgb), 0.62);
+}
+
+.codebook-diff-blocked {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--warning);
+  overflow-wrap: anywhere;
+}
+
+.codebook-import-footer {
+  flex: none;
+  margin-top: 0;
+  padding-top: 4px;
+}
+
+/* Dark theme overrides for coding scheme controls */
+[data-theme="dark"] .candidate-bulk-decision.tags {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .step-tag-chip {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(242, 240, 236, 0.86);
+}
+
+[data-theme="dark"] .step-tag-dim {
+  color: rgba(242, 240, 236, 0.68);
+}
+
+[data-theme="dark"] .step-scores-divider {
+  border-top-color: rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="dark"] .candidate-gallery-tags-box {
+  background: var(--field-bg);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="dark"] .tag-choice-pill {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] .tag-choice-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme="dark"] .tag-choice-pill.is-on {
+  background: rgba(229, 138, 84, 0.26);
+  border-color: rgba(229, 138, 84, 0.65);
+}
+
+[data-theme="dark"] .tag-choice-pill.is-mixed {
+  background: rgba(229, 138, 84, 0.12);
+  border-color: rgba(229, 138, 84, 0.7);
+}
+
+[data-theme="dark"] .coding-scheme-dimension {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .coding-scheme-field {
+  background: var(--field-bg);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] .coding-scheme-field.is-readonly {
+  background: repeating-linear-gradient(135deg, rgba(209, 109, 56, 0.24) 0 8px, rgba(209, 109, 56, 0.1) 8px 16px);
+}
+
+[data-theme="dark"] .coding-scheme-tag-row {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+[data-theme="dark"] .export-menu-footer {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .export-menu-error {
+  color: #f07068;
+}
+
+[data-theme="dark"] .coding-scheme-mode-switch {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+[data-theme="dark"] .coding-scheme-mode-btn.active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] .coding-scheme-dimension.is-drop-before::before,
+[data-theme="dark"] .coding-scheme-dimension.is-drop-after::after,
+[data-theme="dark"] .coding-scheme-tag-row-wrap.is-drop-before::before,
+[data-theme="dark"] .coding-scheme-tag-row-wrap.is-drop-after::after {
+  background: var(--accent-strong);
+}
+
+[data-theme="dark"] .codebook-item,
+[data-theme="dark"] .codebook-diff {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .codebook-choice {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="dark"] .codebook-choice:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme="dark"] .codebook-choice.is-selected {
+  border-color: #52be89;
+  background: rgba(72, 175, 124, 0.18);
+}
+
+[data-theme="dark"] .codebook-problems {
+  border-color: rgba(224, 108, 98, 0.42);
+  background: rgba(224, 108, 98, 0.12);
+}
+
+[data-theme="dark"] .codebook-note {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+[data-theme="dark"] .codebook-note.is-warning {
+  border-color: rgba(223, 155, 61, 0.4);
+  background: rgba(223, 155, 61, 0.12);
 }

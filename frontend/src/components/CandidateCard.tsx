@@ -3,12 +3,16 @@ import { screenshotUrl } from '../lib/screenshots';
 import { useLive } from '../features/live/LiveProvider';
 import { candidateLabelType, transitionLabelText, type SimilarLink } from '../lib/analysis';
 import { stepEditor } from '../lib/live';
+import { formatSeconds, hasFiniteNumber, screenLinkTooltip } from '../lib/stepScores';
+import { usePressActivation } from '../lib/usePressActivation';
 import type { StepHoverState } from '../features/analysis/useHoverClips';
 import type { CandidateChanges, CandidateFrame, CandidateStatus } from '../types';
 import { PhaseChoice } from './PhaseChoice';
 import { ScreenChoice, screenChoiceSummary } from './ScreenChoice';
 import { useStepNumbers, useStepPathway } from './StepNumbers';
+import { StepCardTags, StepEmptyTagTrigger } from './StepTags';
 import { StepTextDetails } from './StepText';
+import { TextHitCount, TextHits } from './TextHits';
 
 /** Hover intent on a step's screenshot: wait, then the clip plays and "play from here" appears. */
 export interface StepHoverProps {
@@ -79,16 +83,17 @@ export function hoverHandlers(hover: StepHoverProps | undefined, slot: { current
   };
 }
 
-export function hasFiniteNumber(value: number | null | undefined): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-export function formatSigned(value: number): string {
-  return `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
-}
-
-export function formatSeconds(ms: number): string {
-  return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
+/** Plain tooltip for a step's name on cards and rows: name, status, and (when present) candidate and screen. */
+function stepHeadingTitle(
+  name: string,
+  status: CandidateStatus,
+  candidateIndex: number | undefined,
+  screenIndex: number | undefined,
+): string {
+  const parts = [name, status];
+  if (candidateIndex !== undefined) parts.push(`candidate ${candidateIndex}`);
+  if (screenIndex !== undefined) parts.push(`screen ${screenIndex}`);
+  return parts.join(', ');
 }
 
 /** The step's label with its legend colour, plus how many screens a typing step grouped. */
@@ -326,7 +331,7 @@ export interface CandidateCardProps {
   onUpdate: (payload: CandidateChanges) => void;
   /** The run and where its phases start, for choosing the phase of an accepted step. */
   phases?: { runId: string; boundaries: Array<{ start_ms: number; name: string }> | undefined };
-  /** Narrow card: scores and the notes toggle move out of the way until the card is active. */
+  /** Narrow card: the text and notes toggles move out of the way until the card is active. */
   compact?: boolean;
   hover?: StepHoverProps;
   /** How wide the card draws its screenshot, in CSS pixels, so it loads a copy that size (lib/screenshots.ts). */
@@ -362,6 +367,7 @@ export function CandidateCard({
 }: CandidateCardProps) {
   const liveSlotRef = useRef<HTMLDivElement | null>(null);
   const paintedDownRef = useRef(false);
+  const pressActivation = usePressActivation(onActivate);
   const editing = useStepEditing(candidate);
   const { title, setTitle, notes, setNotes, commit: commitTextField } = useAnnotationDrafts(candidate, onUpdate, editing.lockedElsewhere);
   // The title and notes fields open only on request, so a selected card can still be just a screenshot.
@@ -373,10 +379,13 @@ export function CandidateCard({
   const { screenOf, showInPathway } = useStepPathway();
   const called = numberOf(candidate);
   const pathwayScreen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
-  const candidateLabel =
-    candidate.status === 'accepted' && (isActive || isSelected) && called.candidateIndex !== undefined
-      ? `candidate ${called.candidateIndex}`
-      : null;
+  const fullName = `${candidate.candidate_origin === 'manual' ? 'manual ' : ''}${called.name}`;
+  const headingTitle = stepHeadingTitle(
+    fullName,
+    candidate.status,
+    candidate.status === 'accepted' ? called.candidateIndex : undefined,
+    pathwayScreen?.index,
+  );
   const screenSummary = screenChoiceSummary(candidate, steps, numberOf);
 
   const imageAspectRatio =
@@ -387,7 +396,7 @@ export function CandidateCard({
       className={`candidate-card ${candidate.status} ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${isCrossHovered ? 'is-cross-hovered' : ''} ${compact ? 'compact' : ''} ${showAnnotation ? 'annotating' : ''}`}
       id={`candidate-${candidate.id}`}
       onClick={onActivate}
-      onFocus={onActivate}
+      {...pressActivation}
       onMouseEnter={() => onHoverChange?.(true)}
       onMouseLeave={() => onHoverChange?.(false)}
       onPointerEnter={() => onPaintEnter?.()}
@@ -399,6 +408,7 @@ export function CandidateCard({
         {...hoverHandlers(hover, liveSlotRef)}
       >
         <img alt={`candidate screenshot at ${candidate.timestamp_tc}`} loading="lazy" src={screenshotUrl(candidate.image_url, imageWidth)} />
+        <TextHits candidateId={candidate.id} />
         <div aria-hidden="true" className="candidate-live-slot" ref={liveSlotRef} />
         <span aria-hidden="true" className="candidate-hover-progress" />
         {hover?.state === 'armed' ? <PlayFromHereButton iconOnly={compact} onClick={hover.onPlayFromHere} /> : null}
@@ -451,111 +461,34 @@ export function CandidateCard({
         <div className="candidate-headline">
           <div className="candidate-heading-copy">
             <div className="candidate-title-row">
-              <strong className="candidate-title">
-                {candidate.candidate_origin === 'manual' ? 'manual ' : ''}
-                {called.name}
+              <strong className="candidate-title" title={headingTitle}>
+                {fullName}
               </strong>
+              <span className="sr-only">{candidate.status}</span>
               {pathwayScreen ? (
                 <button
-                  className="candidate-screen-badge"
+                  className="inline-link-button candidate-screen-link"
                   onClick={(event) => {
                     event.stopPropagation();
                     showInPathway?.(candidate.id);
                   }}
-                  title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  title={screenLinkTooltip(pathwayScreen)}
                   type="button"
                 >
                   screen {pathwayScreen.index}
                 </button>
               ) : null}
-              {candidateLabel ? (
-                <span
-                  className="candidate-code-badge"
-                  title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
-                >
-                  {candidateLabel}
-                </span>
-              ) : null}
             </div>
             <div className="candidate-heading-meta">
-              <span className={`candidate-status-copy ${candidate.status}`}>{candidate.status}</span>
-              {candidate.candidate_origin === 'manual' ? <span className="candidate-origin-copy">manual</span> : null}
               <CandidateLabel candidate={candidate} />
+              <TextHitCount candidateId={candidate.id} />
+              <StepEmptyTagTrigger candidate={candidate} />
             </div>
           </div>
         </div>
 
         <div className="candidate-meta-row">
-          <details className="candidate-scores">
-            <summary>scores</summary>
-            <div className="candidate-scores-body">
-              <span>
-                change <strong className="info-text">{candidate.scene_score.toFixed(2)}</strong>
-              </span>
-              {candidate.score_breakdown ? (
-                <>
-                  <span>
-                    visual <strong className="info-text">{candidate.score_breakdown.visual.toFixed(2)}</strong>
-                  </span>
-                  {candidate.text_state === 'read' ? (
-                    <span>
-                      text <strong className="info-text">{candidate.score_breakdown.text.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  <span>
-                    motion <strong className="warning-text">{candidate.score_breakdown.motion.toFixed(2)}</strong>
-                  </span>
-                  {candidate.score_breakdown.transition_type ? (
-                    <span>
-                      type <strong className="info-text">{candidate.score_breakdown.transition_type}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.chrome_change) ? (
-                    <span>
-                      chrome <strong className="info-text">{candidate.score_breakdown.chrome_change.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.content_change) ? (
-                    <span>
-                      content <strong className="info-text">{candidate.score_breakdown.content_change.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.scroll_dy) ? (
-                    <span>
-                      scroll y <strong className="warning-text">{formatSigned(candidate.score_breakdown.scroll_dy)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.scroll_confidence) ? (
-                    <span>
-                      scroll conf <strong className="warning-text">{candidate.score_breakdown.scroll_confidence.toFixed(2)}</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.dwell_before_ms) ? (
-                    <span>
-                      dwell before <strong className="info-text">{candidate.score_breakdown.dwell_before_ms}ms</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.dwell_after_ms) ? (
-                    <span>
-                      {candidate.score_breakdown.grouped_states != null ? 'on screen' : 'dwell after'}{' '}
-                      <strong className="info-text">{candidate.score_breakdown.dwell_after_ms}ms</strong>
-                    </span>
-                  ) : null}
-                  {hasFiniteNumber(candidate.score_breakdown.grouped_states) && candidate.score_breakdown.grouped_states > 1 ? (
-                    <span>
-                      grouped <strong className="info-text">{candidate.score_breakdown.grouped_states} states</strong>
-                    </span>
-                  ) : null}
-                  <span>{candidate.score_breakdown.changed_regions.length} changed regions</span>
-                </>
-              ) : null}
-              {typeof candidate.similarity_distance === 'number' && (
-                <span>
-                  similarity <strong className="warning-text">{candidate.similarity_distance.toFixed(2)}</strong>
-                </span>
-              )}
-            </div>
-          </details>
           <StepTextDetails candidate={candidate} key={candidate.id} />
           <button
             aria-expanded={showAnnotation}
@@ -601,6 +534,8 @@ export function CandidateCard({
             stacking: {screenSummary}
           </div>
         ) : null}
+
+        <StepCardTags candidate={candidate} />
 
         {showAnnotation && (
           <div className="candidate-annotation-panel">
@@ -711,14 +646,23 @@ export function CandidateRow({
 }: CandidateRowProps) {
   const noSlot = useRef<HTMLElement | null>(null);
   const paintedDownRef = useRef(false);
+  const pressActivation = usePressActivation(onActivate);
+  const [screenChoiceOpen, setScreenChoiceOpen] = useState(false);
+  const [phaseChoiceOpen, setPhaseChoiceOpen] = useState(false);
   const editing = useStepEditing(candidate);
-  const called = useStepNumbers()(candidate);
+  const numberOf = useStepNumbers();
+  const called = numberOf(candidate);
   const { screenOf, showInPathway } = useStepPathway();
   const pathwayScreen = candidate.status === 'accepted' ? screenOf(candidate) : undefined;
-  const candidateLabel =
-    candidate.status === 'accepted' && (isActive || isSelected) && called.candidateIndex !== undefined
-      ? `candidate ${called.candidateIndex}`
-      : null;
+  const fullName = `${candidate.candidate_origin === 'manual' ? 'manual ' : ''}${called.name}`;
+  const headingTitle = stepHeadingTitle(
+    fullName,
+    candidate.status,
+    candidate.status === 'accepted' ? called.candidateIndex : undefined,
+    pathwayScreen?.index,
+  );
+  const screenSummary = screenChoiceSummary(candidate, steps, numberOf);
+  const showChoices = isActive || screenChoiceOpen || phaseChoiceOpen;
   const locked = editing.lockedElsewhere;
   const { title, setTitle, notes, setNotes, commit } = useAnnotationDrafts(candidate, onUpdate, locked);
   const onScreenMs = candidate.score_breakdown?.dwell_after_ms;
@@ -729,7 +673,7 @@ export function CandidateRow({
       className={`candidate-row ${candidate.status} ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${isCrossHovered ? 'is-cross-hovered' : ''} ${locked ? 'edited-elsewhere' : ''}`}
       id={`candidate-${candidate.id}`}
       onClick={onActivate}
-      onFocus={onActivate}
+      {...pressActivation}
       onMouseEnter={() => onHoverChange?.(true)}
       onMouseLeave={() => onHoverChange?.(false)}
       onPointerEnter={() => onPaintEnter?.()}
@@ -773,41 +717,40 @@ export function CandidateRow({
           loading="lazy"
           src={screenshotUrl(candidate.image_url, thumbWidth)}
         />
+        <TextHits candidateId={candidate.id} />
         <span aria-hidden="true" className="candidate-hover-progress" />
         {hover?.state === 'armed' ? <PlayFromHereButton iconOnly onClick={hover.onPlayFromHere} /> : null}
       </div>
       <div className="candidate-row-step" role="cell">
         <div className="candidate-row-step-head">
-          <strong className={candidate.status === 'accepted' ? '' : 'is-candidate'} title={called.name}>
+          <strong className={candidate.status === 'accepted' ? '' : 'is-candidate'} title={headingTitle}>
             {candidate.candidate_origin === 'manual' ? 'manual ' : ''}
             {candidate.status === 'accepted' ? called.number : called.name}
           </strong>
+          <span className="sr-only">{candidate.status}</span>
           {pathwayScreen ? (
             <button
-              className="candidate-screen-badge"
+              className="inline-link-button candidate-screen-link"
               onClick={(event) => {
                 stop(event);
                 showInPathway?.(candidate.id);
               }}
-              title={`Screen ${pathwayScreen.index}${pathwayScreen.title !== `Screen ${pathwayScreen.index}` ? `, ${pathwayScreen.title}` : ''} in the pathway — click to open`}
+              onPointerDown={stop}
+              title={screenLinkTooltip(pathwayScreen)}
               type="button"
             >
               screen {pathwayScreen.index}
             </button>
           ) : null}
-          {candidateLabel ? (
-            <span
-              className="candidate-code-badge"
-              title={`${candidateLabel} — stays fixed when other steps are rejected (type ${called.code ?? candidateLabel} in / commands)`}
-            >
-              {candidateLabel}
-            </span>
-          ) : null}
         </div>
         <span>{candidate.timestamp_tc}</span>
+        <TextHitCount candidateId={candidate.id} />
       </div>
       <div className="candidate-row-label" role="cell">
-        <CandidateLabel candidate={candidate} />
+        <div className="candidate-row-label-head">
+          <CandidateLabel candidate={candidate} />
+          <StepEmptyTagTrigger candidate={candidate} />
+        </div>
         {similarLink && onJumpToSimilar ? (
           <button
             className="inline-link-button candidate-similarity-link"
@@ -822,9 +765,30 @@ export function CandidateRow({
           </button>
         ) : null}
         {backLink && onJumpBack ? <BackLink link={backLink} onJump={onJumpBack} /> : null}
-        <ScreenChoice candidate={candidate} onUpdate={onUpdate} prefix="stacking: " steps={steps} />
-        {phases && candidate.status === 'accepted' ? (
-          <PhaseChoice candidate={candidate} phases={phases.boundaries} prefix="phase: " runId={phases.runId} />
+        <StepCardTags candidate={candidate} />
+        {showChoices ? (
+          <div className="candidate-row-choices">
+            <ScreenChoice
+              candidate={candidate}
+              onOpenChange={setScreenChoiceOpen}
+              onUpdate={onUpdate}
+              prefix="stacking: "
+              steps={steps}
+            />
+            {phases && candidate.status === 'accepted' ? (
+              <PhaseChoice
+                candidate={candidate}
+                onOpenChange={setPhaseChoiceOpen}
+                phases={phases.boundaries}
+                prefix="phase: "
+                runId={phases.runId}
+              />
+            ) : null}
+          </div>
+        ) : screenSummary ? (
+          <div className="candidate-secondary-row candidate-screen-summary" title="your choice for the pathway">
+            stacking: {screenSummary}
+          </div>
         ) : null}
       </div>
       <div className="candidate-row-duration" role="cell">

@@ -18,6 +18,35 @@ function formatLowercaseLocaleText(value: string): string {
   return value.toLocaleLowerCase();
 }
 
+/** Lower-case an interface error message while preserving the exact case of anything quoted between “ and ”,
+ *  such as a user's own typed text or an item name quoted by the server. */
+export function lowerOutsideQuotes(value: string): string {
+  if (!value.includes('“')) return value.toLocaleLowerCase();
+  let result = '';
+  let plainStart = 0;
+  let depth = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const ch = value[index];
+    if (ch === '“') {
+      if (depth === 0) {
+        if (index > plainStart) result += value.slice(plainStart, index).toLocaleLowerCase();
+        plainStart = index;
+      }
+      depth += 1;
+    } else if (ch === '”' && depth > 0) {
+      depth -= 1;
+      if (depth === 0) {
+        result += value.slice(plainStart, index + 1);
+        plainStart = index + 1;
+      }
+    }
+  }
+  if (plainStart < value.length) {
+    result += depth === 0 ? value.slice(plainStart).toLocaleLowerCase() : value.slice(plainStart);
+  }
+  return result;
+}
+
 const commonAspectRatios = [
   { height: 9, label: '16:9', width: 16 },
   { height: 16, label: '9:16', width: 9 },

@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 
-import { mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
+import { downloadPathwayTables, mergePathwayScreens, notePathwayFigure, restoreRunPhases, setRunPhase } from '../../api';
 import interItalicUrl from '../../assets/fonts/InterVariable-Italic.ttf?url';
 import interUrl from '../../assets/fonts/InterVariable.ttf?url';
 import { markPathwayTutorialSeen, PathwayTutorial, pathwayTutorialSeen } from '../../components/pathwayTutorial/PathwayTutorial';
@@ -24,6 +24,8 @@ import { candidateIndices, reviewNumbers } from '../../lib/stepNumbers';
 import { decisionMeta, pluralSteps } from '../../lib/stepTargets';
 import { isCommandBarInput, splitFilename } from '../../lib/utils';
 import type { CandidateChanges, CandidateFrame, CandidateStatus, Pathway, PathwayDetail, PathwayStep, RecordingSummary, RunDetail } from '../../types';
+import { useCoding } from '../../components/CodingProvider';
+import { dimensionsInUse, type PathwayTagsDisplay, type PathwayTagSource } from '../../lib/pathwayTags';
 import { useElementWidth } from '../analysis/useElementWidth';
 import { holdPlace, keepPlace, type HeldPlace } from './holdPlace';
 import {
@@ -78,15 +80,25 @@ const DETAILS: Array<[PathwayDetail, string, string, string]> = [
   ],
 ];
 type FigureFormat = 'svg' | 'png';
+type DownloadKind = FigureFormat | 'tables';
 const FORMATS: Array<[FigureFormat, string]> = [
   ['svg', 'a drawing to finish in a design program: sharp at any size, text stays text, every screen is a group'],
   ['png', "a picture at twice the figure's size, for slides, documents and the web"],
 ];
+const TABLES_HINT = 'screens, moves and phases as csv tables (zip)';
 const NOTES: Array<[PathwayNotesPlacement, string, string]> = [
   ['under', 'under screens', 'notes under each screen'],
   ['key', 'in a key', 'notes in a list below the chart'],
   ['hidden', 'off', 'leave the notes out'],
 ];
+// As on the steps, or without the shorthand of the dimension. The name of a dimension, often a whole question, is only
+// in the tooltip of a tag.
+const TAGS: Array<[PathwayTagsDisplay, string, string]> = [
+  ['shorthand', 'with shorthand', 'the shorthand of the dimension before its tags, where it has one'],
+  ['names', 'tag only', 'the tags alone, without the shorthand of their dimension'],
+  ['hidden', 'off', 'leave the tags out'],
+];
+const TAGS_WITHOUT_SHORTHAND: typeof TAGS = [['shorthand', 'under screens', 'the tags of the steps under each screen'], TAGS[2]];
 // Optional detours: trips off the main way through that come back to it (services/pathway.py). Some interactions
 // are optional, so counting their steps would not say faithfully how many steps an activity takes.
 const DETOURS: Array<[boolean, string, string]> = [
@@ -155,7 +167,7 @@ export function PathwayPanel({
   const queryClient = useQueryClient();
   const editingCandidates = useIsMutating({ mutationKey: ['candidate-update'] }) > 0;
   const [areaRef, areaWidth] = useElementWidth<HTMLDivElement>();
-  const [downloading, setDownloading] = useState<FigureFormat | null>(null);
+  const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   const [downloadError, setDownloadError] = useState('');
   const [statusBusy, setStatusBusy] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
@@ -176,7 +188,7 @@ export function PathwayPanel({
   const [tutorialFromInvite, setTutorialFromInvite] = useState(false);
   // The phases panel, open on its list, on a stretch of steps for a new phase, or on a phase to change.
   const [phases, setPhases] = useState<PhaseRequest | null>(null);
-  // The display menu: notes, detours, times, title and legend. It closes with a click elsewhere, Escape, or the
+  // The display menu: notes, tags, detours, times, title and legend. It closes with a click elsewhere, Escape, or the
   // focus leaving it.
   const [displayOpen, setDisplayOpen] = useState(false);
   const displayRef = useRef<HTMLDivElement | null>(null);
@@ -343,8 +355,29 @@ export function PathwayPanel({
 
   const aspect = recordingAspect(recording?.width, recording?.height);
   const options: PathwayFigureOptions = useMemo(
-    () => ({ notes: view.notes, times: view.times, caption: view.caption, countDetours: view.countDetours }),
-    [view.notes, view.times, view.caption, view.countDetours],
+    () => ({ notes: view.notes, times: view.times, caption: view.caption, countDetours: view.countDetours, tags: view.tags }),
+    [view.notes, view.times, view.caption, view.countDetours, view.tags],
+  );
+  // The tags of the steps in the pathway. The display menu lists the dimensions they are in, also those left out.
+  const { scheme } = useCoding();
+  const stepTags = useMemo(() => {
+    const tagsOf = new Map(run.candidates.map((candidate) => [candidate.id, candidate.tags ?? []]));
+    return new Map((pathway?.steps ?? []).map((step) => [step.step_id, tagsOf.get(step.source_candidate_id) ?? []]));
+  }, [pathway, run.candidates]);
+  const usedDimensions = useMemo(() => dimensionsInUse(scheme, stepTags.values()), [scheme, stepTags]);
+  const tags: PathwayTagSource | undefined = useMemo(
+    () =>
+      usedDimensions.length
+        ? { dimensions: usedDimensions.filter((dimension) => !view.hiddenDimensions.includes(dimension.id)), ofStep: stepTags }
+        : undefined,
+    [usedDimensions, stepTags, view.hiddenDimensions],
+  );
+  const hasShorthand = usedDimensions.some((dimension) => dimension.short_name);
+  const tagChoices = hasShorthand ? TAGS : TAGS_WITHOUT_SHORTHAND;
+  const shownTags = !hasShorthand && view.tags === 'names' ? 'shorthand' : view.tags;
+  const tagsInUse = useMemo(
+    () => ({ shorthand: hasShorthand, dimensions: usedDimensions.map((dimension) => dimension.id) }),
+    [hasShorthand, usedDimensions],
   );
   const filename = recording?.filename ?? run.summary.recording_id;
   const hasDetours = Boolean(pathway && pathway.main_step_count !== undefined && pathway.main_step_count < pathway.step_count);
@@ -377,6 +410,7 @@ export function PathwayPanel({
     return buildPathwayFigure({
       pathway: source,
       options,
+      tags,
       aspect,
       title: filename,
       subtitle: parts.join(' · '),
@@ -395,7 +429,7 @@ export function PathwayPanel({
         : null,
     // figureFor reads only what is listed here; the selection is drawn over the figure (PathwayCanvas)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- boxWidth matters only through copyWidth
-    [pathway, options, aspect, filename, projectName, recording?.duration_ms, columns, copyWidth],
+    [pathway, options, tags, aspect, filename, projectName, recording?.duration_ms, columns, copyWidth],
   );
   const peek = usePathwayPeek(pathway, figure?.svg, boxWidth, !view.countDetours);
   // One object per figure: React sets the markup again whenever it gets a new object, even with the same text, and
@@ -437,6 +471,20 @@ export function PathwayPanel({
       return true;
     } catch (error) {
       setDownloadError(error instanceof Error ? error.message : 'could not make the figure.');
+    } finally {
+      setDownloading(null);
+    }
+  }
+
+  async function handleDownloadTables() {
+    if (updating || downloading !== null) return;
+    setDownloading('tables');
+    setDownloadError('');
+    try {
+      await downloadPathwayTables(run.summary.id, 'accepted');
+      return true;
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message.toLocaleLowerCase() : 'could not download the pathway tables.');
     } finally {
       setDownloading(null);
     }
@@ -535,6 +583,8 @@ export function PathwayPanel({
           updating,
           hasFigure: Boolean(figure),
           hasDetours,
+          hasTags: usedDimensions.length > 0,
+          hasShorthand,
           downloading: downloading !== null,
           history,
           stepNumbers,
@@ -546,6 +596,7 @@ export function PathwayPanel({
           onPlayFromStep,
           onOpenPhases: setPhases,
           onDownload: handleDownload,
+          onDownloadTables: handleDownloadTables,
         })
       : null,
   );
@@ -719,13 +770,11 @@ export function PathwayPanel({
               className={`candidate-filter-tab pathway-display-toggle ${displayOpen ? 'active' : ''}`}
               data-display-toggle=""
               onClick={() => setDisplayOpen((open) => !open)}
-              title="notes, optional detours, times, title and legend"
+              title="notes, tags, optional detours, times, title and legend"
               type="button"
             >
-              {pathwayDisplaySummary(view, hasDetours)}
-              <span aria-hidden="true" className="pathway-display-caret">
-                ▾
-              </span>
+              {pathwayDisplaySummary(view, hasDetours, tagsInUse)}
+              <span aria-hidden="true" className="pathway-display-caret" />
             </button>
             {displayOpen ? (
               <div
@@ -753,6 +802,50 @@ export function PathwayPanel({
                     </button>
                   ))}
                 </div>
+                {usedDimensions.length ? (
+                  <div aria-label="tags under the screens" className="pathway-control" role="group">
+                    <span className="pathway-control-label">tags</span>
+                    {tagChoices.map(([value, label, hint]) => (
+                      <button
+                        aria-pressed={shownTags === value}
+                        className={`candidate-filter-tab ${shownTags === value ? 'active' : ''}`}
+                        key={value}
+                        onClick={() => setView((current) => ({ ...current, tags: value }))}
+                        title={hint}
+                        type="button"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {usedDimensions.length > 1 && view.tags !== 'hidden' ? (
+                  <div aria-label="dimensions whose tags are shown" className="pathway-control pathway-display-dimensions" role="group">
+                    <span aria-hidden="true" className="pathway-control-label" />
+                    {usedDimensions.map((dimension) => {
+                      const shown = !view.hiddenDimensions.includes(dimension.id);
+                      return (
+                        <button
+                          aria-pressed={shown}
+                          className={`candidate-filter-tab ${shown ? 'active' : ''}`}
+                          key={dimension.id}
+                          onClick={() =>
+                            setView((current) => ({
+                              ...current,
+                              hiddenDimensions: shown
+                                ? [...current.hiddenDimensions, dimension.id]
+                                : current.hiddenDimensions.filter((id) => id !== dimension.id),
+                            }))
+                          }
+                          title={`${dimension.name}: click to ${shown ? 'leave out' : 'show'} its tags`}
+                          type="button"
+                        >
+                          {dimension.short_name || dimension.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
                 {hasDetours ? (
                   <div aria-label="optional detours" className="pathway-control" role="group">
                     <span className="pathway-control-label">detours</span>
@@ -842,7 +935,7 @@ export function PathwayPanel({
               fit
             </button>
           </div>
-          <div aria-label="download the figure" className="pathway-control pathway-download" role="group">
+          <div aria-label="download the pathway" className="pathway-control pathway-download" role="group">
             {/* "preparing…" takes the place of the label, which keeps room for it, so nothing moves while it works */}
             <span aria-live="polite" className="pathway-control-label pathway-download-label">
               <span>{downloading ? 'preparing…' : 'download'}</span>
@@ -863,6 +956,16 @@ export function PathwayPanel({
                 {format}
               </button>
             ))}
+            <button
+              aria-busy={downloading === 'tables'}
+              className="analysis-pill success"
+              disabled={!pathway || downloading !== null || updating}
+              onClick={() => void handleDownloadTables()}
+              title={TABLES_HINT}
+              type="button"
+            >
+              tables
+            </button>
           </div>
         </div>
       </div>

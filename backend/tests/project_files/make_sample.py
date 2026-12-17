@@ -73,6 +73,34 @@ def main() -> None:
             ok(client.patch(f"/candidates/{steps[2]}", json={"screen_link": steps[0], "pathway_row": "below"}))
             ok(client.patch(f"/runs/{run}", json={"name": "sample run"}))
             ok(client.put(f"/runs/{run}/phases", json={"name": "sign up", "first_step": steps[0], "last_step": steps[1]}))
+            scheme = ok(
+                client.post(
+                    f"/projects/{project}/coding-scheme/dimensions",
+                    json={"name": "type of post", "description": "Kind of content shown", "multiple": True, "tags": ["reel", "story"]},
+                )
+            )
+            scheme = ok(
+                client.post(
+                    f"/projects/{project}/coding-scheme/dimensions",
+                    json={"name": "gesture", "multiple": False, "tags": ["tap", "swipe"]},
+                )
+            )
+            dim_post, dim_gesture = scheme["dimensions"]
+            ok(
+                client.post(
+                    f"/runs/{run}/tags",
+                    json={
+                        "candidate_ids": [steps[0]],
+                        "add": [dim_post["tags"][0]["id"], dim_post["tags"][1]["id"], dim_gesture["tags"][0]["id"]],
+                    },
+                )
+            )
+            ok(
+                client.post(
+                    f"/runs/{run}/tags",
+                    json={"candidate_ids": [steps[1]], "add": [dim_gesture["tags"][1]["id"]]},
+                )
+            )
             data_bytes = client.get(f"/projects/{project}/project-file").content
 
         target = HERE / f"v{project_file.FORMAT_VERSION}.stepthrough.zip"

@@ -22,6 +22,7 @@
  */
 import type { Pathway, PathwayPhase, PathwayScreen, PathwayStep, PathwayTransition } from '../types';
 import { BADGE_HEIGHT, BADGE_WIDTH, buildPathwayBadge } from './pathwayBadge';
+import { pathwayTagLines, type PathwayTagChip, type PathwayTagsDisplay, type PathwayTagSource } from './pathwayTags';
 import { BACK, numberRange, pathwayNumber, START } from './stepNumbers';
 
 export type PathwayNotesPlacement = 'under' | 'key' | 'hidden';
@@ -39,15 +40,25 @@ export interface PathwayFigureOptions {
    * they leave from: 13a) and the counts of the phases leave them out.
    */
   countDetours?: boolean;
+  /** The tags of the steps, under each screen: as on the steps (`shorthand`, also when left out), alone, or left out. */
+  tags?: PathwayTagsDisplay;
 }
 
-export const defaultPathwayFigureOptions: PathwayFigureOptions = { notes: 'under', times: true, caption: true, countDetours: true };
+export const defaultPathwayFigureOptions: PathwayFigureOptions = {
+  notes: 'under',
+  times: true,
+  caption: true,
+  countDetours: true,
+  tags: 'shorthand',
+};
 
 export type TextMeasurer = (text: string, size: number, bold?: boolean) => number;
 
 export interface PathwayFigureInput {
   pathway: Pathway;
   options: PathwayFigureOptions;
+  /** The tags to show under the screens; none without a coding scheme. */
+  tags?: PathwayTagSource;
   /** Width / height of the recording. */
   aspect: number;
   title: string;
@@ -446,6 +457,43 @@ interface Card {
   /** Height of everything from the top of the screenshot down. */
   below: number;
   stack: number;
+  /** Whether tags stand under it, and whether step numbers stand before some of them, for the legend. */
+  tagged: boolean;
+  numberedTags: boolean;
+}
+
+/** Tags under a screen look as on the steps (styles.css .step-tag-chip), in colours that need no transparency. */
+const CHIP_FILL = '#ebebeb';
+const CHIP_TEXT = '#404040';
+const CHIP_SHORTHAND = '#646464';
+const CHIP_SIZE = 11;
+const CHIP_PAD = 6;
+const CHIP_LINE = 15;
+const CHIP_GAP = 4;
+
+/** One chip with its top left corner at the origin: the shorthand of the dimension, when it has one, and the tags. */
+function tagChip(chip: PathwayTagChip, width: number, measure: TextMeasurer, titled: boolean): { svg: string; width: number; height: number } {
+  const names = chip.tags.map((tag) => tag.name).join(', ');
+  const label = chip.shorthand ? `${chip.shorthand} ${names}` : names;
+  const lines = wrapText(label, width - 2 * CHIP_PAD, CHIP_SIZE, false, measure);
+  const chipWidth = Math.min(width, Math.ceil(Math.max(...lines.map((line) => measure(line, CHIP_SIZE)))) + 2 * CHIP_PAD);
+  const height = lines.length * CHIP_LINE + 3;
+  // what is left of the shorthand, which can take more than one line
+  let quiet = chip.shorthand.split(/\s+/).filter(Boolean).join(' ');
+  const rows = lines.map((line, index) => {
+    const part = !quiet ? '' : line.startsWith(quiet) ? quiet : quiet.startsWith(line) ? line : '';
+    quiet = quiet.slice(part.length).trimStart();
+    const content = part ? `<tspan fill="${CHIP_SHORTHAND}">${esc(part)}</tspan>${esc(line.slice(part.length))}` : esc(line);
+    return text(CHIP_PAD, 13 + index * CHIP_LINE, content, { size: CHIP_SIZE, fill: CHIP_TEXT, raw: true });
+  });
+  // pointing at it names the dimension in full and says what the tags mean, as on the steps
+  const meanings = chip.tags.flatMap((tag) => (tag.description ? [chip.tags.length > 1 ? `${tag.name}: ${tag.description}` : tag.description] : []));
+  const title = titled ? `<title>${esc([`${chip.dimension.name}: ${names}`, ...meanings].join('\n'))}</title>` : '';
+  return {
+    svg: `${title}<rect width="${n1(chipWidth)}" height="${height}" rx="4" fill="${CHIP_FILL}"/>${rows.join('')}`,
+    width: chipWidth,
+    height,
+  };
 }
 
 function buildCard(
@@ -454,6 +502,7 @@ function buildCard(
   width: number,
   height: number,
   options: PathwayFigureOptions,
+  tags: PathwayTagSource | undefined,
   imageFor: (step: PathwayStep) => string,
   measure: TextMeasurer,
   peek: boolean,
@@ -552,6 +601,40 @@ function buildCard(
   }
   let y = cy + 11.5;
 
+  // The tags, in chips that fill the width of the screen; those of some of its steps start a line with their numbers.
+  const tagLines = pathwayTagLines(screenSteps, tags, options.tags ?? 'shorthand', (step) => pathwayNumber(step, leaveOut));
+  for (const line of tagLines) {
+    // Chips after a number stay to the right of it on every line: at the left edge, they would read as tags of all steps.
+    let indent = 0;
+    let chipX = 0;
+    let lineHeight = 0;
+    y += CHIP_GAP;
+    if (line.steps) {
+      const beside = measure(line.steps, 10.5, true) + 5;
+      const ownLine = beside > width * 0.4;
+      wrapText(line.steps, width, 10.5, true, measure).forEach((row, index) => {
+        if (index) y += CHIP_LINE;
+        svg += text(0, y + 12.8, row, { size: 10.5, bold: true, fill: INK });
+      });
+      indent = ownLine ? 12 : beside;
+      chipX = indent;
+      if (ownLine) y += CHIP_LINE + 3;
+      else lineHeight = CHIP_LINE + 3;
+    }
+    for (const chip of line.chips) {
+      const drawn = tagChip(chip, width - indent, measure, peek);
+      if (chipX > indent && chipX + drawn.width > width) {
+        chipX = indent;
+        y += lineHeight + CHIP_GAP;
+        lineHeight = 0;
+      }
+      svg += `<g data-tags="" transform="translate(${n1(chipX)} ${n1(y)})">${drawn.svg}</g>`;
+      chipX += drawn.width + CHIP_GAP;
+      lineHeight = Math.max(lineHeight, drawn.height);
+    }
+    y += lineHeight;
+  }
+
   if (options.notes === 'under') {
     for (const step of screenSteps) {
       const note = (step.notes ?? '').trim();
@@ -569,7 +652,7 @@ function buildCard(
       });
     }
   }
-  return { svg, above, below: y + 4, stack };
+  return { svg, above, below: y + 4, stack, tagged: tagLines.length > 0, numberedTags: tagLines.some((line) => line.steps) };
 }
 
 // ── the figure ─────────────────────────────────────────────────────────────────────────────────
@@ -681,7 +764,7 @@ export function buildPathwayFigure(input: PathwayFigureInput): PathwayFigure {
   const { placed, rows, cols } = placeScreens(pathway.screens, maxCols);
   const cards = new Map<string, Card>();
   if (!input.widthOnly) {
-    for (const screen of pathway.screens) cards.set(screen.id, buildCard(screen, steps, width, height, options, imageFor, measure, peek));
+    for (const screen of pathway.screens) cards.set(screen.id, buildCard(screen, steps, width, height, options, input.tags, imageFor, measure, peek));
   }
 
   // Route planning: allocate horizontal bus tracks, vertical gutter tracks, and portal slots first,
@@ -1539,6 +1622,16 @@ export function buildPathwayFigure(input: PathwayFigureInput): PathwayFigure {
           `<rect x="${n1(x)}" y="${n1(cy - 7)}" width="10" height="14" fill="#fff" stroke="${INK}" stroke-width="0.75"/>`,
         13,
         'several steps on one screen',
+      ]);
+    }
+    if ([...cards.values()].some((card) => card.tagged)) {
+      const numbered = [...cards.values()].some((card) => card.numberedTags);
+      items.push([
+        (x, cy) =>
+          `<rect x="${n1(x)}" y="${n1(cy - 8)}" width="28" height="16" rx="4" fill="${CHIP_FILL}"/>` +
+          text(x + 14, cy + 3.5, 'tag', { size: 10, fill: CHIP_TEXT, anchor: 'middle' }),
+        28,
+        numbered ? 'tag of the steps on a screen, with their numbers when only some of them have it' : 'tag of the steps on a screen',
       ]);
     }
     let legend = '';

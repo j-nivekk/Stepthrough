@@ -9,6 +9,7 @@ CandidateOrigin = Literal["detected", "manual"]
 RunStatus = Literal["queued", "running", "awaiting_fallback", "completed", "failed", "cancelled"]
 DetectorMode = Literal["content", "adaptive"]
 ExportMode = Literal["accepted", "all"]
+ExportPart = Literal["codebook", "pathway", "images", "text", "json"]
 PathwayDetail = Literal["screens", "steps"]
 # scene_v1 and hybrid_v2 are retired: their stored runs still load, review and export, but only stable_v3 runs.
 AnalysisEngine = Literal["scene_v1", "hybrid_v2", "stable_v3"]
@@ -371,6 +372,7 @@ class RecordingUpdate(BaseModel):
 
 class ExportRequest(BaseModel):
     mode: ExportMode | Literal["auto"] = "accepted"
+    include: list[ExportPart] | None = None
 
 
 TextState = Literal["waiting", "read", "failed", "earlier"]
@@ -394,9 +396,18 @@ class StepText(BaseModel):
     text: str | None = None
 
 
+class RunStepText(StepText):
+    """A step's text and where its lines are, in pixels of the screenshot: text, x, y, width, height.
+    Compact on purpose, without scores, as a run can have tens of thousands of lines."""
+
+    width: int | None = None
+    height: int | None = None
+    lines: list[tuple[str, int, int, int, int]] = Field(default_factory=list)
+
+
 class RunTextResponse(BaseModel):
     summary: RunText
-    steps: list[StepText]
+    steps: list[RunStepText]
 
 
 class TextLine(BaseModel):
@@ -552,6 +563,8 @@ class CandidateFrameResponse(BaseModel):
     returns_to: str | None = None
     # Whether the text of its screenshot has been read (app/text_reading.py); None: not asked for.
     text_state: TextState | None = None
+    # Tag ids from the project's coding scheme, ordered by dimension position then tag position.
+    tags: list[str] = []
     created_at: str
     updated_at: str
 
@@ -806,6 +819,133 @@ class ReviewCarryOverResult(BaseModel):
     unmatched: int
     # whether the phases of the earlier run were brought over (only to a run that has none)
     phases: bool = False
+    # how many steps were given tags from the earlier run
+    tags: int = 0
+
+
+class TagResponse(BaseModel):
+    id: str
+    name: str
+    description: str | None = None
+    step_count: int = 0
+
+
+class TagDimensionResponse(BaseModel):
+    id: str
+    name: str
+    short_name: str | None = None
+    description: str | None = None
+    multiple: bool = True
+    column: str
+    tags: list[TagResponse] = []
+
+
+class CodingSchemeResponse(BaseModel):
+    dimensions: list[TagDimensionResponse] = []
+
+
+class TagDimensionCreate(BaseModel):
+    name: str
+    short_name: str | None = None
+    description: str | None = None
+    multiple: bool = True
+    tags: list[str] = Field(default_factory=list)
+
+
+class TagDimensionUpdate(BaseModel):
+    name: str | None = None
+    short_name: str | None = None
+    description: str | None = None
+    multiple: bool | None = None
+    position: int | None = None
+    # In a shared account: what this browser showed before the edit, so someone else's text is not overwritten.
+    previous_name: str | None = None
+    previous_short_name: str | None = None
+    previous_description: str | None = None
+    # The dimension ids in the order this browser showed before a move, to place the item reliably alongside edits.
+    previous_order: list[str] | None = Field(default=None, max_length=1_000)
+
+
+class TagCreate(BaseModel):
+    name: str
+    description: str | None = None
+
+
+class TagUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    position: int | None = None
+    # In a shared account: what this browser showed before the edit, so someone else's text is not overwritten.
+    previous_name: str | None = None
+    previous_description: str | None = None
+    # The tag ids in the order this browser showed before a move, to place the item reliably alongside edits.
+    previous_order: list[str] | None = Field(default=None, max_length=1_000)
+
+
+class StepTagsUpdate(BaseModel):
+    """Add or remove tags on one or more steps of a run; changes are merged rather than replaced."""
+
+    candidate_ids: list[str] = Field(min_length=1, max_length=5_000)
+    add: list[str] = Field(default_factory=list)
+    remove: list[str] = Field(default_factory=list)
+
+
+class StepTagsResponse(BaseModel):
+    tags: dict[str, list[str]]
+
+
+class CodebookProblemResponse(BaseModel):
+    row: int | None = None
+    message: str
+
+
+class CodebookNewDimensionResponse(BaseModel):
+    name: str
+    tags_per_step: Literal["several", "one"]
+    tags: list[str] = []
+
+
+class CodebookNewTagsResponse(BaseModel):
+    dimension: str
+    tags: list[str] = []
+
+
+class CodebookFilledResponse(BaseModel):
+    dimension: str
+    tag: str | None = None
+    field: Literal["short_name", "description"]
+    value: str
+
+
+class CodebookDifferenceResponse(BaseModel):
+    key: str
+    dimension: str
+    tag: str | None = None
+    field: Literal["name", "short_name", "description", "tags_per_step"]
+    current: str
+    from_file: str
+    blocked_by_steps: int = 0
+
+
+class CodebookMissingResponse(BaseModel):
+    dimension: str
+    tag: str | None = None
+    step_count: int = 0
+    maybe_renamed: bool = False
+
+
+class CodebookCheckResponse(BaseModel):
+    dimension_count: int
+    tag_count: int
+    problems: list[CodebookProblemResponse] = []
+    guessed_encoding: bool = False
+    ignored_columns: list[str] = []
+    seen: str = ""
+    new_dimensions: list[CodebookNewDimensionResponse] = []
+    new_tags: list[CodebookNewTagsResponse] = []
+    filled: list[CodebookFilledResponse] = []
+    differences: list[CodebookDifferenceResponse] = []
+    missing: list[CodebookMissingResponse] = []
 
 
 class ManualCandidateCreate(BaseModel):
