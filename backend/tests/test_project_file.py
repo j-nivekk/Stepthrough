@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import shutil
 import zipfile
 from pathlib import Path
 
 import pytest
 
 import app.storage as storage
-from app import database, project_file
+from app import database, main, project_file
 
 SAMPLES = Path(__file__).with_name("project_files")
 
@@ -265,3 +267,30 @@ def test_a_project_file_larger_than_the_server_takes_is_refused(client, video_fa
 def test_the_session_says_how_large_a_file_may_be(client):
     me = ok(client.get("/me"))
     assert me["upload_limit_bytes"] > 0 and me["project_file_limit_bytes"] >= me["upload_limit_bytes"]
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_a_download_that_breaks_off_halfway_does_not_look_finished(client, video_factory, deleted):
+    """Someone deletes the project's files while it is being downloaded: the browser must not keep half of it as whole."""
+    project_id, _run, _steps = a_project(client, video_factory)
+    sent: list[dict] = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False} if not sent else await asyncio.Event().wait()
+
+    async def send(message):
+        sent.append(message)
+        if deleted and message["type"] == "http.response.body":
+            shutil.rmtree(storage.DATA_ROOT / "projects", ignore_errors=True)
+
+    path = f"/projects/{project_id}/project-file"
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http", "path": path,
+             "raw_path": path.encode(), "query_string": b"", "root_path": "", "headers": [(b"host", b"testserver")],
+             "client": ("testclient", 1), "server": ("testserver", 80), "state": {}}
+    if deleted:
+        with pytest.raises(FileNotFoundError):  # at which the server closes the connection
+            asyncio.run(main.app(scope, receive, send))
+    else:
+        asyncio.run(main.app(scope, receive, send))
+    assert sent[0]["status"] == 200
+    assert any(m["type"] == "http.response.body" and not m.get("more_body") for m in sent) is not deleted

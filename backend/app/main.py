@@ -30,7 +30,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -164,6 +164,7 @@ from .services.video import (
     slug_timecode,
 )
 from .compression import CompressMiddleware
+from .downloads import BrokenOffMiddleware, DownloadResponse
 from .export_cleanup import clear_old_exports
 from .live import CLIENT_HEADER, LiveHub, TaskWrites, clean_targets
 from . import codebook, coding, external_accounts, project_file, server_settings, sharing, thumbnails, traffic, usage, usage_routes, visitors
@@ -319,6 +320,8 @@ def deleted_meanwhile(request: Request, exc: Exception) -> JSONResponse:
 app.add_middleware(CompressMiddleware, enabled=server_settings.compression_enabled)
 # Around that, so it counts the bytes as they go over the network (app/traffic.py).
 app.add_middleware(traffic.TrafficMiddleware, enabled=lambda: _recording())
+# And around everything: a download that breaks off halfway does not look finished (app/downloads.py).
+app.add_middleware(BrokenOffMiddleware)
 
 
 def _checking_ocr_state() -> OcrHealthState:
@@ -1565,11 +1568,11 @@ def _delete_project(project: dict, accounts: set[str], client: str | None = None
 
 
 @app.get("/projects/{project_id}/project-file")
-def projects_file_download(project_id: str, user: CurrentUser) -> StreamingResponse:
+def projects_file_download(project_id: str, user: CurrentUser) -> DownloadResponse:
     """The whole project as one file, videos included (app/project_file.py), made as it downloads."""
     project = _project_for(project_id, user, "viewer")
     usage.record("project_file_downloaded", user)
-    return StreamingResponse(
+    return DownloadResponse(
         project_file.stream(project),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{project_file.file_name(project)}"', "Cache-Control": "no-store"},
