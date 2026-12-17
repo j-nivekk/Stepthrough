@@ -2309,6 +2309,10 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   min-width: 0;
 }
 
+.editable-name-tail {
+  white-space: nowrap;
+}
+
 .editable-name-display-button,
 .editable-name-button {
   border: none;
@@ -2705,6 +2709,13 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   max-width: 100%;
 }
 
+/* Static so the hover "rename" button at left: 100% sits after the sharing sign as well as the name. */
+.app-menubar-project .app-menubar-project-name {
+  position: static;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .app-menubar-project-text {
   font-size: 13px;
   font-weight: 500;
@@ -2721,6 +2732,53 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   color: rgba(var(--ink-rgb), 0.56);
 }
 
+.shared-mark {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.app-menubar-shared {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-left: 1px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(var(--ink-rgb), 0.5);
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
+}
+
+.app-menubar-shared:hover {
+  color: var(--ink);
+  background: rgba(var(--ink-rgb), 0.06);
+}
+
+.app-menubar-shared:focus-visible {
+  color: var(--ink);
+  background: rgba(var(--ink-rgb), 0.06);
+  outline: 2px solid rgba(72, 175, 124, 0.45);
+  outline-offset: 1px;
+}
+
+.app-menubar-shared.is-static {
+  width: auto;
+  margin-left: 6px;
+  cursor: default;
+}
+
+.app-menubar-shared.is-static:hover {
+  color: rgba(var(--ink-rgb), 0.5);
+  background: transparent;
+}
+
 .app-menubar-project .entry-rename-button {
   position: absolute;
   left: 100%;
@@ -2728,6 +2786,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   transform: translateY(-50%);
   padding-left: 8px;
   opacity: 0;
+  pointer-events: none;
   white-space: nowrap;
   transition: opacity var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
 }
@@ -2735,6 +2794,7 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
 .app-menubar-project:hover .entry-rename-button,
 .app-menubar-project:focus-within .entry-rename-button {
   opacity: 0.72;
+  pointer-events: auto;
 }
 
 .app-menubar-project .entry-rename-button:hover,
@@ -3072,6 +3132,17 @@ g.pt-clickable:not(.pt-box):hover > g > rect {
   font-size: 20px;
   font-weight: 400;
   line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.entry-project-shared {
+  display: inline-flex;
+  align-items: center;
+  height: 12px;
+  line-height: 0;
+  margin-left: 7px;
+  vertical-align: -0.03em;
+  color: rgba(var(--ink-rgb), 0.5);
 }
 
 .entry-project-name .editable-name-input,
@@ -10906,6 +10977,24 @@ button:disabled {
   .candidate-timeline-pin::after {
     white-space: normal;
     width: 180px;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-menubar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .app-menubar:has(> .app-menubar-right:empty) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .app-menubar-right:empty {
+    display: none;
+  }
+
+  .app-menubar-center {
+    max-width: min(200px, 34vw, 100%);
   }
 }
 

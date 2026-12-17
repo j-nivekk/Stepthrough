@@ -8,7 +8,7 @@ import { screenshotUrl } from '../../lib/screenshots';
 import { DecisionIcon } from '../../components/CandidateCard';
 import { onSelectedText, shouldIgnoreContextMenu } from '../../components/ContextMenu';
 import { CandidateGallery } from '../../components/CandidateGallery';
-import { EditableName } from '../../components/EditableName';
+import { MenuBarProject } from '../../components/MenuBarProject';
 import {
   activeRunStatuses,
   analysisTaskFilters,
@@ -3926,14 +3926,7 @@ export function AnalysisScreen({
       <AppMenuBar
         center={
           activeProject ? (
-            <EditableName
-              buttonClassName="entry-rename-button"
-              containerClassName="app-menubar-project"
-              onSave={(nextValue, previousValue) => onRenameProject(activeProject.id, nextValue, previousValue)}
-              renameLabel={`rename project ${activeProject.name}`}
-              textClassName="app-menubar-project-text"
-              value={activeProject.name}
-            />
+            <MenuBarProject onRenameProject={onRenameProject} project={activeProject} />
           ) : null
         }
         left={

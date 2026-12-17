@@ -1,12 +1,21 @@
 On a server with accounts, people can work together in one project, each from their own account. The owner shows a
 pairing code, the others type it, and the project is in their list from then on.
 
+Shared projects have a small sign with two people in the list of projects and beside the project's name in the top bar.
+If the sign is filled in, the project is yours. If it is in outline, someone else owns it. Hold the pointer over it to see
+how many people share the project, and click it in the top bar to open the share window.
+
 ## Inviting people
 
 1. Open the project's menu (under **projects** in the top bar, or on its line in the list of projects) and choose
    **share project…**. `/share` does the same.
 2. Click **show a pairing code**. It works for 7 days, unless you choose 1 hour, 1 day or 30 days first.
 3. Read the code out, or send **copy link**. Everyone needs an account on the same server.
+
+A code never works longer than the account of the person who made it. If your account has an end date, the window offers
+the times that fit, and at most until your account ends. A code also stops working when the person who made it is no
+longer an owner, or their account is switched off or deleted: another owner can show a new one. When an editor's account
+ends, nothing changes for the code or the others.
 
 The same code works for any number of people until it expires. **new code** replaces it and **stop** ends it: the old
 code stops working at once. Either way, and when it expires, people who already joined stay in the project. Removing

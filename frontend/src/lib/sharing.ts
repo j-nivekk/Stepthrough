@@ -14,6 +14,8 @@ const JOIN_FRAGMENT = '#join=';
 export interface InviteExpiryOption {
   hours: number;
   label: string;
+  /** Cut short by the end of the account: the server accepts only the standard times and does the cutting. */
+  untilAccountEnds?: boolean;
 }
 
 export const INVITE_EXPIRY_OPTIONS: readonly InviteExpiryOption[] = [
@@ -140,13 +142,41 @@ export function formatSharedWith(memberCount: number | null | undefined): string
   return others === 1 ? 'shared with 1 other' : `shared with ${others} others`;
 }
 
-/** Plain label for the chosen invite duration, e.g. `works for 7 days`. */
-export function formatExpiryChoice(hours: number): string {
-  const known = INVITE_EXPIRY_OPTIONS.find((option) => option.hours === hours);
-  if (known) return `works for ${known.label}`;
-  if (hours < 24) return `works for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-  const days = Math.round(hours / 24);
-  return `works for ${days} ${days === 1 ? 'day' : 'days'}`;
+/**
+ * How long a pairing code can work: the standard times, as far as the account of the person making it lasts. The
+ * account goes at 00:00 UTC of `deleteAfter`; where that cuts a standard time short, the last choice runs until then.
+ */
+export function inviteExpiryOptions(
+  deleteAfter: string | null | undefined,
+  now: Date = new Date(),
+): readonly InviteExpiryOption[] {
+  if (!deleteAfter) return INVITE_EXPIRY_OPTIONS;
+  const end = new Date(`${deleteAfter}T00:00:00Z`);
+  if (Number.isNaN(end.getTime()) || end.toISOString().slice(0, 10) !== deleteAfter) return INVITE_EXPIRY_OPTIONS;
+
+  const remaining = end.getTime() - now.getTime();
+  const firstTooLong = INVITE_EXPIRY_OPTIONS.findIndex((option) => option.hours * 3_600_000 > remaining);
+  if (firstTooLong === -1) return INVITE_EXPIRY_OPTIONS;
+
+  const year = end.getUTCFullYear() !== now.getUTCFullYear() ? ` ${end.getUTCFullYear()}` : '';
+  return [
+    ...INVITE_EXPIRY_OPTIONS.slice(0, firstTooLong),
+    {
+      hours: INVITE_EXPIRY_OPTIONS[firstTooLong].hours,
+      label: `until your account ends, ${end.getUTCDate()} ${MONTHS[end.getUTCMonth()]}${year}`,
+      untilAccountEnds: true,
+    },
+  ];
+}
+
+/** The chosen time, or the longest there is when the account ends before it. */
+export function inviteExpiryChoice(options: readonly InviteExpiryOption[], hours: number): InviteExpiryOption {
+  return options.find((option) => option.hours === hours) ?? options[options.length - 1];
+}
+
+/** The chosen time in words: `works for 7 days`, `works until your account ends, 20 december`. */
+export function formatExpiryChoice(choice: InviteExpiryOption): string {
+  return choice.untilAccountEnds ? `works ${choice.label}` : `works for ${choice.label}`;
 }
 
 /** When an open invite stops working: `works until 24 december, 14:05` (with year when it differs from `now`). */

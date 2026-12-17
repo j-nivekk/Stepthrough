@@ -1,5 +1,5 @@
 import type { Project, RecordingSummary, RunPhase, RunSummary } from '../types';
-import { formatSharedWith } from './sharing';
+import { describeSharing } from './sharedMark';
 
 const phaseLabels: Record<RunPhase, string> = {
   queued: 'queued',
@@ -157,7 +157,7 @@ export function formatLastChange(changedAt: string, by?: string | null): string 
 export function formatProjectSummary(project: Project): string {
   const videoLabel = `${project.recording_count} ${project.recording_count === 1 ? 'video' : 'videos'}`;
   const runLabel = `${project.run_count} ${project.run_count === 1 ? 'run' : 'runs'}`;
-  const shared = formatSharedWith(project.member_count);
+  const shared = describeSharing(project);
   const parts = [`${videoLabel} and ${runLabel}`];
   if (shared) parts.push(shared);
   parts.push(formatLastChange(project.modified_at ?? project.last_activity_at, project.modified_by_name));

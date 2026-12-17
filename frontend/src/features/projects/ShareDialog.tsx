@@ -18,9 +18,10 @@ import { PairingCode } from '../../components/PairingCode';
 import { lowerOutsideQuotes } from '../../lib/formatters';
 import {
   DEFAULT_INVITE_EXPIRY_HOURS,
-  INVITE_EXPIRY_OPTIONS,
   formatExpiryChoice,
   formatInviteExpiry,
+  inviteExpiryChoice,
+  inviteExpiryOptions,
   joinLinkAddress,
   leaveProjectStatus,
   memberDisplayName,
@@ -104,6 +105,8 @@ export function ShareDialog({ projectId, projectName, user, onClose, onLeftProje
   });
   const sharing = sharingQuery.data ?? null;
   const inviteCode = sharing?.invite?.code ?? null;
+  const expiryOptions = inviteExpiryOptions(user.delete_after);
+  const expiryChoice = inviteExpiryChoice(expiryOptions, expiryHours);
 
   useEffect(() => {
     setCopiedTarget(null);
@@ -240,7 +243,7 @@ export function ShareDialog({ projectId, projectName, user, onClose, onLeftProje
     setBusy(true);
     setActionError('');
     try {
-      applySharing(await makeProjectInvite(projectId, expiryHours));
+      applySharing(await makeProjectInvite(projectId, expiryChoice.hours));
     } catch (error) {
       setActionError(errorText(error, 'could not create a pairing code.'));
     } finally {
@@ -348,10 +351,10 @@ export function ShareDialog({ projectId, projectName, user, onClose, onLeftProje
     setMemberMenu(triggerMenuAnchor(event.currentTarget, memberId));
   }
 
-  const expiryMenuItems: ActionItem[] = INVITE_EXPIRY_OPTIONS.map((option) => ({
+  const expiryMenuItems: ActionItem[] = expiryOptions.map((option) => ({
     label: option.label,
-    hint: option.hours === expiryHours ? 'now' : undefined,
-    disabled: option.hours === expiryHours,
+    hint: option === expiryChoice ? 'now' : undefined,
+    disabled: option === expiryChoice,
     run: () => setExpiryHours(option.hours),
   }));
 
@@ -510,17 +513,21 @@ export function ShareDialog({ projectId, projectName, user, onClose, onLeftProje
                       >
                         {busy ? 'creating…' : 'show a pairing code'}
                       </button>
-                      <button
-                        aria-expanded={Boolean(expiryMenu)}
-                        aria-haspopup="menu"
-                        className="analysis-task-link subtle share-expiry-trigger"
-                        data-share-expiry-trigger=""
-                        disabled={busy}
-                        onClick={handleExpiryTrigger}
-                        type="button"
-                      >
-                        {formatExpiryChoice(expiryHours)}
-                      </button>
+                      {expiryOptions.length > 1 ? (
+                        <button
+                          aria-expanded={Boolean(expiryMenu)}
+                          aria-haspopup="menu"
+                          className="analysis-task-link subtle share-expiry-trigger"
+                          data-share-expiry-trigger=""
+                          disabled={busy}
+                          onClick={handleExpiryTrigger}
+                          type="button"
+                        >
+                          {formatExpiryChoice(expiryChoice)}
+                        </button>
+                      ) : (
+                        <span className="share-dialog-muted">{formatExpiryChoice(expiryChoice)}</span>
+                      )}
                     </div>
                   )}
                 </div>

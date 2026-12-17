@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AppMenuBar } from '../../components/AppMenuBar';
 import { EditableName } from '../../components/EditableName';
 import { EntryBackdrop } from '../../components/EntryBackdrop';
+import { MenuBarProject } from '../../components/MenuBarProject';
 import { StageNavigator } from '../../components/StageNavigator';
 import { formatProjectSummary } from '../../lib/formatters';
 import type { ImportQueueItem } from '../../lib/importQueue';
@@ -61,14 +62,7 @@ export function ImportScreen({
       <AppMenuBar
         center={
           project ? (
-            <EditableName
-              buttonClassName="entry-rename-button"
-              containerClassName="app-menubar-project"
-              onSave={(nextValue, previousValue) => onRenameProject(project.id, nextValue, previousValue)}
-              renameLabel={`rename project ${project.name}`}
-              textClassName="app-menubar-project-text"
-              value={project.name}
-            />
+            <MenuBarProject onRenameProject={onRenameProject} project={project} />
           ) : (
             <span className="app-menubar-project-text is-muted">loading project…</span>
           )

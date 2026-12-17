@@ -6,7 +6,7 @@ import json
 import logging
 import secrets
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -128,18 +128,37 @@ def _project_members(conn: sqlite3.Connection, project_id: str, user: User, *, o
     return members
 
 
+def _invite_expiry(
+    conn: sqlite3.Connection, members: list[sqlite3.Row], created_by: str | None, expires_at: str
+) -> str | None:
+    row = conn.execute(
+        "SELECT id, name, tags, delete_after FROM users WHERE id = ? AND is_disabled = 0", (created_by,)
+    ).fetchone()
+    if not row:
+        return None
+    maker = User.from_row(dict(row))
+    try:
+        if maker.is_shared or _role(members, maker) != "owner":
+            return None
+    except HTTPException:
+        return None
+    expires = datetime.fromisoformat(expires_at)
+    if maker.delete_after:
+        expires = min(expires, datetime.fromisoformat(maker.delete_after).replace(tzinfo=timezone.utc))
+    return expires.isoformat() if expires > datetime.fromisoformat(utc_now()) else None
+
+
 def _sharing(conn: sqlite3.Connection, project_id: str, user: User) -> ProjectSharing:
     members = _members(conn, [project_id])[project_id]
     role = _role(members, user)
     invite = None
     if role == "owner":
         row = conn.execute(
-            "SELECT code, expires_at FROM project_invites WHERE project_id = ? AND expires_at > ?",
-            (project_id, utc_now()),
+            "SELECT code, created_by, expires_at FROM project_invites WHERE project_id = ?", (project_id,)
         ).fetchone()
-        if row:
+        if row and (expires := _invite_expiry(conn, members, row["created_by"], row["expires_at"])):
             code = row["code"]
-            invite = ProjectInvite(code=f"{code[:4]}-{code[4:]}", expires_at=row["expires_at"])
+            invite = ProjectInvite(code=f"{code[:4]}-{code[4:]}", expires_at=expires)
     return ProjectSharing(
         role=role,
         members=[
@@ -175,6 +194,9 @@ def make_invite(project_id: str, payload: ProjectInviteRequest, user: SharingUse
             raise HTTPException(422, "Choose 1 hour, 1 day, 7 days or 30 days.")
         now = utc_now()
         expires = datetime.fromisoformat(now) + timedelta(hours=payload.expires_in_hours)
+        expires_at = _invite_expiry(conn, members, user.id, expires.isoformat())
+        if not expires_at:
+            raise HTTPException(409, "Your account has reached its end date, so a code would not work.")
         # Check before replacing the old invite so even a chance repeat gives a different code.
         while True:
             code = "".join(secrets.choice(ALPHABET) for _ in range(8))
@@ -183,7 +205,7 @@ def make_invite(project_id: str, payload: ProjectInviteRequest, user: SharingUse
         conn.execute(
             """INSERT OR REPLACE INTO project_invites (project_id, code, created_by, created_at, expires_at)
                VALUES (?, ?, ?, ?, ?)""",
-            (project_id, code, user.id, now, expires.isoformat()),
+            (project_id, code, user.id, now, expires_at),
         )
         result = _sharing(conn, project_id, user)
     logger.info("%s made an invite for project %s.", user.id, project_id)
@@ -251,17 +273,23 @@ def _invite(
     if not invite_limiter.allowed(user.id, address):
         raise HTTPException(429, TOO_MANY)
     code = "".join(code.split()).replace("-", "").upper()
-    row = conn.execute(
-        """
-        SELECT i.project_id, i.expires_at, p.name, COALESCE(u.display_name, u.name) AS invited_by
-        FROM project_invites i JOIN projects p ON p.id = i.project_id LEFT JOIN users u ON u.id = i.created_by
-        WHERE i.code = ? AND i.expires_at > ?
-        """,
-        (code, utc_now()),
+    invite = conn.execute(
+        "SELECT project_id, created_by, expires_at FROM project_invites WHERE code = ?", (code,)
     ).fetchone()
+    row = None
+    if invite:
+        project_id = invite["project_id"]
+        members = _members(conn, [project_id])[project_id]
+        if expires := _invite_expiry(conn, members, invite["created_by"], invite["expires_at"]):
+            row = conn.execute(
+                """
+                SELECT p.id AS project_id, ? AS expires_at, p.name, COALESCE(u.display_name, u.name) AS invited_by
+                FROM projects p JOIN users u ON u.id = ? WHERE p.id = ?
+                """,
+                (expires, invite["created_by"], project_id),
+            ).fetchone()
     # An account may have become shared since the invite was made.
     if row:
-        members = _members(conn, [row["project_id"]])[row["project_id"]]
         if _shared_members(conn).isdisjoint(m["member"] for m in members):
             return row, members
     invite_limiter.failed(user.id, address)

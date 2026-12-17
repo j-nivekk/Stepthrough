@@ -10,9 +10,11 @@ import {
 import { EditableName } from '../../components/EditableName';
 import { EntryBackdrop } from '../../components/EntryBackdrop';
 import { PlaceholderRows } from '../../components/Placeholders';
+import { SharedMark } from '../../components/SharedMark';
 import { StageNavigator } from '../../components/StageNavigator';
 import { formatProjectSummary } from '../../lib/formatters';
 import { projectImportsElsewhere } from '../../lib/live';
+import { describeSharing } from '../../lib/sharedMark';
 import { canDeleteProject, canOpenSharing } from '../../lib/sharing';
 import { deletionDate, deletionIsNear, deletionLine } from '../../lib/visitors';
 import { useLive } from '../live/LiveProvider';
@@ -377,6 +379,7 @@ export function EntryScreen({
             <div className="entry-project-list">
               {visibleProjects.map((project) => {
                 const isMenuOpen = menu?.id === project.id;
+                const sharingLabel = describeSharing(project);
                 return (
                 <div
                   className={`entry-project-row-shell ${project.id === selectedProjectId ? 'selected' : ''} ${
@@ -397,6 +400,13 @@ export function EntryScreen({
                         onSave={(nextValue, previousValue) => onRenameProject(project.id, nextValue, previousValue)}
                         renameLabel={`rename project ${project.name}`}
                         textClassName="entry-project-name-text"
+                        textSuffix={
+                          sharingLabel ? (
+                            <span aria-hidden="true" className="entry-project-shared" title={sharingLabel}>
+                              <SharedMark role={project.role} size="list" />
+                            </span>
+                          ) : undefined
+                        }
                         value={project.name}
                       />
                       <button

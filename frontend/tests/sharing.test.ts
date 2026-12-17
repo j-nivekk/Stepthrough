@@ -4,7 +4,9 @@ import test from 'node:test';
 import { barState, parseLine } from '../src/lib/commands';
 import { formatProjectSummary } from '../src/lib/formatters';
 import {
+  DEFAULT_INVITE_EXPIRY_HOURS,
   EMPTY_PAIRING_CELLS,
+  INVITE_EXPIRY_OPTIONS,
   PAIRING_ALPHABET,
   backspacePairingCells,
   canDeleteProject,
@@ -14,6 +16,8 @@ import {
   formatInviteExpiry,
   formatPairingCode,
   formatSharedWith,
+  inviteExpiryChoice,
+  inviteExpiryOptions,
   joinLinkAddress,
   leaveProjectStatus,
   memberDisplayName,
@@ -107,10 +111,9 @@ test('wording for members, project summary, expiry choices and expiry timestamps
   assert.equal(memberDisplayName({ kind: 'tag', name: 'students' }), 'everyone tagged students');
   assert.equal(memberDisplayName({ kind: 'tag', name: 'tag:students' }), 'everyone tagged students');
 
-  assert.equal(formatExpiryChoice(1), 'works for 1 hour');
-  assert.equal(formatExpiryChoice(24), 'works for 1 day');
-  assert.equal(formatExpiryChoice(168), 'works for 7 days');
-  assert.equal(formatExpiryChoice(720), 'works for 30 days');
+  assert.deepEqual(INVITE_EXPIRY_OPTIONS.map(formatExpiryChoice), [
+    'works for 1 hour', 'works for 1 day', 'works for 7 days', 'works for 30 days',
+  ]);
 
   const now = new Date(2026, 11, 17, 17, 0, 0);
   const sameYear = new Date(2026, 11, 24, 14, 5, 0).toISOString();
@@ -316,4 +319,77 @@ test('share and join commands parse and integrate with the command grammar', () 
   assert.equal(barState('/share Checkout', lookup).ready, true);
   assert.equal(barState('/join K7QM-3XVD', lookup).ready, true);
   assert.equal(barState('/join', lookup).ready, true);
+});
+
+test('all four times are offered without a readable end date or with at least 30 days left', () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+  for (const end of [null, undefined, '', 'unknown', '2026-11-31', '2026-12-31', '2027-01-01']) {
+    const options = inviteExpiryOptions(end, now);
+    assert.deepEqual(options, [
+      { hours: 1, label: '1 hour' },
+      { hours: 24, label: '1 day' },
+      { hours: 168, label: '7 days' },
+      { hours: 720, label: '30 days' },
+    ]);
+    assert.equal(formatExpiryChoice(inviteExpiryChoice(options, DEFAULT_INVITE_EXPIRY_HOURS)), 'works for 7 days');
+  }
+});
+
+test('the last choice sends the shortest duration that runs past the account end', () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+  const threeDays = inviteExpiryOptions('2026-12-04', now);
+  assert.deepEqual(threeDays, [
+    { hours: 1, label: '1 hour' },
+    { hours: 24, label: '1 day' },
+    { hours: 168, label: 'until your account ends, 4 december', untilAccountEnds: true },
+  ]);
+  assert.equal(inviteExpiryChoice(threeDays, DEFAULT_INVITE_EXPIRY_HOURS), threeDays[2]);
+  assert.equal(inviteExpiryChoice(threeDays, 720), threeDays[2]);
+  assert.equal(inviteExpiryChoice(threeDays, 24), threeDays[1]);
+
+  const twentyDays = inviteExpiryOptions('2026-12-21', now);
+  assert.deepEqual(twentyDays, [
+    { hours: 1, label: '1 hour' },
+    { hours: 24, label: '1 day' },
+    { hours: 168, label: '7 days' },
+    { hours: 720, label: 'until your account ends, 21 december', untilAccountEnds: true },
+  ]);
+  assert.equal(inviteExpiryChoice(twentyDays, DEFAULT_INVITE_EXPIRY_HOURS), twentyDays[2]);
+  assert.equal(inviteExpiryChoice(twentyDays, 720), twentyDays[3]);
+});
+
+test('seven days fits up to and including midnight UTC', () => {
+  for (const time of ['2026-12-12T23:59:59.999Z', '2026-12-13T00:00:00Z']) {
+    const options = inviteExpiryOptions('2026-12-20', new Date(time));
+    assert.equal(formatExpiryChoice(inviteExpiryChoice(options, DEFAULT_INVITE_EXPIRY_HOURS)), 'works for 7 days');
+    assert.equal(options[3].hours, 720);
+  }
+  const options = inviteExpiryOptions('2026-12-20', new Date('2026-12-13T00:00:00.001Z'));
+  assert.equal(options.length, 3);
+  assert.equal(inviteExpiryChoice(options, 168).hours, 168);
+  assert.equal(formatExpiryChoice(inviteExpiryChoice(options, DEFAULT_INVITE_EXPIRY_HOURS)), 'works until your account ends, 20 december');
+});
+
+test('with less than an hour left or after the account ends there is just one choice', () => {
+  for (const time of ['2026-12-19T23:50:00Z', '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z']) {
+    const options = inviteExpiryOptions('2026-12-20', new Date(time));
+    assert.deepEqual(options, [{ hours: 1, label: 'until your account ends, 20 december', untilAccountEnds: true }]);
+    assert.equal(inviteExpiryChoice(options, 24), options[0]);
+  }
+});
+
+test('the account date keeps its day and year west of UTC', () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    const now = new Date('2026-12-19T08:00:00-08:00');
+    const tomorrow = inviteExpiryOptions('2026-12-20', now);
+    assert.deepEqual(tomorrow.map((option) => option.hours), [1, 24]);
+    assert.equal(tomorrow[1].label, 'until your account ends, 20 december');
+    const nextYear = inviteExpiryOptions('2027-01-01', now);
+    assert.equal(formatExpiryChoice(nextYear[3]), 'works until your account ends, 1 january 2027');
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
 });

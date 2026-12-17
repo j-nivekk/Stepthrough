@@ -90,7 +90,8 @@ import { CommandBar } from './components/CommandBar';
 import { formatCalendarDate, formatRunTitle, lowerOutsideQuotes } from './lib/formatters';
 import { summarizeRunReview } from './lib/taskGroups';
 import { applyCandidateChanges, isSharedAccount, patchCandidate, withCandidateStatuses } from './lib/live';
-import { canDeleteProject, canOpenSharing, formatSharedWith, parsePairingCode } from './lib/sharing';
+import { describeSharing } from './lib/sharedMark';
+import { canDeleteProject, canOpenSharing, parsePairingCode } from './lib/sharing';
 import { reviewNumbers, returnsTo } from './lib/stepNumbers';
 import { formatSize, isVisitor, uploadProblem } from './lib/visitors';
 import {
@@ -2255,7 +2256,7 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
   const shareProjectChoices = () => shareableProjects.map((project) => ({
     value: project.name,
     note:
-      formatSharedWith(project.member_count) ??
+      describeSharing(project) ??
       `${project.recording_count} ${project.recording_count === 1 ? 'video' : 'videos'}`,
   }));
   const deleteProjectChoices = () => deletableProjects.map((project) => ({

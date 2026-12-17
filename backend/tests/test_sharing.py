@@ -655,3 +655,119 @@ def test_a_shared_account_keeps_its_name(login, tag):
 
 def test_no_name_to_choose_without_logins(client):
     assert client.patch("/me", json={"display_name": "Someone"}).status_code == 400
+
+
+def check_closed(owner, pid, tab, code):
+    assert ok(owner.get(f"/projects/{pid}/sharing"))["invite"] is None
+    for endpoint in ("look", "join"):
+        response = tab.post(f"/invites/{endpoint}", json={"code": code})
+        assert response.status_code == 404 and response.json()["detail"] == INVALID
+
+
+@pytest.mark.parametrize("end, hours, expected", [
+    ("2030-05-03", 168, "2030-05-03T00:00:00+00:00"),
+    ("2030-05-03", 24, "2030-05-02T12:00:00.123456+00:00"),
+    ("2031-01-01", 168, "2030-05-08T12:00:00.123456+00:00"),
+    (None, 168, "2030-05-08T12:00:00.123456+00:00"),
+])
+def test_invite_ends_with_its_maker(login, monkeypatch, end, hours, expected):
+    monkeypatch.setattr(sharing, "utc_now", lambda: "2030-05-01T12:00:00.123456+00:00")
+    owner, uid = login("anne", delete_after=end)
+    tab, _ = login("bob")
+    admin, _ = login("admin", tags=["admin"])
+    pid = project(owner)
+    path = f"/projects/{pid}/sharing"
+    made = ok(owner.put(path + "/invite", json={"expires_in_hours": hours}))["invite"]
+    assert made["expires_at"] == expected
+    for changed in ("2032-01-01", None):
+        ok(admin.patch(f"/admin/users/{uid}", json={"delete_after": changed}))
+        assert ok(owner.get(path))["invite"] == made
+        assert ok(tab.post("/invites/look", json={"code": made["code"]}))["expires_at"] == expected
+
+
+def test_changing_the_makers_end_date(login, monkeypatch):
+    monkeypatch.setattr(sharing, "utc_now", lambda: "2030-05-01T12:00:00.123456+00:00")
+    owner, uid = login("anne", delete_after="2030-06-01")
+    admin, _ = login("admin", tags=["admin"])
+    tab, _ = login("bob")
+    pid = project(owner)
+    path = f"/projects/{pid}/sharing"
+    url = f"/admin/users/{uid}"
+    code = invite(owner, pid)
+    original = ok(owner.get(path))["invite"]
+    ok(admin.patch(url, json={"delete_after": "2030-05-03"}))
+    midnight = "2030-05-03T00:00:00+00:00"
+    monkeypatch.setattr(sharing, "utc_now", lambda: "2030-05-02T23:59:59.999999+00:00")
+    assert ok(owner.get(path))["invite"]["expires_at"] == midnight
+    assert ok(tab.post("/invites/look", json={"code": code}))["expires_at"] == midnight
+    monkeypatch.setattr(sharing, "utc_now", lambda: midnight)
+    check_closed(owner, pid, tab, code)
+    ok(admin.patch(url, json={"delete_after": "2030-05-02"}))
+    check_closed(owner, pid, tab, code)
+    ok(admin.patch(url, json={"delete_after": None}))
+    assert ok(owner.get(path))["invite"] == original
+    assert join(tab, code)["role"] == "editor"
+
+
+def test_only_the_makers_end_date_limits_the_code(login, monkeypatch):
+    monkeypatch.setattr(sharing, "utc_now", lambda: "2030-05-01T12:00:00.123456+00:00")
+    owner, _ = login("anne")
+    other, uid = login("bob", delete_after="2030-05-02")
+    editor, _ = login("chris", delete_after="2030-05-03")
+    pid = project(owner)
+    path = f"/projects/{pid}/sharing"
+    repository.set_project_member(pid, uid, "owner")
+    code = invite(owner, pid)
+    expires = "2030-05-08T12:00:00.123456+00:00"
+    assert ok(other.get(path))["invite"]["expires_at"] == expires
+    monkeypatch.setattr(sharing, "utc_now", lambda: "2030-05-02T00:00:00+00:00")
+    refused = other.put(path + "/invite", json={})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Your account has reached its end date, so a code would not work."
+    assert ok(editor.post("/invites/look", json={"code": code}))["expires_at"] == expires
+    assert join(editor, code)["role"] == "editor"
+    assert ok(owner.get(path))["invite"] == {"code": code, "expires_at": expires}
+
+
+@pytest.mark.parametrize("change", ["deleted", "disabled", "editor", "left", "shared", "visitor"])
+def test_maker_can_no_longer_share(login, change):
+    owner, _ = login("anne")
+    maker, uid = login("bob")
+    admin, _ = login("admin", tags=["admin"])
+    tab, _ = login("chris")
+    pid = project(owner)
+    repository.set_project_member(pid, uid, "owner")
+    code = invite(maker, pid)
+    url = f"/admin/users/{uid}"
+    member = f"/projects/{pid}/sharing/members/{uid}"
+    if change == "deleted":
+        ok(admin.delete(url))
+    elif change == "disabled":
+        ok(admin.patch(url, json={"is_disabled": True}))
+    elif change == "editor":
+        ok(owner.patch(member, json={"role": "editor"}))
+    elif change == "left":
+        ok(maker.delete(member))
+    else:
+        ok(admin.patch(url, json={"tags": [change]}))
+    check_closed(owner, pid, tab, code)
+    if change == "disabled":
+        ok(admin.patch(url, json={"is_disabled": False}))
+        assert join(tab, code)["role"] == "editor"
+
+
+@pytest.mark.parametrize("tag", ["admin", "team"])
+def test_maker_loses_the_tag_that_made_them_an_owner(login, monkeypatch, tag):
+    owner, _ = login("anne")
+    maker, uid = login("bob", tags=[tag])
+    admin, _ = login("admin", tags=["admin"])
+    tab, _ = login("chris")
+    pid = project(owner)
+    if tag == "team":
+        repository.set_project_member(pid, "tag:team", "owner")
+    code = invite(maker, pid)
+    ok(tab.post("/invites/look", json={"code": code}))
+    ok(admin.patch(f"/admin/users/{uid}", json={"tags": []}))
+    monkeypatch.setattr(sharing, "invite_limiter", accounts.LoginLimiter(per_name=2))
+    check_closed(owner, pid, tab, code)
+    assert tab.post("/invites/look", json={"code": code}).status_code == 429

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { lowerOutsideQuotes } from '../lib/formatters';
 import { joinFilename, splitFilename } from '../lib/utils';
 
@@ -27,7 +27,20 @@ export interface EditableNameProps {
   saveLabel?: string;
   showRenameButton?: boolean;
   textClassName?: string;
+  /** Optional inline mark placed right after the text, kept together with its last word on wrap. */
+  textSuffix?: ReactNode;
   value: string;
+}
+
+// Cap the unbreakable tail so a single very long word can still wrap instead of overflowing its row.
+const MAX_NOWRAP_TAIL = 16;
+
+/** The last word apart, or the end of a very long one. */
+function splitNameTail(value: string): [string, string] {
+  const name = value.trimEnd();
+  const word = name.slice(name.search(/\S+$/));
+  const tail = word.length <= MAX_NOWRAP_TAIL ? word : Array.from(word).slice(-3).join('');
+  return [name.slice(0, name.length - tail.length), tail];
 }
 
 export function EditableName({
@@ -50,6 +63,7 @@ export function EditableName({
   saveLabel,
   showRenameButton = true,
   textClassName,
+  textSuffix,
   value,
 }: EditableNameProps) {
   const [draft, setDraft] = useState('');
@@ -149,6 +163,18 @@ export function EditableName({
   }
 
   const canDoubleClick = renameOnDoubleClick && !disabled;
+  const [head, tail] = textSuffix ? splitNameTail(value) : [value, ''];
+  const shownValue = (
+    <>
+      {head}
+      {textSuffix ? (
+        <span className="editable-name-tail">
+          {tail}
+          {textSuffix}
+        </span>
+      ) : null}
+    </>
+  );
   const rootClassName = [
     'editable-name',
     containerClassName,
@@ -223,7 +249,7 @@ export function EditableName({
                 className={textClassName ? `editable-name-text ${textClassName}` : 'editable-name-text'}
                 title={value}
               >
-                {value}
+                {shownValue}
               </span>
             </button>
           ) : (
@@ -234,7 +260,7 @@ export function EditableName({
               onMouseDown={canDoubleClick ? (event) => event.detail > 1 && event.preventDefault() : undefined}
               title={value}
             >
-              {value}
+              {shownValue}
             </span>
           )}
           {showRenameButton ? (
