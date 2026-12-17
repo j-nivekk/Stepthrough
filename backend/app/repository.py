@@ -182,7 +182,7 @@ def list_project_members(project_id: str) -> list[dict[str, Any]]:
 # Users. The password hash is only ever read by `get_password_hash`; every other query leaves it out.
 USER_COLUMNS = (
     "u.id, u.name, u.display_name, u.tags, u.is_disabled, u.delete_after, u.notes, u.created_at, u.last_seen_at, "
-    "u.password_hash IS NOT NULL AS has_password"
+    "u.password_hash IS NOT NULL AS has_password, u.password_source"
 )
 
 
@@ -194,6 +194,7 @@ def create_user(
     user_id: str | None = None,
     delete_after: str | None = None,
     notes: str | None = None,
+    password_source: str = "local",
 ) -> dict[str, Any]:
     payload = {
         "id": user_id or uuid4().hex,
@@ -203,12 +204,13 @@ def create_user(
         "delete_after": delete_after,
         "notes": notes,
         "created_at": utc_now(),
+        "password_source": password_source,
     }
     with connect() as conn:
         conn.execute(
             """
-            INSERT INTO users (id, name, display_name, tags, delete_after, notes, created_at)
-            VALUES (:id, :name, :display_name, :tags, :delete_after, :notes, :created_at)
+            INSERT INTO users (id, name, display_name, tags, delete_after, notes, created_at, password_source)
+            VALUES (:id, :name, :display_name, :tags, :delete_after, :notes, :created_at, :password_source)
             """,
             payload,
         )
@@ -284,6 +286,13 @@ def any_password_set() -> bool:
 def set_password_hash(user_id: str, password_hash: str) -> None:
     with connect() as conn:
         conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+
+
+def set_password_source(user_id: str, source: str) -> None:
+    """Where the account's password lives from now on. Either way it has no password here afterwards: an external
+    one never keeps one, and one made local again gets a link to choose its own."""
+    with connect() as conn:
+        conn.execute("UPDATE users SET password_source = ?, password_hash = NULL WHERE id = ?", (source, user_id))
 
 
 def projects_owned_only_by(user_id: str) -> list[dict[str, Any]]:
@@ -422,12 +431,15 @@ def users_due_for_deletion(today: str) -> list[dict[str, Any]]:
 # Sessions and one-time links store only the SHA-256 of their token (see accounts.token_hash).
 
 
-def create_session(token_hash: str, user_id: str, expires_at: str) -> None:
+def create_session(token_hash: str, user_id: str, expires_at: str, external_fingerprint: str | None = None) -> None:
     now = utc_now()
     with connect() as conn:
         conn.execute(
-            "INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-            (token_hash, user_id, now, now, expires_at),
+            """
+            INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at, external_fingerprint)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (token_hash, user_id, now, now, expires_at, external_fingerprint),
         )
         conn.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now, user_id))
 
@@ -450,6 +462,19 @@ def touch_session(token_hash: str, user_id: str, now: str) -> None:
     with connect() as conn:
         conn.execute("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", (now, token_hash))
         conn.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now, user_id))
+
+
+def external_sessions() -> list[dict[str, Any]]:
+    """The sessions of external accounts, with the account's name and the fingerprint each began with."""
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT s.token_hash, s.external_fingerprint, u.id AS user_id, u.name
+            FROM sessions s JOIN users u ON u.id = s.user_id
+            WHERE u.password_source = 'external'
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def delete_session(token_hash: str) -> None:

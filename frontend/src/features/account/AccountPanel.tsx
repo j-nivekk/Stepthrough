@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { changePassword } from '../../api';
 import { formatCalendarDate } from '../../lib/formatters';
+import { externalLabel, isExternal } from '../../lib/externalAccounts';
 import { isSharedAccount } from '../../lib/live';
 import { formatHours, formatSize } from '../../lib/visitors';
-import type { SessionUser } from '../../types';
+import type { ExternalAccountsInfo, SessionUser } from '../../types';
 
 const MIN_PASSWORD_LENGTH = 8;
 
 export interface AccountPanelProps {
+  /** Another system whose accounts may sign in here, such as 4CAT (only on servers that allow it). */
+  external?: ExternalAccountsInfo | null;
   isLoggingOut: boolean;
   open: boolean;
   user: SessionUser;
@@ -17,7 +20,7 @@ export interface AccountPanelProps {
 }
 
 /** "Signed in as", password change and logging out: a panel next to settings, in the same style. */
-export function AccountPanel({ isLoggingOut, open, user, onClose, onLogOut, onOpenUsers }: AccountPanelProps) {
+export function AccountPanel({ external = null, isLoggingOut, open, user, onClose, onLogOut, onOpenUsers }: AccountPanelProps) {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -114,7 +117,22 @@ export function AccountPanel({ isLoggingOut, open, user, onClose, onLogOut, onOp
         </div>
       ) : null}
 
-      {isSharedAccount(user) ? (
+      {isExternal(user) ? (
+        <div className="app-settings-section">
+          <p className="app-settings-section-label">password</p>
+          <p className="app-settings-hint">
+            you sign in with your {externalLabel(external)} name and password, so you change your password in{' '}
+            {external?.website ? (
+              <a href={external.website} rel="noreferrer" target="_blank">
+                {externalLabel(external)}
+              </a>
+            ) : (
+              externalLabel(external)
+            )}
+            . a changed password logs this browser out within about ten minutes.
+          </p>
+        </div>
+      ) : isSharedAccount(user) ? (
         <div className="app-settings-section">
           <p className="app-settings-section-label">password</p>
           <p className="app-settings-hint">

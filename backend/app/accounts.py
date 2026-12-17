@@ -10,6 +10,9 @@ How people are recognised depends on the server's ``auth`` setting (``STEPTHROUG
 - ``password``, a shared server: people log in with their name and password, and the browser keeps a session
   cookie. Accounts are made by an administrator, who hands out a one-time link with which each person sets their
   own password. Nobody can sign themselves up.
+
+A server may also let people sign in with the password of another system, such as 4CAT (``app/external_accounts.py``);
+their accounts are ``external``, and a session of one is only accepted while that is switched on.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, HTTPException
 from starlette.requests import HTTPConnection
 
-from . import traffic, usage
+from . import external_accounts, traffic, usage
 from .config import AuthMode, public_url
 from .database import ADMIN_TAG, LOCAL_USER_ID, VISITOR_TAG, acts_as_shared
 from .repository import (
@@ -83,6 +86,8 @@ class User:
     delete_after: str | None = None
     # One login in one browser, for counting the people of a shared account apart (app/usage.py); no session.
     browser: str | None = None
+    # Where the password lives: here (``local``) or in another system (``external``; app/external_accounts.py).
+    password_source: str = external_accounts.LOCAL
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> User:
@@ -93,6 +98,7 @@ class User:
             display_name=row.get("display_name"),
             tags=tuple(json.loads(tags) if isinstance(tags, str) else tags),
             delete_after=row.get("delete_after"),
+            password_source=row.get("password_source") or external_accounts.LOCAL,
         )
 
     @property
@@ -111,6 +117,11 @@ class User:
     @property
     def is_builtin(self) -> bool:
         return self.id == LOCAL_USER_ID
+
+    @property
+    def is_external(self) -> bool:
+        """Signs in with the password of another system, such as 4CAT."""
+        return self.password_source == external_accounts.EXTERNAL
 
     @property
     def memberships(self) -> tuple[str, ...]:
@@ -201,10 +212,11 @@ def _later(delta: timedelta) -> str:
 # ── sessions ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def start_session(user_id: str) -> str:
-    """Log a user in; returns the token for the cookie."""
+def start_session(user_id: str, external_fingerprint: str | None = None) -> str:
+    """Log a user in; returns the token for the cookie. An external account's session keeps the fingerprint of the
+    hash it was opened with, so that a changed password ends it (app/external_accounts.py)."""
     token = new_token()
-    create_session(token_hash(token), user_id, _later(SESSION_LIFETIME))
+    create_session(token_hash(token), user_id, _later(SESSION_LIFETIME), external_fingerprint)
     return token
 
 
@@ -217,6 +229,10 @@ def session_user(token: str) -> User | None:
     """The user a session cookie belongs to, if the session is still valid and the account is switched on."""
     session = get_session(token_hash(token))
     if session is None or session["is_disabled"]:
+        return None
+    if session.get("password_source") == external_accounts.EXTERNAL and not external_accounts.is_on():
+        # Nothing can vouch for it any more: signing in with external accounts was switched off.
+        delete_session(session["token_hash"])
         return None
     now = utc_now()
     seen = datetime.fromisoformat(session["session_seen_at"])
@@ -448,9 +464,12 @@ def link_url(token: str, base_url: str | None) -> str:
 
 
 def find_link(token: str) -> dict[str, Any] | None:
-    """The link's details and its user's columns, if it exists, has not expired and the account is switched on."""
+    """The link's details and its user's columns, if it exists, has not expired and the account is switched on. An
+    external account has no password here to set, so a link for one leads nowhere."""
     link = get_user_link(token_hash(token))
     if link is None or link["is_disabled"] or link["expires_at"] <= utc_now():
+        return None
+    if link.get("password_source") == external_accounts.EXTERNAL:
         return None
     return link
 

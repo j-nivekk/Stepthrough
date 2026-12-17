@@ -1,15 +1,19 @@
 import { useState } from 'react';
 import { logIn } from '../../api';
 import { EntryBackdrop } from '../../components/EntryBackdrop';
-import type { SessionInfo } from '../../types';
+import { externalLabel } from '../../lib/externalAccounts';
+import type { ExternalAccountsInfo, SessionInfo } from '../../types';
 
 export interface LoginScreenProps {
   onLoggedIn: (session: SessionInfo) => void;
   /** Nobody can log in yet: explain how to get started instead of asking for a password reset. */
   setupNeeded?: boolean;
+  /** People may also sign in with another system's accounts, such as 4CAT (only on servers that allow it). */
+  external?: ExternalAccountsInfo | null;
 }
 
-export function LoginScreen({ onLoggedIn, setupNeeded = false }: LoginScreenProps) {
+export function LoginScreen({ onLoggedIn, setupNeeded = false, external = null }: LoginScreenProps) {
+  const label = externalLabel(external);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -71,6 +75,27 @@ export function LoginScreen({ onLoggedIn, setupNeeded = false }: LoginScreenProp
               <code className="app-settings-code">python -m app.users add NAME --admin --password</code>.
             </p>
           </div>
+        ) : external ? (
+          <>
+            {external.paused ? (
+              <p className="account-gate-hint warning">
+                signing in with {label} accounts is paused for now. stepthrough's own accounts work as usual.
+              </p>
+            ) : (
+              <p className="account-gate-hint">you can also sign in with your {label} name and password.</p>
+            )}
+            <p className="account-gate-hint">
+              forgot your password? for a {label} account, reset it in{' '}
+              {external.website ? (
+                <a href={external.website} rel="noreferrer" target="_blank">
+                  {label}
+                </a>
+              ) : (
+                label
+              )}
+              ; otherwise ask an administrator for a new link.
+            </p>
+          </>
         ) : (
           <p className="account-gate-hint">forgot your password? ask an administrator for a new link.</p>
         )}

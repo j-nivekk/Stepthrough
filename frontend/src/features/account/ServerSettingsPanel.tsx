@@ -249,16 +249,18 @@ export function useServerSettings() {
     onError: (error: Error) => setMessage({ tone: 'error', text: error.message.toLocaleLowerCase() }),
   });
 
-  function save(changes: ServerSettingsChanges) {
+  /** Saves the changes; ``onSaved`` runs once the server has them, for what depends on them elsewhere. */
+  function save(changes: ServerSettingsChanges, onSaved?: () => void) {
     setMessage(null);
-    mutation.mutate(changes);
+    mutation.mutate(changes, onSaved ? { onSuccess: () => onSaved() } : undefined);
   }
 
   return { settingsQuery, settings: settingsQuery.data, save, message, pending: mutation.isPending };
 }
 
 /** What an administrator can change while the server runs (backend/app/server_settings.py); takes effect at once.
- *  The first column of the admin panel's settings, beside the visitors' (VisitorSettings). */
+ *  The first column of the admin panel's settings, beside the visitors' (VisitorSettings) and, where it is switched
+ *  on, signing in with another system's accounts (ExternalAccountsSettings). */
 export function ServerSettingsPanel() {
   const { settingsQuery, settings, save, message, pending } = useServerSettings();
 

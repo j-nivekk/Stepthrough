@@ -1,15 +1,21 @@
-"""Endpoints for logging in and out, setting a password from a link, and the administrators' user management."""
+"""Endpoints for logging in and out, setting a password from a link, and the administrators' user management.
+
+Where another system's accounts may sign in (``app/external_accounts.py``), a sign-in first tries the account's own
+password, as always, and only then the other system's: so every wrong password costs the same checks, whatever the
+name, and Stepthrough's own accounts sign in without it, also while it is down.
+"""
 
 from __future__ import annotations
 
 import json
 import logging
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
 
-from . import traffic, usage, visitors
+from . import external_accounts, server_settings, traffic, usage, visitors
 from .accounts import (
     SESSION_COOKIE,
     CurrentUser,
@@ -33,11 +39,14 @@ from .accounts import (
     token_hash,
 )
 from .database import LOCAL_USER_ID
+from .external_accounts import EXTERNAL, LOCAL, Check, ExternalAccounts, ExternalAccountsUnavailable
 from .models import (
     AdminUserCreate,
     AdminUserCreated,
     AdminUserResponse,
     AdminUserUpdate,
+    ExternalAccountsInfo,
+    ExternalAccountsStatus,
     LinkDetailsResponse,
     LinkPasswordRequest,
     LinkRequest,
@@ -55,6 +64,8 @@ from .models import (
 )
 from .repository import (
     any_password_set,
+    delete_session,
+    external_sessions,
     find_user_by_name,
     get_password_hash,
     get_user,
@@ -70,8 +81,11 @@ from .user_admin import (
     account_tags,
     create_account,
     delete_account,
+    external_tags_problem,
     import_accounts,
+    password_source_problem,
     split_tags,
+    switch_password_source,
     visitor_deletion_date,
 )
 
@@ -101,13 +115,51 @@ def user_response(user: User) -> UserResponse:
         visitor=visitors.limits(user) or None,
         upload_limit_bytes=visitors.upload_limit(user),
         project_file_limit_bytes=visitors.project_file_limit(),
+        # Left out where no account can be external, so such a server answers as before.
+        password_source=user.password_source if external_accounts.is_on() or user.is_external else None,
+    )
+
+
+def _external_info() -> ExternalAccountsInfo | None:
+    service = external_accounts.service()
+    if service is None:
+        return None
+    return ExternalAccountsInfo(
+        label=service.label,
+        website=service.config.website,
+        paused=bool(server_settings.external_setting("external_accounts_paused")),
     )
 
 
 def _session_response(request: Request, user: User | None) -> SessionResponse:
     mode = auth_mode(request)
     setup_needed = mode == "password" and user is None and not any_password_set()
-    return SessionResponse(mode=mode, user=user_response(user) if user else None, setup_needed=setup_needed)
+    return SessionResponse(
+        mode=mode,
+        user=user_response(user) if user else None,
+        setup_needed=setup_needed,
+        external_accounts=_external_info() if mode == "password" else None,
+    )
+
+
+def _label() -> str:
+    service = external_accounts.service()
+    return service.label if service else "the other system"
+
+
+def _change_it_there() -> str:
+    """Where someone with an external account changes their password."""
+    service = external_accounts.service()
+    website = service.config.website if service else None
+    return f"change it in {_label()}" + (f" ({website})" if website else "")
+
+
+def _signing_in_service() -> ExternalAccounts | None:
+    """The other system, if people may sign in through it now: it is on, and administrators have not paused it."""
+    service = external_accounts.service()
+    if service is None or server_settings.external_setting("external_accounts_paused"):
+        return None
+    return service
 
 
 def _require_passwords(request: Request) -> None:
@@ -136,24 +188,149 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> S
         logger.warning("Refused a login as %r from %s: %s.", name, address, REFUSAL_REASONS[refusal])
         raise HTTPException(status_code=429, detail=TOO_MANY)
     row = find_user_by_name(name) if name else None
-    stored = get_password_hash(row["id"]) if row and row["id"] != LOCAL_USER_ID else None
-    if not password_matches(payload.password, stored):
-        login_limiter.failed(name, address)
-        usage.record_login_failure()
-        logger.warning("Wrong password for %r from %s%s.", name, address, "" if row else " (no such account)")
-        raise HTTPException(status_code=401, detail=WRONG_LOGIN)
-    if row["is_disabled"]:
-        logger.warning("Login as %r from %s refused: the account is switched off.", name, address)
-        raise HTTPException(status_code=403, detail="This account is switched off. Ask an administrator.")
-    login_limiter.succeeded(name, address)
-    logger.info("%r logged in from %s.", row["name"], address)
+    # An external account has no password here: it gets the made-up check, as a name without an account does.
+    local = row is not None and row["id"] != LOCAL_USER_ID and row.get("password_source") != EXTERNAL
+    stored = get_password_hash(row["id"]) if local else None
+    if password_matches(payload.password, stored):
+        assert row is not None
+        if row["is_disabled"]:
+            logger.warning("Login as %r from %s refused: the account is switched off.", name, address)
+            raise HTTPException(status_code=403, detail="This account is switched off. Ask an administrator.")
+        login_limiter.succeeded(name, address)
+        logger.info("%r logged in from %s.", row["name"], address)
+        return _begin_session(row, request, response)
+    # Not a Stepthrough password: perhaps the other system's. Asked for every name, so every wrong password costs
+    # the same checks and the time taken does not tell which names have an account where.
+    service = _signing_in_service()
+    check = service.check(name, payload.password) if service is not None and name else None
+    if check is not None and check.matched:
+        return _external_sign_in(name, address, row, check, request, response)
+    # Counted towards the limits even when the other system could not answer: a wrong guess at a Stepthrough
+    # account is answered the same way then, and must not go uncounted.
+    login_limiter.failed(name, address)
+    if check is not None and check.outcome in ("unavailable", "busy"):
+        logger.warning("Could not check %r from %s against %s: %s.", name, address, _label(), check.outcome)
+        if check.outcome == "busy":
+            raise HTTPException(status_code=503, detail="Many people are signing in at once. Try again in a moment.")
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Signing in with {_label()} accounts does not work right now. Stepthrough's own accounts can still "
+                "sign in: if you have one, check its name and password."
+            ),
+        )
+    # Only here a failed sign-in in the usage report: an outage or a queue is nobody's mistake.
+    usage.record_login_failure()
+    logger.warning("Wrong password for %r from %s%s.", name, address, "" if row else " (no such account)")
+    raise HTTPException(status_code=401, detail=WRONG_LOGIN)
+
+
+def _begin_session(
+    row: dict[str, Any], request: Request, response: Response, external_fingerprint: str | None = None
+) -> SessionResponse:
     end_session(request.cookies.get(SESSION_COOKIE))
-    token = start_session(row["id"])
+    token = start_session(row["id"], external_fingerprint)
     set_session_cookie(response, request, token)
     traffic.remember(token, row["id"])
     user = User.from_row(row)
     usage.record("login", replace(user, browser=usage.browser_key(token_hash(token))))
     return _session_response(request, user)
+
+
+def _external_sign_in(
+    name: str, address: str, row: dict[str, Any] | None, check: Check, request: Request, response: Response
+) -> SessionResponse:
+    """The other system's password matched: open the external account of that name, or make it."""
+    assert check.name is not None
+    label = _label()
+    # The account of the name as the other system has it, which may differ from what was typed beyond case.
+    account = row or find_user_by_name(check.name)
+    if account is not None and (account["id"] == LOCAL_USER_ID or account.get("password_source") != EXTERNAL):
+        logger.warning(
+            "Refused a sign-in as %r from %s with a %s password: a Stepthrough account of that name has a password "
+            "of its own. An administrator can switch it to %s if it is the same person.",
+            name,
+            address,
+            label,
+            label,
+        )
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"This name has a Stepthrough account with a password of its own, so your {label} password does not "
+                "open it. Sign in with its Stepthrough password, or ask an administrator."
+            ),
+        )
+    if account is None:
+        account = _first_external_sign_in(check.name, address)
+    if account["is_disabled"]:
+        logger.warning("Login as %r from %s refused: the account is switched off.", name, address)
+        raise HTTPException(status_code=403, detail="This account is switched off. Ask an administrator.")
+    login_limiter.succeeded(name, address)
+    logger.info("%r logged in with a %s password from %s.", account["name"], label, address)
+    return _begin_session(account, request, response, check.fingerprint)
+
+
+def _first_external_sign_in(name: str, address: str) -> dict[str, Any]:
+    """Make the account of someone the other system knows, if administrators chose that, with their tags and date."""
+    label = _label()
+    no_account = f"Your {label} account has no Stepthrough account yet. Ask an administrator to make one."
+    if not server_settings.external_setting("external_accounts_create"):
+        logger.warning(
+            "%r from %s has a %s account but no Stepthrough account, and none is made at a first sign-in.", name, address, label
+        )
+        raise HTTPException(status_code=403, detail=no_account)
+    delete_after = server_settings.external_setting("external_accounts_delete_after")
+    if delete_after and delete_after <= datetime.now(timezone.utc).date().isoformat():
+        logger.warning(
+            "Made no account for %r at a first %s sign-in: the deletion date for new accounts, %s, has come.",
+            name,
+            label,
+            delete_after,
+        )
+        raise HTTPException(status_code=403, detail=no_account)
+    try:
+        row, _link = create_account(
+            name,
+            tags=server_settings.external_setting("external_accounts_tags"),
+            delete_after=delete_after,
+            notes=f"Made at a first sign-in with a {label} account.",
+            password_source=EXTERNAL,
+        )
+    except AccountError as error:
+        # Two first sign-ins at the same moment: the other one made it.
+        existing = find_user_by_name(name)
+        if existing is not None and existing.get("password_source") == EXTERNAL:
+            return existing
+        logger.warning("Could not make an account for %r at a first %s sign-in: %s", name, label, error)
+        raise HTTPException(status_code=403, detail=no_account) from None
+    logger.info("Made the account %r at a first sign-in with a %s password from %s.", row["name"], label, address)
+    return row
+
+
+def recheck_external_sessions() -> int:
+    """End the sessions of external accounts whose name is gone from the other system's view, or whose password
+    changed since they began; about every ten minutes (app/main.py). While the database cannot be reached, or sign-ins
+    through it are paused, every session continues. Returns how many ended."""
+    service = _signing_in_service()
+    if service is None:
+        return 0
+    sessions = external_sessions()
+    if not sessions:
+        return 0
+    try:
+        now = service.fingerprints(session["name"] for session in sessions)
+    except ExternalAccountsUnavailable:
+        return 0  # the service logged it
+    ended: dict[str, int] = {}
+    for session in sessions:
+        if session["external_fingerprint"] is None or now.get(session["name"]) != session["external_fingerprint"]:
+            delete_session(session["token_hash"])
+            ended[session["name"]] = ended.get(session["name"], 0) + 1
+    for name, count in ended.items():
+        reason = f"the name is gone from {_label()}" if now.get(name) is None else f"the {_label()} password changed"
+        logger.info("Logged %r out of %d %s: %s.", name, count, "browser" if count == 1 else "browsers", reason)
+    return sum(ended.values())
 
 
 @router.post("/auth/logout", status_code=204)
@@ -198,6 +375,8 @@ def me_change_password(payload: PasswordChangeRequest, request: Request, user: C
     Not for a shared account, where that would log out everyone else in the group: an administrator gives it a new
     link instead."""
     _require_passwords(request)
+    if user.is_external:
+        raise HTTPException(status_code=403, detail=f"You sign in with your {_label()} password, so {_change_it_there()}.")
     if user.is_shared:
         raise HTTPException(
             status_code=403,
@@ -273,11 +452,12 @@ def admin_users_create(payload: AdminUserCreate, request: Request, user: Current
             tags=payload.tags,
             delete_after=payload.delete_after,
             notes=payload.notes,
+            password_source=payload.password_source,
         )
     except AccountError as error:
         raise _account_error(error) from None
-    assert link is not None  # no password given, so it gets an invitation
-    return AdminUserCreated(user=_listed_user(row["id"]), link=_link_response(link))
+    # No password given, so a local account gets an invitation; an external one signs in with the other system's.
+    return AdminUserCreated(user=_listed_user(row["id"]), link=_link_response(link) if link else None)
 
 
 @router.post("/admin/users/import", response_model=UserImportResponse)
@@ -331,11 +511,21 @@ def admin_users_update(user_id: str, payload: AdminUserUpdate, user: CurrentUser
         raise _account_error(error) from None
     if "is_disabled" in sent and payload.is_disabled is not None:
         changes["is_disabled"] = payload.is_disabled
+    source = payload.password_source or row.get("password_source") or LOCAL
+    if source != (row.get("password_source") or LOCAL):
+        if problem := password_source_problem(source, changes.get("tags", json.loads(row.get("tags") or "[]"))):
+            raise HTTPException(status_code=422, detail=problem)
+    elif source == EXTERNAL and (problem := external_tags_problem(changes.get("tags", json.loads(row.get("tags") or "[]")))):
+        raise HTTPException(status_code=422, detail=problem)
     if user_id == user.id:
         # Administrators cannot lock themselves out; another administrator has to.
         if changes.get("is_disabled") or ("tags" in changes and "admin" not in changes["tags"]):
             raise HTTPException(status_code=400, detail="You cannot switch off your own account or remove your own admin tag.")
     update_user(row["id"], **changes)
+    if switch_password_source(row, source):
+        logger.info(
+            "%s switched %r to %s.", user.name, row["name"], f"its {_label()} password" if source == EXTERNAL else "a Stepthrough password"
+        )
     return _listed_user(row["id"])
 
 
@@ -345,6 +535,14 @@ def admin_users_link(user_id: str, request: Request, user: CurrentUser) -> UserL
     require_admin(user)
     _require_passwords(request)
     row = _changeable_user(user_id)
+    if row.get("password_source") == EXTERNAL:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{row['name']} signs in with their {_label()} password, so there is no Stepthrough password to set. "
+                "To give them one, switch the account to a Stepthrough password first."
+            ),
+        )
     return _link_response(new_user_link(row["id"]))
 
 
@@ -376,3 +574,47 @@ def admin_users_transfer_projects(
     if target is None or target["id"] == LOCAL_USER_ID or target["id"] == user_id:
         raise HTTPException(status_code=422, detail="Choose another account to hand the projects to.")
     return ProjectTransferResponse(moved=transfer_projects(user_id, target["id"]))
+
+
+# ── signing in with another system's accounts (administrators) ──────────────────────────────────────────────
+
+
+def _external_status(service: ExternalAccounts, names: int | None = None) -> ExternalAccountsStatus:
+    state = service.status()
+    checked = state["checked_at"]
+    return ExternalAccountsStatus(
+        label=service.label,
+        website=service.config.website,
+        view=service.config.view,
+        paused=bool(server_settings.external_setting("external_accounts_paused")),
+        reachable=state["reachable"],
+        problem=state["problem"],
+        checked_at=datetime.fromtimestamp(checked, timezone.utc).isoformat() if checked else None,
+        names=names,
+    )
+
+
+def _require_external() -> ExternalAccounts:
+    service = external_accounts.service()
+    if service is None:
+        raise HTTPException(status_code=404, detail="Signing in with another system's accounts is not switched on here.")
+    return service
+
+
+@router.get("/admin/external-accounts", response_model=ExternalAccountsStatus)
+def admin_external_accounts(user: CurrentUser) -> ExternalAccountsStatus:
+    """The other system and how its database last answered; asks nothing of it."""
+    require_admin(user)
+    return _external_status(_require_external())
+
+
+@router.post("/admin/external-accounts/check", response_model=ExternalAccountsStatus)
+def admin_external_accounts_check(user: CurrentUser) -> ExternalAccountsStatus:
+    """Ask the database now how many names the view has: whether the connection, the role and the view work."""
+    require_admin(user)
+    service = _require_external()
+    try:
+        names = service.count()
+    except ExternalAccountsUnavailable:
+        names = None
+    return _external_status(service, names)

@@ -10,7 +10,7 @@ dependencies = [
   "numpy>=2.1.0",
   "opencv-contrib-python==4.10.0.84",
   "pillow>=10.4.0",
-  "pydantic>=2.9.0",
+  "pydantic>=2.11",
   "python-multipart>=0.0.12",
   "uvicorn[standard]>=0.32.0",
 ]
@@ -19,6 +19,13 @@ dependencies = [
 dev = [
   "httpx>=0.28.0",
   "pytest>=8.3.0"
+]
+# Signing in with the accounts of another system, such as 4CAT (app/external_accounts.py): a PostgreSQL driver and
+# bcrypt. Installed by a plain `uv sync`, but loaded only when STEPTHROUGH_EXTERNAL_ACCOUNTS is on; leave them out with
+# `uv sync --no-group external-accounts`.
+external-accounts = [
+  "bcrypt>=4.2",
+  "psycopg[binary]>=3.2",
 ]
 
 # Text recognition (app/services/text_engine.py): ONNX Runtime, and PyYAML for the models' list of characters. Installed
@@ -31,7 +38,7 @@ ocr = [
 ]
 
 [tool.uv]
-default-groups = ["dev", "ocr"]
+default-groups = ["dev", "ocr", "external-accounts"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

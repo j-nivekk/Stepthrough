@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { deleteUser, newUserLink, updateUser } from '../../api';
 import { downloadText, linksCsv } from '../../lib/accountLinks';
+import { externalLabel, externalTagProblem, isExternal } from '../../lib/externalAccounts';
 import { tagProblem } from '../../lib/visitors';
-import type { AdminUser, UserLink } from '../../types';
+import type { AdminUser, ExternalAccountsInfo, UserLink } from '../../types';
 
 type BatchAction = 'add-tag' | 'remove-tag' | 'delete-after' | 'links' | 'delete';
 
@@ -42,6 +43,8 @@ function describe(outcome: Outcome, verb: string): string {
 
 export interface UserBatchBarProps {
   currentUserId: string;
+  /** Another system whose accounts may sign in here, such as 4CAT (only on servers that allow it). */
+  external?: ExternalAccountsInfo | null;
   selected: AdminUser[];
   /** After a change: a line for the notice, and the people who no longer exist. */
   onFinished: (message: string, deletedIds?: string[]) => void;
@@ -50,7 +53,12 @@ export interface UserBatchBarProps {
 }
 
 /** The actions for everyone selected in the people list, shown above it instead of on each row. */
-export function UserBatchBar({ currentUserId, selected, onFinished, onOpen }: UserBatchBarProps) {
+export function UserBatchBar({ currentUserId, external = null, selected, onFinished, onOpen }: UserBatchBarProps) {
+  const label = externalLabel(external);
+  /** Tags that cannot go on this person: shared and visitor never together, neither on an administrator, and none of
+   *  the three on an account with the other system's password. */
+  const tagsProblem = (user: AdminUser, tags: string[]) =>
+    tagProblem(tags) ?? (isExternal(user) ? externalTagProblem(tags, label) : null);
   const [action, setAction] = useState<BatchAction | null>(null);
   const [tag, setTag] = useState('');
   const [date, setDate] = useState('');
@@ -103,7 +111,7 @@ export function UserBatchBar({ currentUserId, selected, onFinished, onOpen }: Us
           if (action === 'add-tag' ? has : !has) return false;
           const tags = action === 'add-tag' ? [...user.tags, cleanTag] : user.tags.filter((item) => item !== cleanTag);
           // shared and visitor never go together, nor either on an administrator: such people stay as they are
-          const problem = action === 'add-tag' ? tagProblem(tags) : null;
+          const problem = action === 'add-tag' ? tagsProblem(user, tags) : null;
           if (problem) throw new Error(problem);
           await updateUser(user.id, { tags });
         });
@@ -122,6 +130,7 @@ export function UserBatchBar({ currentUserId, selected, onFinished, onOpen }: Us
       const made: { name: string; link: UserLink }[] = [];
       await run(async () => {
         const outcome = await eachUser(selected, async (user) => {
+          if (isExternal(user)) return false; // signs in with the other system's password: nothing to set here
           made.push({ name: user.name, link: await newUserLink(user.id) });
         });
         return describe(outcome, 'made new links for');
@@ -147,7 +156,7 @@ export function UserBatchBar({ currentUserId, selected, onFinished, onOpen }: Us
   // People the tag cannot go on (shared and visitor never together, neither on an administrator): left as they are.
   const clashing =
     action === 'add-tag' && tagValid
-      ? selected.filter((user) => !user.tags.includes(tag.trim()) && tagProblem([...user.tags, tag.trim()]))
+      ? selected.filter((user) => !user.tags.includes(tag.trim()) && tagsProblem(user, [...user.tags, tag.trim()]))
       : [];
   const link = 'analysis-task-link subtle';
   const people = plural(count, 'person', 'people');
@@ -234,6 +243,7 @@ export function UserBatchBar({ currentUserId, selected, onFinished, onOpen }: Us
             <span className="analysis-parameter-annotation users-batch-copy">
               a new link for each of the {people}: an invitation for those without a password, a reset for the others.
               their earlier links stop working; passwords stay until the link is used.
+              {selected.some(isExternal) ? ` accounts with a ${label} password are left out: they have none here.` : ''}
             </span>
           )}
           {action === 'delete' && (

@@ -1,28 +1,30 @@
 import { useEffect, useState } from 'react';
 import { deleteUser, newUserLink, transferProjects, updateUser } from '../../api';
+import { externalLabel, externalTagProblem, isExternal } from '../../lib/externalAccounts';
 import { formatCalendarDate, formatRelativeTime } from '../../lib/formatters';
 import { tagProblem } from '../../lib/visitors';
-import type { AdminUser, UserLink } from '../../types';
+import type { AdminUser, ExternalAccountsInfo, PasswordSource, UserLink } from '../../types';
 import { LinkBox } from './LinkBox';
 
 function splitTags(text: string): string[] {
   return text.split(/[,\s]+/).map((tag) => tag.trim()).filter(Boolean);
 }
 
-function describeAccess(user: AdminUser): string {
+function describeAccess(user: AdminUser, label: string): string {
   if (user.is_disabled) return 'switched off';
+  if (isExternal(user)) return `${label} password`;
   if (user.has_password) return user.open_link === 'reset' ? 'password set · reset link open' : 'password set';
   return user.open_link ? 'invited' : 'no password yet';
 }
 
-export function describeUser(user: AdminUser, nowMs: number): string {
+export function describeUser(user: AdminUser, nowMs: number, label = 'external'): string {
   if (user.is_builtin) {
     return `built-in account of projects made before logins · ${user.project_count} ${user.project_count === 1 ? 'project' : 'projects'}`;
   }
   return [
     user.display_name,
     user.tags.length ? user.tags.join(', ') : 'no tags',
-    describeAccess(user),
+    describeAccess(user, label),
     `${user.project_count} ${user.project_count === 1 ? 'project' : 'projects'}`,
     user.delete_after ? `deleted on ${formatCalendarDate(user.delete_after)}` : null,
     user.last_seen_at ? `seen ${formatRelativeTime(user.last_seen_at, nowMs)}` : 'never logged in',
@@ -35,6 +37,8 @@ type RowMode = 'idle' | 'edit' | 'delete';
 
 export interface UserRowProps {
   currentUserId: string;
+  /** Another system whose accounts may sign in here, such as 4CAT (only on servers that allow it). */
+  external?: ExternalAccountsInfo | null;
   /** Selecting several people: a checkbox instead of the row's own actions. */
   selectMode?: boolean;
   selected?: boolean;
@@ -44,8 +48,10 @@ export interface UserRowProps {
   onChanged: (message?: string) => void;
 }
 
-export function UserRow({ currentUserId, nowMs, user, onChanged, selectMode, selected, onToggleSelected }: UserRowProps) {
+export function UserRow({ currentUserId, external = null, nowMs, user, onChanged, selectMode, selected, onToggleSelected }: UserRowProps) {
   const isSelf = user.id === currentUserId;
+  const label = externalLabel(external);
+  const externalAccount = isExternal(user);
   const [mode, setMode] = useState<RowMode>('idle');
   const [link, setLink] = useState<UserLink | null>(null);
   const [error, setError] = useState('');
@@ -54,6 +60,7 @@ export function UserRow({ currentUserId, nowMs, user, onChanged, selectMode, sel
   const [tags, setTags] = useState('');
   const [deleteAfter, setDeleteAfter] = useState('');
   const [notes, setNotes] = useState('');
+  const [source, setSource] = useState<PasswordSource>('local');
   const [confirmText, setConfirmText] = useState('');
 
   useEffect(() => {
@@ -80,12 +87,20 @@ export function UserRow({ currentUserId, nowMs, user, onChanged, selectMode, sel
     setTags(user.tags.join(', '));
     setDeleteAfter(user.delete_after ?? '');
     setNotes(user.notes ?? '');
+    setSource(user.password_source ?? 'local');
     setError('');
     setMode('edit');
   }
 
-  // shared and visitor never go together, nor either on an administrator (the server refuses it too)
-  const tagIssue = mode === 'edit' ? tagProblem(splitTags(tags)) : null;
+  // shared and visitor never go together, nor either on an administrator; nor any of them on an account with the
+  // other system's password (the server refuses both too)
+  const tagIssue =
+    mode === 'edit'
+      ? tagProblem(splitTags(tags)) ?? (source === 'external' ? externalTagProblem(splitTags(tags), label) : null)
+      : null;
+  // where the password lives can be chosen while the other system's accounts may sign in, and an account that has
+  // its password there can always be given one here again
+  const sourceChoice = Boolean(external) || externalAccount;
 
   async function saveEdits(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,6 +111,7 @@ export function UserRow({ currentUserId, nowMs, user, onChanged, selectMode, sel
         tags: splitTags(tags),
         delete_after: deleteAfter || null,
         notes: notes.trim() || null,
+        ...(source !== (user.password_source ?? 'local') ? { password_source: source } : {}),
       });
     });
     if (saved) setMode('idle');
@@ -145,8 +161,13 @@ export function UserRow({ currentUserId, nowMs, user, onChanged, selectMode, sel
           <span className="users-row-name">
             {user.name}
             {isSelf && <span className="users-row-you">you</span>}
+            {externalAccount && (
+              <span className="users-row-source" title={`signs in with a ${label} password`}>
+                {label}
+              </span>
+            )}
           </span>
-          <span className="users-row-meta">{describeUser(user, nowMs)}</span>
+          <span className="users-row-meta">{describeUser(user, nowMs, label)}</span>
         </div>
         {!selectMode && user.is_builtin && user.project_count > 0 && (
           <div className="users-row-actions">
@@ -171,15 +192,17 @@ export function UserRow({ currentUserId, nowMs, user, onChanged, selectMode, sel
             <button className={action} onClick={startEditing} type="button">
               edit
             </button>
-            <button
-              className={action}
-              disabled={pending}
-              onClick={() => void makeLink()}
-              title="a link to set a password; earlier links stop working"
-              type="button"
-            >
-              {user.has_password ? 'reset link' : 'new link'}
-            </button>
+            {!externalAccount && (
+              <button
+                className={action}
+                disabled={pending}
+                onClick={() => void makeLink()}
+                title="a link to set a password; earlier links stop working"
+                type="button"
+              >
+                {user.has_password ? 'reset link' : 'new link'}
+              </button>
+            )}
             {!isSelf && (
               <button
                 className={action}
@@ -227,6 +250,34 @@ export function UserRow({ currentUserId, nowMs, user, onChanged, selectMode, sel
             <span>deleted on</span>
             <input className="users-control" onChange={(e) => setDeleteAfter(e.target.value)} type="date" value={deleteAfter} />
           </label>
+          {sourceChoice && (
+            <>
+              <div className="analysis-mode-row">
+                <span>password</span>
+                <div className="analysis-mode-toggle">
+                  {(['local', 'external'] as const).map((option) => (
+                    <button
+                      aria-pressed={source === option}
+                      className={`analysis-mode-button ${source === option ? 'active' : ''}`}
+                      disabled={option === 'external' && !external}
+                      key={option}
+                      onClick={() => setSource(option)}
+                      type="button"
+                    >
+                      {option === 'local' ? 'stepthrough' : label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {source !== (user.password_source ?? 'local') ? (
+                <p className="analysis-guidance-copy">
+                  {source === 'external'
+                    ? `saving logs ${user.name} out and removes their stepthrough password and any open link. they sign in with their ${label} name and password.`
+                    : `saving logs ${user.name} out. give them a new link afterwards to choose a stepthrough password.`}
+                </p>
+              ) : null}
+            </>
+          )}
           <label className="analysis-parameter-row">
             <span>notes</span>
             <input

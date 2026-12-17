@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { createUser, importUsers } from '../../api';
 import { downloadText, linksCsv } from '../../lib/accountLinks';
+import { externalLabel, externalTagProblem } from '../../lib/externalAccounts';
 import { formatCalendarDate } from '../../lib/formatters';
 import { listTagProblems, tagProblem, visitorDeletionDate, visitorRowsWithoutDate } from '../../lib/visitors';
 import { useServerSettings } from './ServerSettingsPanel';
-import type { UserImportResult, UserLink } from '../../types';
+import type { ExternalAccountsInfo, PasswordSource, UserImportResult, UserLink } from '../../types';
 import { LinkBox } from './LinkBox';
 
 type Source = 'list' | 'person';
@@ -27,12 +28,15 @@ function countRows(text: string): number {
 }
 
 export interface AddPeoplePanelProps {
+  /** Another system whose accounts may sign in here, such as 4CAT (only on servers that allow it). */
+  external?: ExternalAccountsInfo | null;
   onChanged: () => Promise<unknown>;
 }
 
 /** The left column of the admin panel: one form, laid out like the analysis parameters, that imports a list
  *  (the usual way) or adds one person, with the tags and deletion date chosen before the button. */
-export function AddPeoplePanel({ onChanged }: AddPeoplePanelProps) {
+export function AddPeoplePanel({ external = null, onChanged }: AddPeoplePanelProps) {
+  const externalName = externalLabel(external);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [source, setSource] = useState<Source>('list');
   const [file, setFile] = useState<{ file: File; rows: number; text: string } | null>(null);
@@ -42,6 +46,10 @@ export function AddPeoplePanel({ onChanged }: AddPeoplePanelProps) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [added, setAdded] = useState<{ name: string; link: UserLink } | null>(null);
+  // One person can sign in with the other system's password instead of getting a link (only where that is on).
+  const [passwordSource, setPasswordSource] = useState<PasswordSource>('local');
+  const [addedExternal, setAddedExternal] = useState<string | null>(null);
+  const asExternal = Boolean(external) && source === 'person' && passwordSource === 'external';
   const [imported, setImported] = useState<UserImportResult | null>(null);
 
   async function chooseFile(chosen: File | undefined) {
@@ -57,11 +65,18 @@ export function AddPeoplePanel({ onChanged }: AddPeoplePanelProps) {
       if (source === 'list' && file) {
         setImported(await importUsers(file.file, tags, deleteAfter));
         setAdded(null);
+        setAddedExternal(null);
         setFile(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
       } else if (source === 'person' && name.trim()) {
-        const result = await createUser({ name: name.trim(), tags: tagList, delete_after: deleteAfter || null });
-        setAdded({ name: result.user.name, link: result.link });
+        const result = await createUser({
+          name: name.trim(),
+          tags: tagList,
+          delete_after: deleteAfter || null,
+          ...(asExternal ? { password_source: 'external' as const } : {}),
+        });
+        setAdded(result.link ? { name: result.user.name, link: result.link } : null);
+        setAddedExternal(result.link ? null : result.user.name);
         setImported(null);
         setName('');
       }
@@ -76,7 +91,7 @@ export function AddPeoplePanel({ onChanged }: AddPeoplePanelProps) {
   // Shared and visitor never go together, nor either on an administrator: the tags for everyone are checked on
   // their own, and a list row by row (the server skips such rows; this says so before the list is sent).
   const tagList = tags.split(/[,\s]+/).map((tag) => tag.trim()).filter(Boolean);
-  const tagIssue = tagProblem(tagList);
+  const tagIssue = tagProblem(tagList) ?? (asExternal ? externalTagProblem(tagList, externalName) : null);
   const rowIssues = source === 'list' && file && !tagIssue ? listTagProblems(file.text, tagList) : [];
   const ready = !tagIssue && (source === 'list' ? Boolean(file) : Boolean(name.trim()));
   // Visitor accounts without a date get the visitors' one (the setting below): said before they are made.
@@ -166,20 +181,53 @@ export function AddPeoplePanel({ onChanged }: AddPeoplePanelProps) {
               />
             </div>
           ) : (
-            <div className="analysis-parameter-group">
-              <label className="analysis-parameter-row">
-                <span>name</span>
-                <input
-                  autoCapitalize="none"
-                  className="users-control"
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="what they log in with"
-                  spellCheck={false}
-                  value={name}
-                />
-              </label>
-              <span className="analysis-parameter-annotation">they get a link to choose their own password.</span>
-            </div>
+            <>
+              <div className="analysis-parameter-group">
+                <label className="analysis-parameter-row">
+                  <span>name</span>
+                  <input
+                    autoCapitalize="none"
+                    className="users-control"
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="what they log in with"
+                    spellCheck={false}
+                    value={name}
+                  />
+                </label>
+                {external ? (
+                  asExternal ? (
+                    <span className="analysis-parameter-annotation">the name they have in {externalName}.</span>
+                  ) : null
+                ) : (
+                  <span className="analysis-parameter-annotation">they get a link to choose their own password.</span>
+                )}
+              </div>
+              {external ? (
+                <div className="analysis-parameter-group">
+                  <div className="analysis-mode-row">
+                    <span>password</span>
+                    <div className="analysis-mode-toggle">
+                      {(['local', 'external'] as const).map((option) => (
+                        <button
+                          aria-pressed={passwordSource === option}
+                          className={`analysis-mode-button ${passwordSource === option ? 'active' : ''}`}
+                          key={option}
+                          onClick={() => setPasswordSource(option)}
+                          type="button"
+                        >
+                          {option === 'local' ? 'a link' : externalName}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <span className="analysis-parameter-annotation">
+                    {asExternal
+                      ? `they sign in with their ${externalName} password, so there is no link to send.`
+                      : 'they get a link to choose their own password.'}
+                  </span>
+                </div>
+              ) : null}
+            </>
           )}
 
           <div className="analysis-parameter-group">
@@ -256,6 +304,11 @@ export function AddPeoplePanel({ onChanged }: AddPeoplePanelProps) {
       </form>
 
       {added && <LinkBox link={added.link} name={added.name} onDismiss={() => setAdded(null)} />}
+      {addedExternal && (
+        <p className="analysis-guidance-copy users-notice">
+          added {addedExternal}. they sign in with their {externalName} name and password.
+        </p>
+      )}
 
       {imported && (
         <div className="users-result">
