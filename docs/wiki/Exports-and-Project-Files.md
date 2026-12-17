@@ -95,23 +95,25 @@ The chart itself is not in the zip; save it with **download: svg** or **png** fr
 ## The project file
 
 An export holds the results of one run, to work with elsewhere. To keep a whole project, take it to another
-Stepthrough server, or bring it back after it was deleted, use **download** next to the project in the list of
-projects. It saves the project as one file (`name.stepthrough.zip`) with its videos as they were uploaded, and
-every run with its settings, its name and number, its steps with your decisions, titles and notes, your screen,
-pop-up and row choices, its tags, and its phases, together with the project's coding scheme. Exports of runs and the log of each analysis are not in it, and runs that
-are still analysing are left out. With long videos the file is large; it downloads as it is made.
+Stepthrough server, or bring it back after it was deleted, choose **download project** in the project's menu (**⋯**)
+in the list of projects, or **export project** under **projects** in the top bar. It saves the project as one file
+(`name.stepthrough.zip`) with its videos as they were uploaded, and every run with its settings, its name and
+number, its steps with your decisions, titles and notes, your screen, pop-up and row choices, its tags, and its
+phases, together with the project's coding scheme. Exports of runs and the log of each analysis are not in it, and
+runs that are still analysing are left out. With long videos the file is large; it downloads as it is made. If
+someone deletes a run, a video or the project meanwhile, the browser says that the download failed: start it again.
 
 To bring the work back, choose **or import a project...** on the list of projects and drop the file there (or
 click to choose it). It becomes a project again, under its own name, with every video and run in it, and opens
 when it is in: you can carry on reviewing, or analyse again with other settings. The same file can be brought in
-more than once. To add the videos of a project file to a project you are working in instead, drop the file on
-that project's import page, as you would a video.
+more than once. Who the project was shared with is not in the file. To add the videos of a project file to a
+project you are working in instead, drop the file on that project's import page, as you would a video.
 
 When the project you add them to has a coding scheme too, dimensions and tags with the same name become one, and the
 others are added to it.
 
 A server takes project files up to a size its administrators chose (4 GB unless they chose otherwise). When a
-project's file would be larger, **download** says so first: you can still keep the file, but not bring it back on
+project's file would be larger, Stepthrough says so first: you can still keep the file, but not bring it back on
 that server.
 
 A file made with an earlier version of Stepthrough always opens in a later one. A file made with a newer version

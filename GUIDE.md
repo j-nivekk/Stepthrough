@@ -18,6 +18,7 @@ source archive) so they can also be read offline.
 - [Text recognition (OCR)](docs/wiki/Text-Recognition.md) ([Wiki](https://github.com/j-nivekk/Stepthrough/wiki/Text-Recognition))
 - [Pathways](docs/wiki/Pathways.md) ([Wiki](https://github.com/j-nivekk/Stepthrough/wiki/Pathways))
 - [Exports and project files](docs/wiki/Exports-and-Project-Files.md) ([Wiki](https://github.com/j-nivekk/Stepthrough/wiki/Exports-and-Project-Files))
+- [Sharing a project](docs/wiki/Sharing-a-Project.md) ([Wiki](https://github.com/j-nivekk/Stepthrough/wiki/Sharing-a-Project))
 - [Troubleshooting](docs/wiki/Troubleshooting.md) ([Wiki](https://github.com/j-nivekk/Stepthrough/wiki/Troubleshooting))
 
 **Research & teaching**

@@ -155,6 +155,8 @@ export interface AnalysisScreenProps {
   analysisTaskItems: AnalysisTaskItem[];
   appError: string;
   onDismissError: () => void;
+  /** Whether this account can share projects and join them, for the tour of what's new. */
+  canShare: boolean;
   bulkDeletePending: boolean;
   bulkExportPending: boolean;
   candidateSimilarityLinks: Map<string, SimilarLink>;
@@ -330,6 +332,7 @@ export function AnalysisScreen({
   analysisTaskItems,
   appError,
   onDismissError,
+  canShare,
   bulkDeletePending,
   bulkExportPending,
   candidateSimilarityLinks,
@@ -5114,7 +5117,7 @@ export function AnalysisScreen({
           </section>
         ) : null}
       </div>
-      {whatsNew ? <WhatsNewTour onClose={() => setWhatsNew(false)} /> : null}
+      {whatsNew ? <WhatsNewTour canShare={canShare} onClose={() => setWhatsNew(false)} /> : null}
       {commandDialog}
     </div>
   );

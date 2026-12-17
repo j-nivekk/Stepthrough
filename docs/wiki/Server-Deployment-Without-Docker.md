@@ -90,5 +90,4 @@ point:
 - The container runs as an unprivileged user with no extra Linux capabilities. Logs go to Docker
   (`docker compose logs -f`), rotated at 5 × 10 MB.
 
-Still to come: sharing a project with other people from the app, and analysis in a separate worker that survives
-restarts.
+Still to come: analysis in a separate worker that survives restarts.

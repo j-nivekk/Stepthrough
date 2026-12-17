@@ -18,6 +18,7 @@
 - **Chronological Review Board**: An intuitive GUI to accept, reject, rename, and add notes to candidate screenshots while preserving original chronology.
 - **Pathways**: The accepted steps drawn as a chart of screens and the moves between them, ready to finish as an SVG figure or to use as a PNG image, with a hands-on tutorial in the app.
 - **Run Comparison**: Run a recording again with other settings, see side by side what changed, and carry your review over to the new run.
+- **Shared Projects**: On a server where people log in, several accounts can work in one project, joining with a pairing code or a link.
 - **Rich Exports**: Bundle your accepted walkthrough steps seamlessly into `PNG`s + `CSV` + `JSON` manifests.
 
 ---
@@ -157,7 +158,7 @@ on GitHub. `docs/wiki/Server-Deployment-Without-Docker.md` names the latest rele
 
 - **[Stepthrough Wiki](https://github.com/j-nivekk/Stepthrough/wiki)** (source in [`docs/wiki/`](docs/wiki/), indexed
   in [`GUIDE.md`](GUIDE.md) and [`DEPLOY.md`](DEPLOY.md)): installation, first walkthrough tutorial, settings, review,
-  command bar, text recognition, pathways, exports, server deployment, evaluation and internals.
+  command bar, text recognition, pathways, exports, sharing projects, server deployment, evaluation and internals.
 - In the app, **about → how it works** shows the analysis of a sample recording, step by step, and **about → how
   to work with pathways** is a hands-on tutorial on the pathway chart.
 - [`docs/evaluation.md`](docs/evaluation.md): how well the detection works, how it was tested, and where it

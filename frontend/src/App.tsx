@@ -2697,6 +2697,7 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
       />
       <AppWatermark
         accountLabel={accountUser ? accountUser.display_name ?? accountUser.name : null}
+        canShare={canJoinWithCode}
         onOpenGuide={setOpenGuide}
         onOpenPanel={setCornerPanel}
         openGuide={openGuide}
@@ -2788,6 +2789,7 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
         />
         <AppWatermark
           accountLabel={accountUser ? accountUser.display_name ?? accountUser.name : null}
+          canShare={canJoinWithCode}
           onOpenGuide={setOpenGuide}
           onOpenPanel={setCornerPanel}
           openGuide={openGuide}
@@ -2889,6 +2891,7 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
           analysisTaskItems={analysisTaskItems}
           appError={appError}
           onDismissError={() => setAppError('')}
+          canShare={canJoinWithCode}
           bulkDeletePending={bulkDeletePending}
           bulkExportPending={bulkExportPending}
           candidateSimilarityLinks={candidateSimilarityLinks}

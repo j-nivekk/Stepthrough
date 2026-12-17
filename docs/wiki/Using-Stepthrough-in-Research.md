@@ -41,12 +41,14 @@ When you run Stepthrough yourself, everything stays in its own data storage: the
 `stepthrough_data` volume with Docker. Deleting a project in the app deletes its recordings, screenshots and
 exports from there (but not copies you downloaded).
 
-On a shared Stepthrough server, your recordings are stored on that server. Your projects are visible only to you
-and to the server's administrators. Your account may have a deletion date: from then on, the account and your
-projects are deleted from the server, and you see a notice in the month before, so download your exports in
-time. On a visitor account, each project is deleted a few days after it was made (see
-[Shared and visitor accounts](Shared-and-Visitor-Accounts.md#visitor-accounts)). Ask the people who run the server
-how long recordings are kept, and do not upload recordings that show other people without their consent.
+On a shared Stepthrough server, your recordings are stored on that server. Your projects are visible only to
+you, to the people you [share them with](Sharing-a-Project.md) and to the server's administrators. Everyone in a
+shared project sees its recordings and can download them, so share one only with people who may see them. Your
+account may have a deletion date: from then on, the account and your projects are deleted from the server (a
+project you share passes to someone else in it), and you see a notice in the month before, so download your
+exports in time. On a visitor account, each project is deleted a few days after it was made (see
+[Shared and visitor accounts](Shared-and-Visitor-Accounts.md#visitor-accounts)). Ask the people who run the server how long
+recordings are kept, and do not upload recordings that show other people without their consent.
 
 A server also keeps a record of how Stepthrough is used, for the people who teach with it: when people are in the
 app and on which page, what they do (such as uploading, analysing, deciding on steps, correcting the pathway and

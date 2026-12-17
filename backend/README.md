@@ -96,11 +96,12 @@ screen of its own) or the id of another step of the run that shows the same scre
 reviewer's choice, a revisit, what the engine found (or, in older runs, a pop-up closing or a label that stays on
 the screen).
 
-`POST /runs/{id}/pathway/merge` takes `source_candidate_id`, `target_candidate_id` and `detail` (`screens`
-by default). It moves every member of the source box to the target together, including rejected members,
-so accepting one later preserves the merge. Both candidates must belong to that run, and the caller must
-be a project owner. It answers `{"changed": [...]}`, the steps it linked, so a browser can take the merge back
-step by step (the pathway's undo, which is each browser's own and leaves steps someone else changed since).
+`POST /runs/{id}/pathway/merge` takes `source_candidate_id`, `target_candidate_id` and `detail` (`screens` by
+default). It moves every member of the source box to the target together, including rejected members, so
+accepting one later preserves the merge. Both candidates must belong to that run, and the caller must be an
+owner or editor of the project. It answers `{"changed": [...]}`, the steps it linked, so a browser can take the
+merge back step by step (the pathway's undo, which is each browser's own and leaves steps someone else changed
+since).
 
 Where a box is drawn is the reviewer's say too, on a step (`PATCH /candidates/{id}`): `pathway_row` is `auto`,
 `continue` (on the row of the box it was reached from) or `below` (on a row of its own). The box's first step with
@@ -178,7 +179,7 @@ pairs) and the row choice (`pathway_row`). Steps of the source run that were add
 added again at the same moment. The phases come along when the target has none of its own (`phases`: true).
 The answer counts what was filled in (`decisions`, `titles`, `notes`, `screen_choices`), the steps added again
 (`added_manual`), and `unmatched`: reviewed steps of the source run without a match, whose review stays there.
-The caller must be an owner of both runs' project.
+The caller must be an owner or editor of both runs' project.
 
 ## How long it takes
 
@@ -214,16 +215,16 @@ Run the API with a single worker process: run progress, cancel requests and the 
 memory. The database uses SQLite's write-ahead log; copy it with `python -m app.backup` (SQLite's backup API)
 rather than copying the file. For the Docker image, see [`DEPLOY.md`](../DEPLOY.md).
 
-Not yet in place for a shared server: a page for sharing projects (see below), and analysis in a separate worker
-that survives restarts.
+Not yet in place for a shared server: analysis in a separate worker that survives restarts.
 
 ## Accounts
 
-Each project has members (`project_members`): a user, or everyone with a tag (`tag:<name>`), as an owner (may
-change it) or a viewer (may only look). Recordings, runs, steps and exports follow their project, and every
-endpoint checks the role. People who may not open a project get the same 404 as for one that does not exist.
-Users with the `admin` tag may open every project, though their project list shows only their own. Sharing a
-project with other people or a tag works in the data model but has no page yet.
+Each project has members (`project_members`): a user, or everyone with a tag (`tag:<name>`), as an owner, an editor (may
+change everything in it, but not delete it or say who is in it) or a viewer (may only look). Recordings, runs, steps and
+exports follow their project, and every endpoint checks the role. People who may not open a project get the same 404 as
+for one that does not exist. Users with the `admin` tag may open every project, though their project list shows only
+their own. People join as editors (see [Sharing projects](#sharing-projects)); viewers and tags work in the data model
+but have no page yet.
 
 Settings saved for new runs (`saved_run_settings`) belong to the person who saved them: their own defaults, and
 theirs for any project they may open, as a viewer too. They are deleted with the account or the project; resetting
@@ -264,7 +265,8 @@ With `STEPTHROUGH_AUTH=password` people log in with a name and a password:
   added, so a client cannot choose it.
 - **Deletion dates.** From an account's `delete_after` date, the account and the projects only it owns are
   deleted (the server checks every hour, and `python -m app.users expire` does it at once). In the month before,
-  its owner sees a notice. Deleting an account by hand does the same; projects it shares as an owner stay.
+  its owner sees a notice. Deleting an account by hand does the same. A project it shares with another owner stays, and
+  one with editors goes to the editor who joined it first.
 - **Projects from before logins** belong to `local`, which cannot log in. An administrator takes them over on
   the admin panel or with `python -m app.users transfer local NAME`.
 
@@ -274,6 +276,27 @@ In both modes, requests that change something are refused when the browser says 
 `frame-ancestors`). On a server (`STEPTHROUGH_DEPLOYMENT=server`) the API description (`/docs`, `/openapi.json`)
 is switched off, and `/health` gives its details (folders, library versions) only to administrators. A database
 reset deletes projects but keeps accounts.
+
+## Sharing projects
+
+With logins, people with accounts of their own work in one project (`app/sharing.py`). Shared and visitor accounts get a
+403, and a server without logins answers 400.
+
+- **Codes.** An owner makes a code of eight characters with `PUT /projects/{id}/sharing/invite` (`expires_in_hours`: 1,
+  24, 168 or 720), which replaces the one before, and ends it with `DELETE`. A project has one code at a time
+  (`project_invites`). It works for any number of people until it expires, but never longer than the account of
+  the owner who made it, and not once that person is switched off or no longer an owner. It ends when someone is taken
+  out of the project.
+- **Joining.** `POST /invites/look` tells what a code leads to, and `POST /invites/join` makes the person an editor. The
+  link is `<address>/#join=<code>`, so the code stays out of the server's logs. Within 15 minutes, further attempts are
+  refused after 10 wrong codes from one account or 1000 from one address.
+- **Members.** `GET /projects/{id}/sharing` lists who is in a project, with the open code for owners. Owners change a role
+  with `PATCH /projects/{id}/sharing/members/{member}` and take people out with `DELETE`, which is also how anyone
+  leaves. A project always keeps an owner.
+- **Names.** The others see an account's display name, or else the name it logs in with. `PATCH /me` changes one's own.
+
+Changes by other accounts show after a reload, not live; text is protected as under [Shared accounts](#shared-accounts),
+**Conflicts**. `tests/test_sharing.py` covers this.
 
 ## Server settings and compression
 
@@ -356,9 +379,9 @@ one server process:
   than interleave, so that renumbering the steps cannot write back a decision made meanwhile. One waiting longer
   than 30 seconds gets a 409. `POST /runs/{id}/candidates/status` sets the status of several steps in one change.
 - **Conflicts.** `PATCH /candidates/{id}` takes `previous_title` and `previous_notes`, and `PATCH /projects/{id}`
-  and `PATCH /recordings/{id}` take `previous_name` and `previous_filename`: in a shared account a change made from
-  text that someone else has changed since is refused (409) instead of written over theirs. Decisions and screen
-  choices are simply the latest.
+  and `PATCH /recordings/{id}` take `previous_name` and `previous_filename`: in a shared account, or a project with
+  several members, a change made from text that someone else has changed since is refused (409) instead of written
+  over theirs. Decisions and screen choices are simply the latest.
 - **Passwords.** `POST /me/password` is refused (403) for a shared account, since it logs out the other browsers;
   an administrator gives the account a new link instead.
 - **Exports** of a shared account are all kept (`export_bundles.retained`) for ten minutes, even when a newer

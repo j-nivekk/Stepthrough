@@ -35,6 +35,7 @@ on that computer. Nothing is uploaded anywhere.
 - [Server deployment (Docker)](Server-Deployment-Docker.md) — Docker Compose, nginx/HTTPS, upgrades, backups and server-side OCR
 - [Server deployment (without Docker)](Server-Deployment-Without-Docker.md) — running from source with `systemd`, upgrading and how it compares to Docker
 - [Managing accounts](Managing-Accounts.md) — admin panel, CSV bulk import, password links, server settings, progress, usage and traffic reports
+- [Signing in with 4CAT accounts](Signing-In-with-4CAT-Accounts.md) — letting people log in with the name and password they use for 4CAT
 
 ### Reference & evaluation
 

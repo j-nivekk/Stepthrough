@@ -26,8 +26,8 @@ Anyone with the code and an account on the server can join, so choose a short ti
 ## Joining
 
 Open the link, or click **or join with a code…** on the list of projects and type the code: capitals, dash and spaces do
-not matter. You see which project it is and who invited you before you join. If you are not logged in yet, the link asks
-you to log in first.
+not matter. `/join` does the same. You see which project it is and who invited you before you join. If you are not logged
+in yet, the link asks you to log in first.
 
 ## Your name
 

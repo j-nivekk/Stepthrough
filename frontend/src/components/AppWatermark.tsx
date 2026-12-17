@@ -17,6 +17,8 @@ export type CornerPanel = 'account' | 'settings' | 'about';
 interface AppWatermarkProps {
   /** Who is logged in, as a button that opens the account panel; left out when the app has no logins. */
   accountLabel?: string | null;
+  /** Whether this account can share projects and join them, for the tour of what's new. */
+  canShare?: boolean;
   /** Left out where settings make no sense yet (the login page). */
   withSettings?: boolean;
   /** Which corner panel is open, kept by the page so that opening one closes the others. Without it (the login
@@ -30,6 +32,7 @@ interface AppWatermarkProps {
 
 export function AppWatermark({
   accountLabel,
+  canShare = false,
   withSettings = false,
   openPanel,
   onOpenPanel,
@@ -229,7 +232,7 @@ export function AppWatermark({
       ) : null}
       {guide === 'demo' ? <HowItWorksDemo onClose={() => setGuide(null)} /> : null}
       {guide === 'pathways' ? <PathwayTutorial onClose={() => setGuide(null)} /> : null}
-      {guide === 'whats-new' ? <WhatsNewTour onClose={() => setGuide(null)} /> : null}
+      {guide === 'whats-new' ? <WhatsNewTour canShare={canShare} onClose={() => setGuide(null)} /> : null}
     </div>
   );
 }

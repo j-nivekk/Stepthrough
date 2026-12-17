@@ -65,8 +65,10 @@ The changes are kept in the database and outlast restarts; each says when it dif
   projects: videos, analysed, reviewed (no undecided steps), described (every accepted step has a title or notes),
   pathway figure and exported, with the date each was reached, the share done where it is not, and the accounts that
   need a look (not started, no change for a week, or a failed analysis not run again). Whether the pathway figure
-  counts toward done is a switch, for courses that do not ask for one. It is read from the projects themselves, so it
-  covers a whole course whatever the keeping time, and can be downloaded as CSV.
+  counts toward done is a switch, for courses that do not ask for one. A [shared project](Sharing-a-Project.md)
+  counts for its owners only, so someone who joined one and has no project of their own shows as not started. It is
+  read from the projects themselves, so it covers a whole course whatever the keeping time, and can be downloaded as
+  CSV.
 - **Usage.** Under **usage** in the admin panel, administrators see how Stepthrough is used, for today, the last 7 or
   14 days, 4 or 8 weeks, everything kept, or any dates, in their own time zone: how many people are in the app at each
   hour of the day and on each day, logins, analyses (how long they took and waited), decisions, pathway corrections,

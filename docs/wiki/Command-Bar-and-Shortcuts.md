@@ -180,11 +180,13 @@ Several verbs also accept shorter or alternative verb words: `/go`, `/goto` or `
 | `/rename run` | - | `‹name›` or `‹run› to ‹name›` | rename the open run, or another run of this video | analysis page (with runs) |
 | `/rename video` | - | `‹name›` or `‹video› to ‹name›` | rename the selected video, or another video in the project | analysis page |
 | `/rename project` | - | `‹name›` or `‹project› to ‹name›` | rename the open project, or another project | everywhere (with projects) |
+| `/share project` | - | `[‹project name›]` | share a project, or see who is in it (omit for the open project); see [Sharing a project](Sharing-a-Project.md) | everywhere (on a server with logins, with a project to share) |
+| `/join` | - | `[‹pairing code›]` | join a shared project with its pairing code or link (omit to type it on a page of its own) | everywhere (on a server with logins) |
 | `/duplicate run` | - | `[‹run›]` | duplicate a finished run along with its review (omit for the open run) | analysis page (finished run) |
 | `/delete phase` | - | `[‹phase›]` | remove a phase from the pathway (omit for the phase of the selected box) | pathway (with accepted steps) |
 | `/delete run` | - | `[‹run, selected or all›]` | delete the open run, a named run, the `selected` runs, or `all` runs of this video (also `/delete task`; asks first) | analysis page (with runs) |
 | `/delete video` | - | `[‹video name›]` | delete a video and its runs (also `/delete recording`; omit for the selected video; asks first) | analysis page |
-| `/delete project` | - | `[‹project name›]` | delete a project with its videos and runs (omit for the open project; asks first) | everywhere (with projects) |
+| `/delete project` | - | `[‹project name›]` | delete a project with its videos and runs (omit for the open project; asks first) | everywhere (with projects of your own) |
 | `/undo` | - | - | undo the last change in the pathway | pathway |
 
 ### Settings and help

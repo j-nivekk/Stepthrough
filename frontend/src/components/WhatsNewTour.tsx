@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom';
 
 /** The version whose changes the tour shows: it opens once per browser for each. */
-export const WHATS_NEW_VERSION = '1.5.9';
+export const WHATS_NEW_VERSION = '1.5.11';
 const SEEN_KEY = 'stepthrough.whats-new';
 
 /** Whether to open the tour by itself: for someone who saw the tour of an earlier version, so knew the app before.
@@ -29,6 +29,8 @@ interface Stop {
   text: ReactNode;
   /** What the stop points at, on the pathway; nothing found, the note shows in the middle of the window. */
   find: () => Element[];
+  /** Only for someone who can share projects and join them. */
+  sharing?: boolean;
 }
 
 const all = (selector: string) => [...document.querySelectorAll(selector)];
@@ -42,9 +44,47 @@ const first = (...selectors: string[]) => {
   return [];
 };
 
-// 1.5.7, 1.5.8 and 1.5.9 came out within a day of each other, so few people saw the earlier tours: their stops stay,
-// behind those of 1.5.9 (the first three). Together they cover what changed since 1.5.1.
+// 1.5.7 to 1.5.11 came out within days of each other, so few people saw the earlier tours: their stops stay, behind
+// those of 1.5.11 (the first three). Together they cover what changed since 1.5.1.
 const STOPS: Stop[] = [
+  {
+    title: 'work in a project together',
+    sharing: true,
+    text: (
+      <>
+        <b>share project…</b>, under <b>projects</b> or in a project&apos;s <b>⋯</b> menu, shows a pairing code and a
+        link. whoever has an account on this server joins with it, and works in the project from their own account. a
+        small sign with two people marks a shared project. reload the page to see what the others changed.
+      </>
+    ),
+    find: () => first('[data-menubar-projects]', '.app-menubar-left'),
+  },
+  {
+    title: 'new project and import pages',
+    text: (
+      <>
+        the list of projects has a column of its own, with everything to start with beside it, and <b>import</b> and{' '}
+        <b>⋯</b> are always in view. the import page lists the videos together, with long names in full and a thin line
+        that shows how far each upload is.
+      </>
+    ),
+    find: () => first('.app-menubar-nav', '.app-menubar-left'),
+  },
+  {
+    title: 'see what a run is doing',
+    text: (
+      <>
+        under <b>tasks</b> in the <b>workspace</b>, four small lights beside a run show the work at hand: preparing the
+        video, looking for still screens, taking the screenshots and comparing them. amber means that the run waits for
+        its turn, and red shows where it failed.
+      </>
+    ),
+    // what is in the column, as the column itself reaches the edge of the window; folded away, the way to it
+    find: () => {
+      const tasks = all('.analysis-setup:not(.is-folded) #analysis-tasks > *');
+      return tasks.length ? tasks : one('.analysis-layout-switch');
+    },
+  },
   {
     title: 'tags in the pathway',
     text: (
@@ -183,18 +223,19 @@ function around(elements: Element[]): Rect | null {
 /**
  * What changed, shown in place: each stop lights up one control, with the rest of the page dimmed, and says what it
  * does now. Next, back and skip (or the arrow keys and Escape); the page cannot be used meanwhile. Opened by itself
- * once per browser for each version, where the changes are (for 1.5.9 the steps of a finished run: AnalysisScreen),
+ * once per browser for each version, where the changes are (for 1.5.11 the steps of a finished run: AnalysisScreen),
  * and from about at any time. Without them on the page, the notes are shown in the middle of the window, with a word
- * to open them.
+ * to open them. Without `canShare` (a server without logins, a shared or visitor account), it leaves sharing out.
  */
-export function WhatsNewTour({ onClose }: { onClose: () => void }) {
+export function WhatsNewTour({ canShare, onClose }: { canShare: boolean; onClose: () => void }) {
+  const [stops] = useState(() => STOPS.filter((entry) => canShare || !entry.sharing));
   const [index, setIndex] = useState(0);
   const [spot, setSpot] = useState<Rect | null>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const noteRef = useRef<HTMLDivElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
-  const stop = STOPS[index];
-  const last = index === STOPS.length - 1;
+  const stop = stops[index];
+  const last = index === stops.length - 1;
 
   const close = useCallback(() => {
     markWhatsNewSeen();
@@ -308,7 +349,7 @@ export function WhatsNewTour({ onClose }: { onClose: () => void }) {
         style={place ? { left: place.left, top: place.top } : { visibility: 'hidden' }}
       >
         <span className="whats-new-kicker">
-          what's new in {WHATS_NEW_VERSION}, {index + 1} of {STOPS.length}
+          what's new in {WHATS_NEW_VERSION}, {index + 1} of {stops.length}
         </span>
         <p className="whats-new-title">{stop.title}</p>
         <p className="whats-new-text">{stop.text}</p>

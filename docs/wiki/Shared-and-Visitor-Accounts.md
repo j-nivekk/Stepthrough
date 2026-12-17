@@ -2,6 +2,9 @@ On a multi-user Stepthrough server, administrators can tag accounts as `shared` 
 together) or `visitor` (for temporary workshop or guest access). See [Managing accounts](Managing-Accounts.md) for
 how administrators configure these tags and limits.
 
+People who each have an account of their own do not need these: they can work in one project with a pairing code (see
+[Sharing a project](Sharing-a-Project.md)). Shared and visitor accounts cannot share or join projects that way.
+
 ## Working under a shared account
 
 An administrator can give a regular account the `shared` tag, for a group that works under one login: up to

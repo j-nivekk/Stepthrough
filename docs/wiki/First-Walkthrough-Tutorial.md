@@ -9,7 +9,9 @@ app: a project keeps its recordings, runs and preferred settings together.
 
 To come back to a project later, pick it from the list: a project with videos opens on the analysis page, and an
 empty one on the import page. Beside each project, **import** adds videos, and **⋯** opens a menu to rename, download
-(the whole project as one file, see [The project file](Exports-and-Project-Files.md#the-project-file)) or delete it.
+(the whole project as one file, see [The project file](Exports-and-Project-Files.md#the-project-file)) or delete it. On a
+server with accounts, it also has **share project…**, to work in the project with others (see
+[Sharing a project](Sharing-a-Project.md)).
 
 ## Step 2: import the recording
 
