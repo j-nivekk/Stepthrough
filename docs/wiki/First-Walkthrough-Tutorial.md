@@ -7,6 +7,10 @@ explains how to record.
 On the start screen, type a name under **create a project** and press **enter**. Use one project per study or
 app: a project keeps its recordings, runs and preferred settings together.
 
+![The start screen: the list of projects on the left, and on the right the field to create a project, outlined](images/tutorial-start.png)
+
+*The start screen: name a new project under **create a project**, or pick one from the list.*
+
 To come back to a project later, pick it from the list: a project with videos opens on the analysis page, and an
 empty one on the import page. Beside each project, **import** adds videos, and **⋯** opens a menu to rename, download
 (the whole project as one file, see [The project file](Exports-and-Project-Files.md#the-project-file)) or delete it. On a
@@ -37,6 +41,10 @@ The analysis screen has three columns: **videos**, **parameters** and **tasks**.
    you recorded. Leave everything else as it is for your first run. **show hints** explains each setting.
 3. Press **run analysis**.
 
+![The analysis page with its videos, parameters and tasks columns; recording type and the run analysis button are outlined](images/tutorial-analysis.png)
+
+*The analysis page: set **recording type** to match the device you recorded, then press **run analysis**.*
+
 The run appears under **tasks** and shows its progress. A recording of a few minutes usually takes seconds. The
 first run on a new recording can take longer, because it also waits for the working copy.
 
@@ -50,6 +58,10 @@ When the run is done, click its name under **tasks** and scroll down to its step
 mode so the steps have the full page (switch back to **workspace** in the top bar whenever you need the videos,
 parameters or tasks). Below the timeline, each step is shown as a card with its screenshot, time and label, and with
 buttons to decide on it.
+
+![Step cards of a run halfway through its review, some accepted, some rejected and some pending; one card's accept, reject and reset buttons and its annotate link are outlined](images/tutorial-review.png)
+
+*Reviewing a run: ✓ accepts a step, ✕ rejects it, and **annotate** gives it a title and notes.*
 
 For each step, ask yourself:
 
@@ -79,6 +91,10 @@ The automatic steps are a starting point. Your own judgement decides what the wa
 
 Press **export** above the steps, check that **accepted steps** is selected (and adjust what to include if you want a smaller zip, such as **tables only**), and press **export zip**. You get a zip file with `steps.csv`, `columns.csv` explaining every column, `README.txt`, the screenshots, pathway tables (`screens.csv`, `moves.csv`, `phases.csv`), and `steps.json` with everything about the run (see
 [Exports and project files](Exports-and-Project-Files.md)).
+
+![The export panel open under the export button: a file name, accepted steps chosen, the parts to include, and the export zip button, outlined](images/tutorial-export.png)
+
+*The export panel: **accepted steps**, what to include, and **export zip**.*
 
 ## Questions to reflect on
 

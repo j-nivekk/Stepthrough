@@ -3,7 +3,9 @@
 #
 # Keeping the Markdown sources in the main repository keeps Zenodo archival snapshots complete and lets documentation
 # updates land in the same commits as code changes. Relative `.md` links between wiki pages work locally and in the
-# repo browser, and are rewritten to GitHub Wiki page links when synced.
+# repo browser, and are rewritten to GitHub Wiki page links when synced. Screenshots in docs/wiki/images/ are mirrored
+# to images/ in the wiki repository; pages link them as `images/<name>.png` (`.webp` for the animations), which works
+# locally and in the repo browser, and is pointed at the wiki repository's copy when synced.
 
 name: Sync wiki
 
@@ -41,11 +43,13 @@ jobs:
         run: |
           python3 - <<'PY'
           import re
+          import shutil
           from pathlib import Path
 
           repo = "${{ github.repository }}"
           blob_base = f"https://github.com/{repo}/blob/main"
           tree_base = f"https://github.com/{repo}/tree/main"
+          image_base = f"https://raw.githubusercontent.com/wiki/{repo}"
           wiki_src = Path("docs/wiki")
           wiki_dst = Path("wiki-repo")
 
@@ -80,6 +84,10 @@ jobs:
                   if target.startswith(("http://", "https://", "mailto:", "#")):
                       return match.group(0)
                   path_part, sep, frag = target.partition("#")
+                  if path_part.startswith("images/"):
+                      # The wiki's Home is served at /wiki, without a page name, where a relative link would miss
+                      # the images folder: point at the wiki repository's own copy instead.
+                      return f"]({image_base}/{path_part}{sep}{frag})"
                   if path_part.endswith(".md"):
                       stem = Path(path_part).stem
                       if stem in page_names:
@@ -99,6 +107,28 @@ jobs:
           for existing in wiki_dst.glob("*.md"):
               if existing.name not in desired:
                   existing.unlink()
+
+          # Screenshots: docs/wiki/images/ is mirrored to images/ in the wiki repository, and images the source
+          # no longer has are removed there, like stale pages.
+          image_src = wiki_src / "images"
+          image_dst = wiki_dst / "images"
+          wanted_images = set()
+          if image_src.is_dir():
+              for src in sorted(image_src.rglob("*")):
+                  if not src.is_file() or src.name.startswith("."):
+                      continue
+                  rel = src.relative_to(image_src)
+                  wanted_images.add(rel)
+                  (image_dst / rel).parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copyfile(src, image_dst / rel)
+          if image_dst.is_dir():
+              for existing in sorted(image_dst.rglob("*"), reverse=True):
+                  if existing.is_file() and existing.relative_to(image_dst) not in wanted_images:
+                      existing.unlink()
+                  elif existing.is_dir() and not any(existing.iterdir()):
+                      existing.rmdir()
+              if not any(image_dst.iterdir()):
+                  image_dst.rmdir()
           PY
 
       - name: Commit and push wiki changes

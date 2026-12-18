@@ -15,6 +15,10 @@ it.
 
 ## How to read a pathway
 
+![The pathway of a recording of everyday use: eight screens as boxes with screenshots, numbered arrows between them, a pop-up in a dashed frame, a dashed arrow back to an earlier screen, and the legend below](images/pathway-read.png)
+
+*A pathway: a box for each screen, numbered arrows for the moves, dashed arrows for returns, and a legend below.*
+
 - The journey begins at **start**, the opening screen. A step is a change of the screen, and nothing led to this one,
   so it is not counted as a step: the first step is the change that leaves it. If you reject the opening screen, or
   it is turned off in the settings, there is no start, and the journey begins at step 1.
@@ -84,6 +88,10 @@ screen it was reached from or **on a row below**, and **return to**. Without a s
 from a screen goes next to it and the others go below; use it to keep the main way through on one line and put detours
 underneath. The screens and the moves stay the same.
 
+![A box selected in the pathway, with its toolbox above it (title, pop-up, stacking, phase) and the stacking menu open, listing the screens it can be stacked onto](images/pathway-correct.png)
+
+*A box selected: its toolbox, with **stacking…** open to put it on another screen.*
+
 The two most common corrections can also be dragged:
 
 - **drag a box onto another box** to stack it there: all its steps move together, for two boxes that show one
@@ -127,6 +135,10 @@ open where it breaks and says "continued" where it picks up. The export gives ev
 `steps.csv` and `steps.json`, and `pathway.json` lists the phases with their steps, screens and duration, so a
 sentence such as "signing up took 14 steps on 9 screens" can be counted and checked. A phase runs from the moment
 of its first step up to the step after its last, so a step you add by hand in between belongs to it.
+
+![The first row of a corrected pathway with two phase brackets above the screens: Check alerts, 6 steps on 3 screens, 0:16, and Guided sessions, 4 steps on 4 screens, 0:14](images/pathway-phases.png)
+
+*Two phases, each a bracket over the screens it reaches first, with how many steps it took on how many screens.*
 
 ## Optional detours
 

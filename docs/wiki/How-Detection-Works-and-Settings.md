@@ -83,6 +83,10 @@ settings for a short explanation of each one.
 | **pixel threshold** (advanced) | how much a pixel must change, compared with the flicker measured in the recording | raise it for very grainy recordings |
 | **analysis rate** (advanced) | how many frames per second are compared | rarely; lower is faster |
 
+![Animation: under ignore areas, a frame of a phone recording shows the Explore screen with a Recommended today banner; the pointer drags a box over the banner, and the box stays, selected, with handles at its corners and edges, while the line below changes to say how to move or resize it](images/settings-ignore-area.webp)
+
+*An ignore area over a banner that changes by itself: click **draw…** beside **ignore areas**, then drag on the frame.*
+
 ### Saving and sharing settings
 
 **presets**, above the settings on the left, opens a menu for saving and sharing parameters:

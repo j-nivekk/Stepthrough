@@ -46,6 +46,10 @@ While the video plays, the card of the step on screen is outlined, so you can se
 | say that someone went back to an earlier screen where no step shows it | right-click the step they went back after, **return to** (see [Pathways](Pathways.md)) |
 | say which screen a step shows in the pathway | **stacking** under **annotate** on a card, on the active step in the list, or in the gallery inspector |
 
+![The gallery view: one step large in the middle with its decision buttons, its title, notes, stacking and phase on the right, and all steps as thumbnails in a strip below](images/reviewing-gallery.png)
+
+*The **gallery** view: one step at a time, with its details beside it and the other steps below.*
+
 The menu of one step decides on it, plays it, opens its screenshot, its details and detection scores (**details...**) or its notes, and says where it goes in the pathway:
 **stacking**, **a pop-up**, **phase**, **return to**. **tags...** opens its tags. The menu of several selected steps (it says how many) has the same for all of them
 at once. **accept 3 of 5** changes the three that are not accepted yet. **stacking** makes them **all the same** screen as
@@ -68,6 +72,10 @@ always stays visible). The step's status, candidate number, pathway screen and d
 Notes are free text. To describe every step on the same points, such as the type of post, the relation to whoever posted
 it, or a gesture that keeps coming back, give the project a **coding scheme**. It has **dimensions** (the points), and
 each dimension has **tags** (what a step can be on that point). In the export, every dimension is a column of its own.
+
+![Accepted step cards with tags such as form, choice, consent and default on below their notes; the coding scheme link above the steps and one card's tags are outlined](images/reviewing-tags.png)
+
+*Steps tagged with a coding scheme of two dimensions, screen type and design pattern; **coding scheme** above the steps opens it.*
 
 Click **coding scheme** above the steps to make or change it:
 
@@ -93,6 +101,10 @@ to give it or take it away; the list stays open for the next. A tag that does no
 too, to the dimension you choose. To tag many steps at once, select them and press `t` or click **tags...** beside
 **reset**. A tag that only some of them have is marked as such: one click gives it to all of them, another takes it off all.
 
+![Animation: on the card of step 5, which has the tag consent, the pointer clicks the + after it; in the list that opens it types def, so that only default on is left under design pattern, and presses Enter; default on joins consent on the card](images/reviewing-tag-a-step.webp)
+
+*Tagging a step: **tags** on its card (**+** once it has one), a few letters to find the tag, then `Enter`.*
+
 Tagging leaves the decision on a step as it is, and you can tag steps that are not accepted. The export has the accepted
 steps unless you choose **all steps**. Once the project has at least one dimension, you can download the codebook as a CSV
 at any time with **download codebook** in the coding scheme window, from a run's **export** submenu (the codebook of that
@@ -114,13 +126,17 @@ be coded in different ways. A run's export has the tags of its own scheme only.
   **coding scheme**. Click it, choose another scheme and click **switch**. The tags the run has in the old scheme stay
   with it, out of sight: they are not in its export, and they come back when you switch back. **bring over tags with
   the same names** also gives the steps the tags of the new scheme whose dimension and tag have the same names as theirs,
-  ignoring letter case; it is ticked when there are any.
+  ignoring letter case; it starts ticked when every tag the run has finds one.
 - **Tags out of sight:** a small dot beside the scheme's name says that steps of the run keep tags in another scheme.
   The menu says which, and **delete the tags kept in '…'…** deletes them.
 - **Renaming and deleting:** double-click a scheme's name at the top of the window to rename it. **delete** beside it
   deletes the scheme with its dimensions and tags, once no run uses it: switch those runs to another scheme first.
 - **Stripes:** each scheme has a stripe of colour, with a band for each dimension and a bar for each tag. A dimension's
   colour comes from its name, so a dimension has the same colour in every scheme of the project that has it.
+
+![Animation: the pointer clicks Coding scheme above the steps, and the menu lists Coding scheme, in use, and Dark patterns; pointing at Dark patterns turns the stripe in the slot to it; a click on it asks the question, the pointer ticks bring over tags with the same names and clicks switch; the slot now shows Dark patterns with a small dot, and of the tags on the steps only those of design pattern, such as button waits, come back](images/reviewing-switch-scheme.webp)
+
+*Switching a run to another scheme, with the tags whose names match brought over; the others stay with the old scheme.*
 
 Carrying the review over from one run to another brings tags only within the scheme of the new run. To put runs coded
 with different schemes in one table, stack their `step_tags.csv` files (see [Exports and project
