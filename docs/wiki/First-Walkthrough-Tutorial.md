@@ -25,6 +25,10 @@ then **uploaded**. **cancel** stops a video that is still on its way, and **retr
 failed. Press **done** to go to the analysis; videos still uploading carry on and appear in the videos column when
 they are in. Keep the page open until then.
 
+![The import page of the project Example walkthrough: Pebble: the grey drop area for videos or a project file, and below it the two videos, each marked uploaded, with rename and delete](images/tutorial-import.png)
+
+*The import page: drop the videos on the grey area; each says **uploaded** once it is in.*
+
 To delete a video, press **delete** beside it here, or point at it in the videos column of the analysis. Every run,
 screenshot and export made from it goes with it, so Stepthrough asks first.
 
@@ -51,6 +55,10 @@ first run on a new recording can take longer, because it also waits for the work
 Four small lights beside the run show what it is doing, from top to bottom: preparing the video, looking for still
 screens, taking the screenshots and comparing them. The one that flashes is the work at hand. A flashing amber light
 means that the run waits for its turn, and a red one shows where it failed.
+
+![Animation: under tasks, a new run #2 of the everyday use video goes from queued, ready in about 30 s, through 17% and 61% to 95%, ready in a few seconds, its four small lights flashing in turn and a thin green bar growing under it, until it shows how many of its steps are reviewed](images/tutorial-run-lights.webp)
+
+*A run at work: the lights show which part is running, the bar and **ready in about …** how far it has got.*
 
 ## Step 4: review the steps
 

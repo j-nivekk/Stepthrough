@@ -8,10 +8,18 @@ five minutes (**start the tutorial**); after that it is under **about** at the b
 pathways**. On a practice recording you fold steps into screens, follow the journey, find what the automatic
 grouping got wrong, correct it, and prepare the figure. Nothing in it changes your own runs.
 
+![The pathway tutorial, working with pathways, at lesson 1 of 7, a recording is a line; a pathway folds it: the lesson's text and a try it task on the left, the practice recording as a line of screenshots on the right, and the seven lessons along the bottom](images/pathway-tutorial.png)
+
+*The pathway tutorial: seven short lessons on a practice recording.*
+
 After an update, a short tour shows what changed, the first time you open the steps of a finished run: each stop lights
 up one control and says what it does. **skip** ends it, and it stays under **about** as **what's new in 1.5.11**. Used
 pathways before version 1.4? Correcting them works differently now (see below), and lesson 5 of the tutorial has you try
 it.
+
+![One stop of the what's new tour, tags in the pathway, in a box under the steps and pathway switch, which is lit up in orange; skip, back and next at the bottom](images/pathway-whats-new.png)
+
+*A stop of the tour: the control it is about is lit up.*
 
 ## How to read a pathway
 
@@ -53,6 +61,10 @@ Both kinds of boxes are screens; they differ in how readily two steps count as o
 journey as places: how many screens, in what order, and where people came back. Use **steps** to see every
 action on its own, such as each scroll through a feed, or to check what **screens** put together before you
 correct it.
+
+![The pathway of the everyday use video with view: steps chosen (outlined): every step has a box of its own, from Today through Explore and Settings to Settings, scrolled to Reminders and the Notifications permission pop-up](images/pathway-steps-view.png)
+
+*With **view: steps**, every step has a box of its own.*
 
 ## Correcting the pathway
 
@@ -104,6 +116,14 @@ A dotted outline shows where a drop would go, and the line above the chart says 
 be taken back with **⌘Z** (Ctrl+Z on Windows) or **undo** on that line. The undo is your own: in a shared account,
 each browser takes back only what it did, and a step someone else changed since stays as they left it.
 
+![Animation: the box of Screen 5, Explore, refreshed is dragged onto Screen 2, Explore; the line above the chart says let go to stack it there, and once it is dropped, that it is stacked, with undo; a click on undo puts it back](images/pathway-drag-stack.webp)
+
+*Dragging a box onto another to stack them, and **undo**.*
+
+![Animation: the step number 6 under Screen 5 is dragged across the chart; the line above it says let go to give step 6 a screen of its own, then, over Screen 3, Settings, let go to put step 6 there; dropped, the step joins that box, and undo puts it back](images/pathway-drag-step.webp)
+
+*Dragging one step's number onto another box.*
+
 Everything you change here is stored on the steps, exactly as if you had chosen it in the step list (**row** can only be
 chosen here).
 
@@ -118,6 +138,10 @@ optional detour. No step is added, so the count of steps stays the same. It also
 screen they went back to: there is no second arrow then, and the trip counts as a detour however long it was. **no
 return** takes it away again. In the step list, the step then says where it went, such as **then back to step 41**:
 click it to jump there. It can also be chosen there, by right-clicking the step.
+
+![Part of a pathway: from Guide: Desk Stretch, step 9 goes on to Why these picks?, and a dashed arrow marked back leads from there to the guide again, before step 10 goes on to Progress](images/pathway-return.png)
+
+*A return added by hand: a dashed arrow with **back** on it, and no step number.*
 
 ## Phases
 
@@ -135,6 +159,10 @@ open where it breaks and says "continued" where it picks up. The export gives ev
 `steps.csv` and `steps.json`, and `pathway.json` lists the phases with their steps, screens and duration, so a
 sentence such as "signing up took 14 steps on 9 screens" can be counted and checked. A phase runs from the moment
 of its first step up to the step after its last, so a step you add by hand in between belongs to it.
+
+![The phases panel open beside phases: 2 named above the chart: Check alerts, steps 1 to 6, Guided sessions, steps 7 to 10, and add a phase](images/pathway-phases-panel.png)
+
+*The **phases** panel: click a phase to change it, or **add a phase**.*
 
 ![The first row of a corrected pathway with two phase brackets above the screens: Check alerts, 6 steps on 3 screens, 0:16, and Guided sessions, 4 steps on 4 screens, 0:14](images/pathway-phases.png)
 
@@ -155,6 +183,10 @@ counts every step, `path_step` has the numbers without the detours, and `detour`
 added are in it as well: `returns_to_step_id` in `steps.csv` and `steps.json`, and in `pathway.json` `returns_to` on the
 step and a move with the `origin` `researcher`, which no step leads to.
 
+![The pathway of the everyday use video with display set to no notes, detours left out (outlined): above the chart, 4 steps on 5 screens, plus 6 in optional detours, the counts of the phases Check alerts and Guided sessions, and lettered numbers such as 1a for the steps of a detour](images/pathway-detours.png)
+
+*With **detours: left out**, the counts are those of the main way, and the steps of a detour have letters.*
+
 ## Tags in the pathway
 
 Once steps in the pathway have tags, the chart shows them under the screens, and so do the figures you save. You give
@@ -165,6 +197,10 @@ Under **display**, **tags** has the choice between the tag **with shorthand** (`
 read it, with the description of the tag. Dimensions without a shorthand show their tags alone either way. When tags of
 several dimensions are in use, each dimension has a switch of its own below, so that a figure can show the one it is
 about. Your choice is kept in this browser.
+
+![The display menu open over a pathway: notes under screens, in a key or off; tags under screens or off, with the dimensions screen type and design pattern; show times and title and legend; tags such as form, button waits, consent and default on stand under the screens](images/pathway-tags.png)
+
+*Tags under the screens, and the **display** menu that sets how they show.*
 
 ## Quick reference
 

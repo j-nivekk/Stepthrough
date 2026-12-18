@@ -32,6 +32,14 @@ Where two people could get in each other's way, Stepthrough shows it in orange w
 - **a video on its way in.** A video someone else is uploading appears on the import page and under **videos**
   with how far it is, and joins the list when it is in.
 
+![Animation: two step cards in the review of a shared account, the notes of step 1 open; an orange band with moving stripes appears on step 1, saying being edited in another browser, its title and notes turn striped and read-only, and the notes fill in a few words at a time as the other browser saves them, asks for consent twice: the second time only for partner offers; then the band goes](images/shared-editing.webp)
+
+*Another browser of the account writes the notes of a step: here they are read-only, and fill in as they are saved.*
+
+![The top of the review of pebble-1-registration.mp4 with an orange striped banner, busy: another browser is adding a step by hand to this task. it updates here as soon as that is done.](images/shared-busy.png)
+
+*The **busy** banner, while another browser changes the task as a whole.*
+
 A rename made from a name that someone else changed meanwhile is refused, with the new name in the message.
 
 Several people can code the same task at once. Tags are added and taken off one by one, so two people tagging the same
@@ -65,6 +73,10 @@ combination). Administrator accounts cannot have it either.
 - **Limits.** A video may be at most 500 MB, and an account may keep at most 2000 MB at once, videos and
   screenshots together, unless the administrators chose other limits. Both are checked when a video or a project
   file comes in, and the account panel shows them.
+
+![The analysis page of a visitor's project, Try-out, with the notice in the bottom left corner: this project is deleted in 2 days, on 21 dec, 17:58, and a download button](images/visitor-notice.png)
+
+*The notice on every page of a visitor's project, with **download** for the project file.*
 
 An administrator can keep a visitor's project a day longer, for example for a workshop that runs over, and a
 visitor account itself gets a deletion date (14 days on, unless the administrators chose otherwise) when it is

@@ -1,7 +1,15 @@
 Administrators look after accounts in the admin panel: open the menu with your name at the bottom right, then
 **admin panel**. Nobody can sign up on their own.
 
+![The admin panel at users: along the top projects, users, progress, usage, traffic and settings; add people on the left, and on the right the people of a made-up class, each with their full name, tags, password, projects, deletion date and when they were last seen](images/accounts-people.png)
+
+*The people on a server, in the admin panel.*
+
 ## People and passwords
+
+![Add people, for one person: name, tags and deleted on, the add button, and below it the invitation for noor, usable once, until 1 jan 2027, with the link to hand out, copy and done](images/accounts-add-one.png)
+
+*Adding one person: the link to give them appears below.*
 
 - **Adding people.** Type the name they will log in with, optionally with tags and a deletion date, and give them
   the link that appears. With the link they choose their own password; it works once, for 14 days.
@@ -59,6 +67,10 @@ and for everyone at once:
 
 The changes are kept in the database and outlast restarts; each says when it differs from the server's configuration.
 
+![The settings of the admin panel: under server, analyses at a time, text readers, threads for each reader, compression, keep usage for and spread live reloads over, each with a line on what it does; under visitors, how long their projects are kept, their largest upload, when their accounts go and how much each may keep, and the one visitor project, Try-out](images/accounts-settings.png)
+
+*The **settings** of a server: **server** on the left, **visitors** on the right.*
+
 ## Progress, usage, and traffic reports
 
 - **Progress.** Under **progress** in the admin panel, administrators see how far each account has got with its
@@ -90,6 +102,18 @@ The changes are kept in the database and outlast restarts; each says when it dif
   live updates, other data and the app's own files), and per account, administrators included, with what came before
   a login apart. It is kept as totals per hour, account and kind for as long as usage is kept, and can be downloaded as
   CSV.
+
+![The progress report of a made-up class: how many groups, how many are done, not started or need a look, a bar for each stage from videos to exported with how many groups reached it, and the same stages week by week](images/accounts-progress.png)
+
+*The **progress** report: how far each group has got, read from the projects.*
+
+![The usage report for the last 7 days: counts of people, logins, analyses, steps decided, pathway corrections, exports and the tutorial; column charts of the people in the app at each hour of the day and on each day; and the time in the app on each page](images/accounts-usage.png)
+
+*The **usage** report of a made-up week.*
+
+![The traffic report for the same week: how much was downloaded and uploaded, how many requests, the busiest hour and the share of each account; column charts by hour and by day, bars by kind, and a table of the accounts, largest first](images/accounts-traffic.png)
+
+*The **traffic** report: what went in and out of the server, by hour, day, kind and account.*
 
 ## Upgrading from a version without accounts
 

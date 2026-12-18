@@ -13,6 +13,10 @@ open run out, the **export** button has a small dot, and pointing at it tells wh
 too (for example, `exported accepted steps, without screenshots and text.`). An
 export is made from the task as it stands, so Stepthrough keeps only the latest of each task.
 
+![The export menu open under export, whose small orange dot is outlined: the file name, accepted steps, and what to include, with screenshots unticked; export zip at the bottom](images/exports-left-out.png)
+
+*With screenshots left out, **export** has a small dot.*
+
 You can also download two single files on request without replacing a run's latest export:
 
 - **codebook** (`‹project›-‹coding scheme›.csv`): from **download codebook** in the coding scheme window (the scheme
@@ -22,6 +26,10 @@ You can also download two single files on request without replacing a run's late
 - **pathway tables** (`‹recording›-pathway-tables.zip`, with `screens.csv`, `moves.csv`, `phases.csv`,
   `columns.csv` and `README.txt`): from **tables** beside **svg** and **png** in the pathway, a run's **export**
   submenu, or `/export pathway csv` (`/export csv`).
+
+![The ⋯ menu of a run under tasks with export open: accepted steps, all steps, codebook (none yet), pathway tables and choose...](images/exports-task-menu.png)
+
+*The **export** submenu of a run, with the two single files.*
 
 ### What is in the zip
 
@@ -116,6 +124,10 @@ click to choose it). It becomes a project again, under its own name, with every 
 when it is in: you can carry on reviewing, or analyse again with other settings. The same file can be brought in
 more than once. Who the project was shared with is not in the file. To add the videos of a project file to a
 project you are working in instead, drop the file on that project's import page, as you would a video.
+
+![The list of projects with the menu of Example walkthrough: Pebble open (open analysis, import videos, rename, download project and delete), and beside it, under start, or import a project... opened on a drop area for a .stepthrough.zip file](images/exports-project-file.png)
+
+***download project** in a project's menu, and **or import a project…** to bring one back.*
 
 Coding schemes are matched by name. When the project you add them to has a coding scheme of the same name, its
 dimensions and tags with the same names become one, and the others are added to it; a scheme it has no name for is

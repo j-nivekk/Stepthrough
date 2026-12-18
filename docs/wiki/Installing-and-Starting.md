@@ -16,6 +16,10 @@ does that for you: it finds the screens the person actually stopped on and gives
 
 To see this as an animation, open Stepthrough and choose **about → how it works** at the bottom right.
 
+![Animation: the how it works window at its screenshots stage; a phone is used, a chart shows how much its screen changes over time with the labelled stretches under it, and each time the screen settles a screenshot joins the row below](images/how-it-works.webp)
+
+*One stage of **how it works**: a screenshot for each step, taken just after the screen settles.*
+
 ## Key terms
 
 | term | meaning |
@@ -39,6 +43,14 @@ password, and go on to the [First walkthrough tutorial](First-Walkthrough-Tutori
 right opens your account: change your password or log out there. If you forget your password, ask them for a new
 link. A password needs at least 8 characters; very common ones, and ones containing your name, are refused. You
 stay logged in for up to 30 days, or until you have not used Stepthrough for a week.
+
+![The page a password link opens: choose a password for noor, with fields for the new password and again, a save button, and the rule of at least 8 characters and no common password](images/accounts-set-password.png)
+
+*The page the link opens: choose a password, then log in with your name and that password.*
+
+![The login page: log in to stepthrough, with fields for name and password, the log in button, and a note to ask an administrator for a new link](images/accounts-login.png)
+
+*Logging in to a server.*
 
 Otherwise, there are two ways to run Stepthrough on your own computer:
 

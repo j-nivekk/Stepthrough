@@ -13,6 +13,10 @@ Once an analysis finishes, click the run under **tasks** to review its steps.
 - **Back to the top:** Once you scroll down, an orange **↑ top** tab slides out beside the watermark at the bottom
   right to jump straight back to the top without scrolling or opening the [command bar](Command-Bar-and-Shortcuts.md).
 
+![The top of a run in review: the video's name and when it finished, steps and pathway, find text and export, the legend of labels over the coloured timeline, then all, pending, accepted and rejected, select all, back to step 5 (outlined), coding scheme, grid, list and gallery, and the size slider with fit](images/reviewing-toolbar.png)
+
+*The bar over the steps stays in sight as you scroll; **back to step N** goes to the step you were on.*
+
 ## The video preview
 
 Click **preview** next to a recording to open its video. The bar under the video shows every step as a pin,
@@ -21,6 +25,10 @@ frame back or forward (`,` and `.`), play and pause (space bar), change the spee
 **mark** a step by hand (`k`). The × at the top right closes the preview.
 
 While the video plays, the card of the step on screen is outlined, so you can see where you are.
+
+![The video preview of pebble-1-registration.mp4 on a dark background: the video, the bar under it with a pin for each step over the coloured stretches of the labels, and the buttons to jump, play, change the speed, background and size, with mark outlined](images/reviewing-preview.png)
+
+*The video preview: a pin for each step on its bar, and **mark** (`k`) to add a step where the video is.*
 
 ## Steps
 
@@ -50,12 +58,24 @@ While the video plays, the card of the step on screen is outlined, so you can se
 
 *The **gallery** view: one step at a time, with its details beside it and the other steps below.*
 
+![Animation: the pointer rests on the screenshot of candidate 3, and the screenshot plays the moment before it, a name being typed into the Create account form; the pointer moves on and the still screenshot comes back](images/reviewing-hover-clip.webp)
+
+*Resting the pointer on a screenshot plays the clip that led to it.*
+
+![Animation: the pointer ticks the boxes of candidates 4, 5 and 6; the bar above the steps counts how many are selected and offers accept, reject, reset and tags...; a click on accept turns the three cards green, as steps 2, 3 and 4](images/reviewing-select-accept.webp)
+
+*Ticking a few steps and accepting them at once.*
+
 The menu of one step decides on it, plays it, opens its screenshot, its details and detection scores (**details...**) or its notes, and says where it goes in the pathway:
 **stacking**, **a pop-up**, **phase**, **return to**. **tags...** opens its tags. The menu of several selected steps (it says how many) has the same for all of them
 at once. **accept 3 of 5** changes the three that are not accepted yet. **stacking** makes them **all the same** screen as
 the first of them, **each a new screen**, or **automatic** again. **phase** takes in every step from the first accepted one
 to the last, also those in between that are not selected, and **return to** is about the last accepted one. A right click
 on a step outside the selection is about that step only, and the selection stays. In a text field, and on text you selected, the browser's own menu opens, to copy and paste.
+
+![The menu of step 5 (screen 4, candidate 12), opened with a right click on its card: accept, ticked, reject, reset, play from here, edit notes, tags..., open screenshot, details..., stacking, a pop-up, phase, return to, show in pathway and select, with their keys](images/reviewing-step-menu.png)
+
+*The menu of a step, from a right click on it in any of the three views.*
 
 An accepted step has the number it has in the pathway and the export, **step 5**; a screenshot you have not accepted
 is a **candidate**, numbered in the order it was found. So rejecting a candidate leaves no gap: the steps after it
@@ -66,6 +86,10 @@ colour mark whether it is accepted, rejected or pending. Pointing at or selectin
 to the pathway (and, in the list, its **stacking** and **phase** controls on the active step; a stacking set by hand
 always stays visible). The step's status, candidate number, pathway screen and detection scores are together in
 **details...**, and written out in full in the gallery inspector.
+
+![The details of step 5 over its card: status accepted, candidate 12 and screen 4, then its detection scores, such as change, visual, text and motion, its type, its scrolling, the time before it and on screen, the regions that changed and its similarity](images/reviewing-step-details.png)
+
+*The **details...** of a step: where it stands in the run and the pathway, and the scores that made it a step.*
 
 ## Coding steps
 
@@ -88,6 +112,10 @@ Click **coding scheme** above the steps to make or change it:
   cell. A tag stays in its own dimension. Without a mouse, press `Tab` until the dots have the focus, then `↑` or `↓`.
 - **Renaming:** double-click a dimension or a tag, or click **rename** beside it. It stays on the steps that have it. Deleting one takes it off them, in every run of the
   project, and asks first when any step has it.
+
+![The coding scheme window: on the left the project's schemes, Coding scheme (used by this run) and Dark patterns, each with its stripe and how many dimensions and runs it has; on the right the dimensions screen type and design pattern, each with rename, shorthand, describe and the choice of several or one tag per step, and their tags with how many steps have them, the dots to drag them by and a field to add one](images/reviewing-scheme-window.png)
+
+*The coding scheme window, with the project's schemes and their stripes on the left.*
 
 The scheme belongs to the project, and every run in it uses it. Without one, the steps look as they did before. A
 project can also have [several coding schemes](#several-coding-schemes), each run using one of them.
@@ -162,6 +190,10 @@ happen; nothing changes until you confirm **import**.
 - **Rename in the editor, not in the file:** because matching is by name, renaming a dimension or tag in the CSV looks like a
   new item alongside the old one. Rename it in the coding scheme window instead so the steps that carry it keep it.
 
+![The check before importing codebook-example.csv: what will be added (a new dimension, pressure, with two tags, and a new tag, settings, in screen type), what will be filled in (descriptions and a shorthand), and one difference to choose, keep design pattern or use the file's Design pattern; cancel and import at the bottom](images/reviewing-codebook-check.png)
+
+*The check before **import**: nothing changes until you press it.*
+
 To start a codebook from scratch, click **download a template** in the import view (or run `/export template`) for a ready-to-edit
 CSV with example dimensions and tags:
 
@@ -191,6 +223,10 @@ to it in the tasks list shows two of them side by side: the settings that differ
 steps, and the screenshots of the steps only one of the runs found (or found at another moment). It starts with
 the newest run and the earlier one with the most accepted steps; pick other runs with the two lists at the top.
 
+![Comparing two runs of pebble-1-registration.mp4: run #1 and run #2 chosen at the top, the one setting that differs (minimum time on screen, 450 ms to 900 ms), a timeline with the steps of each run, and the screenshots of the steps only run #1 found; at the bottom, review run #2 with the review of run #1](images/reviewing-compare.png)
+
+*Two runs side by side: the setting that differs, and the screens only one of them found.*
+
 To go on with the newer run without reviewing it from scratch, press **review run #2 with the review of
 run #1** (with your run numbers) at the bottom of the window. Your decisions, titles, notes, tags and screen and row
 choices go to the steps both runs found, and steps you added by hand are added again at the same moment. The phases
@@ -216,6 +252,10 @@ shows under the run the settings it used and who changed it last and when. **dup
 finished run, with its steps, your decisions, titles and notes, tags, screen choices and phases, as a new run of the
 same recording named after it ("first try copy"). Try another way of correcting it there, and keep the original
 as it was; the copy keeps when the analysis ran, but not the export.
+
+![The tasks column: the runs of pebble-1-registration.mp4 with compare beside them, run #2 with 0/12 reviewed and its ⋯ menu open (details, rename, duplicate, export and delete), run #1, and the folded runs of the other video](images/reviewing-task-menu.png)
+
+*The **⋯** menu of a run under **tasks**.*
 
 Each run of a recording gets a number, run #1, run #2 and so on, which it keeps: deleting a run does not
 renumber the others, and a new run never takes the number of a deleted one. **rename** gives a run a name, such

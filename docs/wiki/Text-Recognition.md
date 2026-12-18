@@ -16,6 +16,14 @@ you add by hand is read too.
   text of each screenshot as **PAGE XML**, in `images/page`, for tools made to correct and work with recognised text, such
   as Transkribus and eScriptorium: they open the `images` folder with its text as it is.
 
+![Animation: in the gallery view, step 5, Privacy & data, with its text open beside the screenshot; the pointer moves down the lines of text, and each line it points at is marked both in the list and in its place on the screenshot; then it points at the Accept and continue button on the screenshot, and that line is marked in the list](images/text-lines.webp)
+
+*In the gallery view, a line of text and its place on the screenshot mark each other.*
+
+![The steps after typing your in find text (outlined): 12 of 15 steps with "your" on the screen, show all, the word marked on each screenshot, and each step saying how many hits it has](images/text-find.png)
+
+*Finding the steps with a word on the screen: the word is marked where it was read.*
+
 ## Languages and limits
 
 It reads the Latin alphabet with the accents of European languages, Chinese and Japanese; not Cyrillic, Greek, Arabic,

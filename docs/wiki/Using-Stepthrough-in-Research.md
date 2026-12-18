@@ -18,6 +18,10 @@ analysis. Use the same settings for all recordings you compare, and report the s
 Name the version of Stepthrough as well: **about**, at the bottom right, shows it with the commit it was built from,
 and the DOI to cite.
 
+![The about window, opened from about at the bottom right: what Stepthrough is, the guides how it works, how to work with pathways and what's new, and under version the number and the commit it was built from, with links to GitHub and the DOI on Zenodo](images/research-about.png)
+
+*The **about** window: the version and commit to name, and the DOI to cite.*
+
 ## Typical uses
 
 - **Walkthrough studies:** record signing up for an app, using it day to day and leaving it, and use the

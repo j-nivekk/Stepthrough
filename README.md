@@ -9,6 +9,9 @@
 ![Python Backend](https://img.shields.io/badge/backend-FastAPI%20%2B%20OpenCV-3776AB.svg)
 ![React Frontend](https://img.shields.io/badge/frontend-React%20%2B%20Vite-61DAFB.svg)
 
+![The review of a recording of the made-up Pebble app: the steps and pathway tabs, the coloured strip of labels along the recording, and step cards with their screenshots, decisions, titles, notes and tags](docs/wiki/images/home-review.png)
+
+*A run in review: a card for each screen the person stopped on, with a decision, a title, notes and tags.*
 
 ## Features
 
@@ -20,6 +23,27 @@
 - **Run Comparison**: Run a recording again with other settings, see side by side what changed, and carry your review over to the new run.
 - **Shared Projects**: On a server where people log in, several accounts can work in one project, joining with a pairing code or a link.
 - **Rich Exports**: Bundle your accepted walkthrough steps seamlessly into `PNG`s + `CSV` + `JSON` manifests.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="https://github.com/j-nivekk/Stepthrough/wiki/Reviewing-Steps"><img src="docs/wiki/images/readme-review.png" width="380" alt="The gallery view of a run in review: the screenshot of one step with the buttons to accept or reject it, and beside it the step's title and notes"></a><br>
+      <b>Review</b> every step in a grid, a list or a gallery, with titles, notes and tags.</td>
+    <td width="50%" valign="top"><a href="https://github.com/j-nivekk/Stepthrough/wiki/Pathways"><img src="docs/wiki/images/readme-pathway.png" width="380" alt="Part of a pathway: the first screens as boxes with their screenshots, numbered arrows between them, a dashed arrow back, and above them the brackets of two phases, Check alerts and Guided sessions"></a><br>
+      <b>Pathways</b> draw the journey as screens and moves, ready for a figure.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="https://github.com/j-nivekk/Stepthrough/wiki/Reviewing-Steps#comparing-runs"><img src="docs/wiki/images/readme-compare.png" width="380" alt="Two runs of one recording compared, made with a minimum time on screen of 450 and of 900 ms: the steps of each run along the recording, and the steps only the first run found"></a><br>
+      <b>Compare runs</b> made with other settings, and carry your review over.</td>
+    <td width="50%" valign="top"><a href="https://github.com/j-nivekk/Stepthrough/wiki/Text-Recognition"><img src="docs/wiki/images/readme-text.png" width="380" alt="Find text with your typed in: the steps whose screenshots show the word, where it is marked in yellow"></a><br>
+      <b>Find text</b> on every screenshot, read on your own machine.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="https://github.com/j-nivekk/Stepthrough/wiki/Sharing-a-Project"><img src="docs/wiki/images/readme-sharing.png" width="380" alt="The share window of a project: the pairing code in large letters, how long it works, copy link, and the two people in the project"></a><br>
+      <b>Share a project</b> with a pairing code, on a server with logins.</td>
+    <td width="50%" valign="top"><a href="https://github.com/j-nivekk/Stepthrough/wiki/Exports-and-Project-Files"><img src="docs/wiki/images/readme-exports.png" width="380" alt="The export menu of a run: a name for the zip, accepted steps or all steps, what to include, from the steps table to screenshots and data for scripts, and export zip"></a><br>
+      <b>Export</b> the steps as screenshots, tables and data for scripts.</td>
+  </tr>
+</table>
 
 ---
 
@@ -36,6 +60,10 @@ Why:
 - **They fit informal, fast-moving interfaces**: Feeds, threads, short-form video apps, and prototypes often contain meaningful states that do not exist as one stable screen.
 
 Stepthrough is built around that workflow: record first, then review and curate the meaningful steps afterward.
+
+![Animation: the how it works window at its screenshots stage; a phone is used, a chart shows how much its screen changes over time with the labelled stretches under it, and each time the screen settles a screenshot joins the row below](docs/wiki/images/how-it-works.webp)
+
+*In the app, **about**, then **how it works**, follows a sample recording from the video to its steps.*
 
 ---
 

@@ -2,6 +2,10 @@ Stepthrough turns a screen recording of an app or website into a series of scree
 the person stopped on, in order. You go through these steps, keep the ones that matter, add notes, chart them as
 an interface pathway, and export them as images with structured data.
 
+![The review of a recording of the made-up Pebble app: the steps and pathway tabs, the coloured strip of labels along the recording, and step cards with their screenshots, decisions, titles, notes and tags](images/home-review.png)
+
+*A run in review: a card for each screen the person stopped on, with a decision, a title, notes and tags.*
+
 It is made for research on apps and interfaces, such as the walkthrough method, usability tests and comparisons
 between platforms. When you run Stepthrough on your own computer, your recordings, screenshots and exports stay
 on that computer. Nothing is uploaded anywhere.

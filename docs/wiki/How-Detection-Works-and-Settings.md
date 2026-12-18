@@ -47,6 +47,10 @@ Labels describe the change. They never decide what counts as a step.
 | ui change | a small change, such as a switch, a badge or a button |
 | typing | a burst of typing, shown as one step with the finished text |
 
+![The legend of labels above the steps, dwell, navigation, modal, modal closed, update and ui change, each with its colour and hatching, over the timeline of the recording, where each step is a mark; one mark is pointed at and shows step 5, Privacy & personalisation, with its screenshot and time](images/detection-labels.png)
+
+*The labels of a run in the legend and along its timeline, where pointing at a mark shows its step.*
+
 ## What it cannot do
 
 - **Something that never stops moving never becomes a step.** A playing video or a looping animation keeps
@@ -68,6 +72,10 @@ and more cases where it goes wrong.
 If you leave a setting empty, Stepthrough uses the default for the recording type: 450 milliseconds and
 0.10 % for a phone or tablet, 600 milliseconds and 0.25 % for a computer. Press **show hints** above the
 settings for a short explanation of each one.
+
+![The parameters column with hints on: under each setting a line on what it does, such as auto: 450 ms for this recording type, and at the bottom advice on what to change first](images/detection-hints.png)
+
+*The settings with **show hints** on.*
 
 | setting | what it does | when to change it |
 | --- | --- | --- |
@@ -97,6 +105,10 @@ settings for a short explanation of each one.
   you log in from, and other people in a shared project keep their own.
 - **show preset text…** shows the settings as a short piece of text that you can copy, for example into a methods
   section or to share with others. **load preset text…** reads such a text back in.
+
+![The presets menu open above the settings: save for this project, save as universal defaults, load preset text... and show preset text..., with the purple reset button on the right](images/detection-presets.png)
+
+*The **presets** menu.*
 
 The purple **reset** button on the right opens the reset menu: **reset to project defaults** and **reset to
 universal defaults** go back to your saved defaults, and **restore factory settings…** forgets the settings you

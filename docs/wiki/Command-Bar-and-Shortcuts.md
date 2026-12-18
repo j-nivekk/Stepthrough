@@ -32,6 +32,14 @@ Working in the bar:
 - **Projects, videos and runs after `/open`.** After `/open `, you do not need to type `project`, `video` or `run` first. Typing part of a project name, video filename, run name or section name lists the matching items straight away so you can pick one directly.
 - **Commands from elsewhere.** Once you type three letters (or two letters after a verb), commands that belong to another part of Stepthrough still appear dimmed at the bottom of the list, with where they work (for example `in the pathway` or `while a video is open`).
 
+![Animation: / opens the command bar at the bottom of the review, listing what open can open; typing on to /open eve leaves the video pebble-2-everyday-use.mp4 and its preview, with the matching letters marked](images/command-bar-open.webp)
+
+*After `/open`, a few letters of a video's name are enough.*
+
+![The command bar with /pla typed: play step and export template first, then, dimmed, play and set video size, which say they work while a video is open](images/command-bar-elsewhere.png)
+
+*Commands from another part of Stepthrough come last, dimmed, with where they work.*
+
 ## Settings
 
 Type `/set ` to list every parameter and view setting usable where you are, along with its current value.
@@ -41,6 +49,10 @@ Type `/set ` to list every parameter and view setting usable where you are, alon
 - **Checking a value:** typing a setting that requires a value on its own (such as `/set zoom` or `/set minimum time`) shows its current value in grey, and pressing **Enter** reports that value. Settings whose value is optional (such as `/set times` or `/set theme`) toggle when you press **Enter** with nothing after them.
 - **Live previews:** while you move through choices for a harmless view setting (or type a valid value for one), the page updates live to show it. Pressing **`Esc`** puts the page back as it was. Analysis parameters saved on the server are never previewed in advance.
 
+![Animation: /set lists the settings with their values; on theme, the arrow keys step through light, dark and system, and the whole page turns dark and then light again as they go](images/command-bar-theme.webp)
+
+*`/set theme` and the arrow keys: the page shows each choice as you reach it.*
+
 ## Questions
 
 When a command needs confirmation, the question appears inside the command bar rather than in a separate dialog over the page.
@@ -48,6 +60,10 @@ When a command needs confirmation, the question appears inside the command bar r
 - Press **Enter** or **`y`** to confirm ordinary questions (such as overwriting decided steps in bulk).
 - Deleting a project, video or run, and reading text, need **`y`**. Pressing **Enter** does not confirm them; it nudges the `y` key instead (or you can Tab to the confirm button and press Enter or Space).
 - Press **`Esc`** or **`n`** to cancel and return to the bar.
+
+![The command bar under /reset all, asking reset 15 decided steps (8 accepted, 7 rejected) to undecided?, with thumbnails of the steps, confirm (Enter) and cancel (Esc)](images/command-bar-question.png)
+
+*A question in the bar, with the steps it is about.*
 
 ## Steps and screens
 
@@ -68,6 +84,10 @@ Step commands work in both the steps view and the pathway view, using whatever i
   - `selected`: the currently selected steps (or the selected boxes or steps in the pathway).
   - Leaving the target out acts on the selected items, or on the active step if nothing is selected.
 - **Live target previews:** as you type a step, screen or scope target, the bar displays what will be touched and thumbnails of the matching screens.
+
+![Animation: typing /accept 3 shows step 3, Goal picker, with its screenshot; typing on to /accept 3-7 shows the five steps as thumbnails, numbered 3 to 7, and says they are candidates 9 and 11 to 14 and already accepted](images/command-bar-targets.webp)
+
+*The bar shows which steps a command is about before you run it.*
 
 ## All commands
 
@@ -287,3 +307,7 @@ Old command names from earlier versions still work: typing one expands it to its
 With the mouse or a finger, **projects** and **analysis** at the top open a menu. Press and hold one of them to go to that
 page straight away: a line grows under the word, and the page opens when the line is as long as the word. Letting go
 earlier opens the menu as usual.
+
+![Animation: on the analysis page, the pointer presses projects at the top and holds it; a line grows under the word, and when it is as long as the word the projects page opens](images/command-bar-hold.webp)
+
+*Press and hold **projects** to go to the projects page without the menu.*

@@ -5,12 +5,20 @@ Shared projects have a small sign with two people in the list of projects and be
 If the sign is filled in, the project is yours. If it is in outline, someone else owns it. Hold the pointer over it to see
 how many people share the project, and click it in the top bar to open the share window.
 
+![The list of projects of Tomas Reyes: Habit app, first week, his own, with the sign of two people filled in, and Pebble onboarding, Iris Haverkamp's, with the sign in outline; beside them, create a project, or import a project... and or join with a code...](images/sharing-signs.png)
+
+*Two shared projects: the filled sign is on the one you own.*
+
 ## Inviting people
 
 1. Open the project's menu (under **projects** in the top bar, or on its line in the list of projects) and choose
    **share project…**. `/share` does the same.
 2. Click **show a pairing code**. It works for 7 days, unless you choose 1 hour, 1 day or 30 days first.
 3. Read the code out, or send **copy link**. Everyone needs an account on the same server.
+
+![The share window of Pebble onboarding: the pairing code KQ7M-4RTX in large letters, works until 25 december, 17:58, copy link, new code and stop, and below them Iris Haverkamp (you), owner, and Tomas Reyes, editor](images/sharing-window.png)
+
+*The share window: the code, how long it works, and who is in the project.*
 
 A code never works longer than the account of the person who made it. If your account has an end date, the window offers
 the times that fit, and at most until your account ends. A code also stops working when the person who made it is no
@@ -28,6 +36,10 @@ Anyone with the code and an account on the server can join, so choose a short ti
 Open the link, or click **or join with a code…** on the list of projects and type the code: capitals, dash and spaces do
 not matter. `/join` does the same. You see which project it is and who invited you before you join. If you are not logged
 in yet, the link asks you to log in first.
+
+![The page a sharing link opens: Pebble onboarding, from Iris Haverkamp, with join and not now](images/sharing-join.png)
+
+*Before you join: which project, and who invited you.*
 
 ## Your name
 
