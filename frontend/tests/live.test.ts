@@ -23,10 +23,10 @@ test('a change makes out of date only the data it touches', () => {
   assert.deepEqual(staleQueries(event('projects', { recording_id: null, run_id: null })), [['projects'], ['project', 'p']]);
   assert.deepEqual(staleQueries(event('project', { run_id: null })), [['projects'], ['project', 'p'], ['recording', 'r']]);
   assert.deepEqual(staleQueries(event('recording')), [['projects'], ['project', 'p'], ['recording', 'r'], ['run', 'run']]);
-  assert.deepEqual(staleQueries(event('run')), [['projects'], ['recording', 'r'], ['run', 'run'], ['pathway', 'run']]);
+  assert.deepEqual(staleQueries(event('run')), [['projects'], ['recording', 'r'], ['run', 'run'], ['pathway', 'run'], ['run-coding-scheme', 'run']]);
   assert.deepEqual(staleQueries(event('candidate')), [['projects'], ['recording', 'r'], ['run', 'run'], ['pathway', 'run']]);
-  assert.deepEqual(staleQueries(event('coding_scheme', { recording_id: null, run_id: null })), [['coding-scheme', 'p']]);
-  assert.deepEqual(staleQueries(event('coding_scheme', { recording_id: null, run_id: null, removed: true })), [['coding-scheme', 'p'], ['run']]);
+  assert.deepEqual(staleQueries(event('coding_scheme', { recording_id: null, run_id: null })), [['coding-scheme', 'p'], ['coding-schemes', 'p']]);
+  assert.deepEqual(staleQueries(event('coding_scheme', { recording_id: null, run_id: null, removed: true })), [['coding-scheme', 'p'], ['coding-schemes', 'p'], ['run']]);
   assert.deepEqual(staleQueries(event('coding_scheme', { project_id: null, recording_id: null, run_id: null })), []);
   assert.deepEqual(staleQueries(event('coding_scheme', { project_id: null, recording_id: null, run_id: null, removed: true })), [['run']]);
   assert.deepEqual(staleQueries(event('settings')), [['saved-run-settings']]);

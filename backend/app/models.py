@@ -920,6 +920,9 @@ class CodingSchemeSummary(BaseModel):
     position: int
     dimension_count: int = 0
     run_count: int = 0
+    # its dimensions' names and how many tags each has, in order: what its stripe is drawn from
+    dimension_names: list[str] = []
+    tag_counts: list[int] = []
 
 
 class CodingSchemeListResponse(BaseModel):
@@ -964,6 +967,17 @@ class RunCodingSchemeResponse(BaseModel):
     # how many steps were given tags of the new scheme by bringing them over
     brought_over: int = 0
     hidden: list[HiddenTagsResponse] = []
+
+
+class SchemeSwitchPreviewResponse(BaseModel):
+    """What switching a run to another coding scheme with ``bring_over`` would give, before it is done."""
+
+    # steps that would be given tags in the new scheme
+    steps: int = 0
+    # tags that would be given, over those steps
+    tags: int = 0
+    # every dimension and tag the run's steps use in its current scheme has a namesake (any case) in the new one
+    same_names: bool = True
 
 
 class TagDimensionCreate(BaseModel):

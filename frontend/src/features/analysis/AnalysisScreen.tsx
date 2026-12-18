@@ -139,6 +139,7 @@ import { StepNumbersProvider } from '../../components/StepNumbers';
 import { TextHitsProvider } from '../../components/TextHits';
 import { StepScores, type StepScoresAnchor } from '../../components/StepScores';
 import { useCoding } from '../../components/CodingProvider';
+import { SchemeSlot } from '../../components/SchemeSlot';
 import { buildTagCommandHandler } from '../../lib/codingCommands';
 import type { StepMenuContext } from '../../lib/stepMenu';
 import { candidateNumber, returnLinks, reviewNumbers, START } from '../../lib/stepNumbers';
@@ -4024,6 +4025,7 @@ export function AnalysisScreen({
           <IgnoreAreasOpenRefContext.Provider value={openAreasRef}>
             <AnalysisParametersPanel
               analysisMetadata={analysisMetadata}
+              newRunScheme={coding.schemes.length > 1 ? coding.schemes[0] ?? null : null}
               bindHint={bindHint}
               closePopover={closePopover}
               createRunPending={createRunPending}
@@ -4066,6 +4068,7 @@ export function AnalysisScreen({
           <AnalysisTasksPanel
             {...taskActions}
             analysisTaskItems={analysisTaskItems}
+            codingSchemes={coding.schemes}
             loading={tasksLoading}
             busyRunIds={runsBusyElsewhere}
             analysisMetadata={analysisMetadata}
@@ -4843,14 +4846,7 @@ export function AnalysisScreen({
                   </div>
 
                   <div className="candidate-view-controls">
-                    <button
-                      className="analysis-task-link subtle coding-scheme-toolbar-btn"
-                      onClick={() => void coding.openSchemeDialog()}
-                      title="edit the project's coding scheme"
-                      type="button"
-                    >
-                      coding scheme
-                    </button>
+                    <SchemeSlot runId={selectedRun.summary.id} />
                     <div aria-label="step layout" className="candidate-view-switch" role="group">
                       {(['grid', 'list', 'gallery'] as const).map((view) => (
                         <button

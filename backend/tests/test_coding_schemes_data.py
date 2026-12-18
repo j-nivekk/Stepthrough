@@ -268,6 +268,8 @@ def test_create_rename_reorder_and_copy_schemes(db) -> None:
         "position": 0,
         "dimension_count": 0,
         "run_count": 1,
+        "dimension_names": [],
+        "tag_counts": [],
     }
     # The project's first scheme goes to the runs it already has.
     assert coding.run_scheme_id(run_id) == first["id"]

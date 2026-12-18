@@ -11,6 +11,7 @@ import type {
   RunDetail,
   SessionUser,
 } from '../types';
+import { codingSchemesKey, runCodingSchemeKey } from './coding';
 
 /** Whether many people may be signed in to this account at once: the `shared` tag, or `visitor` (a shared account
  *  with limits); never an administrator. */
@@ -50,9 +51,12 @@ export function staleQueries(event: LiveEvent): QueryKeyPrefix[] {
       keys.push(['projects']);
       if (recordingId) keys.push(['recording', recordingId]);
       if (runId) keys.push(['run', runId], ['pathway', runId]);
+      // a run switched to another coding scheme, or its hidden tags deleted
+      if (runId && event.kind === 'run') keys.push(runCodingSchemeKey(runId));
       break;
     case 'coding_scheme':
-      if (projectId) keys.push(['coding-scheme', projectId]);
+      // every one of the project's schemes (a prefix of their keys), and the list with their counts
+      if (projectId) keys.push(['coding-scheme', projectId], codingSchemesKey(projectId));
       // Deleted dimensions or tags leave stale tag ids on cached steps until runs reload.
       if (event.removed) keys.push(['run']);
       break;

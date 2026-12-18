@@ -48,6 +48,18 @@ const first = (...selectors: string[]) => {
 // those of 1.5.11 (the first three). Together they cover what changed since 1.5.1.
 const STOPS: Stop[] = [
   {
+    title: 'a coding scheme for each run',
+    text: (
+      <>
+        a project can hold several coding schemes, and each run uses one of them. click the scheme&apos;s name above the
+        steps to slot another one in: the run&apos;s tags stay with the scheme they were made in, and come back when you
+        switch back. <b>new scheme…</b> in the editor starts one empty, as a copy, or from a codebook. every scheme has a
+        stripe of its own, drawn from its dimensions and tags.
+      </>
+    ),
+    find: () => first('.scheme-slot-trigger', '.coding-scheme-toolbar-btn', '#analysis-review-toolbar'),
+  },
+  {
     title: 'work in a project together',
     sharing: true,
     text: (

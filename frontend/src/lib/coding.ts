@@ -11,6 +11,20 @@ export const TAG_NAME_MAX = 80;
 export const DESCRIPTION_MAX = 500;
 export const EMPTY_CODING_SCHEME: CodingScheme = { dimensions: [] };
 
+/** The cache key of one of a project's coding schemes; with no `schemeId` the project's first (or none). */
+export const codingSchemeKey = (projectId: string | null, schemeId?: string | null) =>
+  ['coding-scheme', projectId, schemeId ?? 'first'] as const;
+
+/** The cache key of a project's list of coding schemes. */
+export const codingSchemesKey = (projectId: string | null) => ['coding-schemes', projectId] as const;
+
+/** The cache key of a run's scheme and the tags it keeps in others. */
+export const runCodingSchemeKey = (runId: string | null) => ['run-coding-scheme', runId] as const;
+
+/** How many tags each dimension of a scheme has, in order: what its stripe is drawn from. */
+export const tagCountsOf = (scheme: CodingScheme): number[] => scheme.dimensions.map((dimension) => dimension.tags.length);
+export const dimensionNamesOf = (scheme: CodingScheme): string[] => scheme.dimensions.map((dimension) => dimension.name);
+
 export interface GroupedStepTags {
   dimension: CodingDimension;
   tags: CodingTag[];

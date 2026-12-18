@@ -180,6 +180,9 @@ export interface StableSettings {
 export interface RunSummary {
   id: string;
   recording_id: string;
+  /** The project's coding scheme its steps are tagged with; none while the project has none. */
+  coding_scheme_id?: string | null;
+  coding_scheme_name?: string | null;
   /** Its number among the runs of its recording; it stays when the run is renamed or another run is deleted. */
   run_number?: number | null;
   name?: string | null;
@@ -287,7 +290,7 @@ export interface CandidateFrame {
   returns_to?: string | null;
   /** Whether the text of its screenshot has been read; empty: not asked for. */
   text_state?: TextState | null;
-  /** Tag ids from the project's coding scheme; ids removed from the scheme are skipped when shown. */
+  /** Tag ids from the run's coding scheme; ids removed from the scheme are skipped when shown. */
   tags?: string[];
   created_at: string;
   updated_at: string;
@@ -314,9 +317,53 @@ export interface CodingDimension {
   tags: CodingTag[];
 }
 
-/** A project's ordered coding scheme: dimensions, each with ordered tags. */
+/** One of a project's coding schemes: dimensions, each with ordered tags. A project without a scheme gives one with
+ *  no id and no dimensions. */
 export interface CodingScheme {
+  id?: string | null;
+  name?: string | null;
+  description?: string | null;
   dimensions: CodingDimension[];
+}
+
+/** A coding scheme in the project's list of schemes, as the list gives it. */
+export interface CodingSchemeSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  position: number;
+  dimension_count: number;
+  /** How many runs use it. */
+  run_count: number;
+  /** Its dimensions' names, in order: they give the colours of its stripe. */
+  dimension_names: string[];
+  /** How many tags each of its dimensions has, in order: what its stripe is drawn from. */
+  tag_counts: number[];
+}
+
+/** Tags a run's steps keep in a scheme the run no longer uses: out of sight, back on a switch back. */
+export interface HiddenTags {
+  scheme_id: string;
+  scheme_name: string;
+  step_count: number;
+}
+
+/** The scheme a run uses, after a switch also how many steps were given tags, and the tags it keeps in others. */
+export interface RunCodingScheme {
+  coding_scheme_id: string | null;
+  coding_scheme_name: string | null;
+  brought_over: number;
+  hidden: HiddenTags[];
+}
+
+/** What switching a run to a scheme with bring-over would do, before it is done. */
+export interface SchemeSwitchPreview {
+  /** Steps that would be given tags in the new scheme. */
+  steps: number;
+  /** Tags that would be given, over those steps. */
+  tags: number;
+  /** Every dimension and tag the run's steps use in its current scheme has a namesake in the new one. */
+  same_names: boolean;
 }
 
 export interface CodebookProblem {
@@ -453,6 +500,8 @@ export interface LiveEvent {
   candidate?: CandidateFrame;
   /** Set on a `coding_scheme` event when a dimension or tag was deleted, so steps reload without stale ids. */
   removed?: boolean;
+  /** On a `coding_scheme` event: the scheme that changed, when one did. */
+  scheme_id?: string | null;
 }
 
 /** What a browser of the account is doing: editing a step's title and notes, editing a coding scheme item,

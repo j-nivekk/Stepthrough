@@ -23,6 +23,7 @@ import {
   formatRunTitle,
 } from '../../../lib/formatters';
 import { runLights } from '../../../lib/runLights';
+import { SchemeStripe } from '../../../components/SchemeStripe';
 import { formatRecordingTypeLabel, getEffectiveStableValues } from '../../../lib/stableSettings';
 import {
   createTaskGroupFoldState,
@@ -33,7 +34,7 @@ import {
   summarizeRunReview,
   type TaskGroupFoldState,
 } from '../../../lib/taskGroups';
-import type { AnalysisMetadata, ExportMode, RunSettings, RunSummary } from '../../../types';
+import type { AnalysisMetadata, CodingSchemeSummary, ExportMode, RunSettings, RunSummary } from '../../../types';
 
 const COLLAPSED_GROUPS_KEY = 'stepthrough.taskGroups.collapsed';
 
@@ -67,6 +68,8 @@ interface AnalysisTaskRowSetting {
 
 export interface AnalysisTasksPanelProps {
   analysisTaskItems: AnalysisTaskItem[];
+  /** The project's coding schemes; once runs use two or more of them, every run shows a small stripe of its own. */
+  codingSchemes?: CodingSchemeSummary[];
   /** Not every video has answered yet: placeholders, not "no runs". */
   loading?: boolean;
   analysisMetadata: AnalysisMetadata | null;
@@ -117,6 +120,7 @@ const PRELOAD_FRESH_MS = 20_000;
 /** The tasks, drawn again only when something about them changes: the page around it is, with every move over a step. */
 export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
   analysisTaskItems,
+  codingSchemes,
   loading = false,
   analysisMetadata,
   bulkDeletePending,
@@ -164,6 +168,8 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
   // A finished run the pointer rests on is loaded already, so that opening it shows its steps at once (the page keeps it
   // for a little while; a run that changed since is loaded again when it opens).
   const queryClient = useQueryClient();
+  // While every run uses the same coding scheme, a stripe on each would only repeat itself.
+  const schemesInUse = codingSchemes?.filter((scheme) => scheme.run_count > 0).length ?? 0;
   const preloadTimerRef = useRef<number | undefined>(undefined);
   const preloadRun = useCallback(
     (runId: string) => {
@@ -415,6 +421,10 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     // the expanded, unselected row already shows the full progress bar
     const showLiveLine = isLive && !(isExpanded && !isSelected);
     const lights = runLights(run);
+    const runScheme =
+      schemesInUse > 1 && run.coding_scheme_id
+        ? codingSchemes?.find((scheme) => scheme.id === run.coding_scheme_id) ?? null
+        : null;
     const isMenuOpen = menu?.id === run.id;
     const rowClassName = [
       'analysis-task-row',
@@ -477,7 +487,14 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
                 value={formatRunTitle(run, runNumber)}
               />
               {/* A named run keeps its number in sight: it is how the run is told apart in comparisons and logs. */}
-              <span className="analysis-task-subtitle">{run.name ? `${numberLabel}, ${runTimestampLabel}` : runTimestampLabel}</span>
+              <span className="analysis-task-subtitle">
+                {runScheme ? (
+                  <span aria-label={`coding scheme: ${runScheme.name}`} className="analysis-task-scheme" role="img" title={`coding scheme: ${runScheme.name}`}>
+                    <SchemeStripe height={5} names={runScheme.dimension_names} tagCounts={runScheme.tag_counts} width={14} />
+                  </span>
+                ) : null}
+                {run.name ? `${numberLabel}, ${runTimestampLabel}` : runTimestampLabel}
+              </span>
             </div>
           </div>
           <div className="analysis-task-meta">

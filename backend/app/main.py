@@ -95,6 +95,7 @@ from .models import (
     RunTextResponse,
     RunUpdate,
     SavedRunSettingsResponse,
+    SchemeSwitchPreviewResponse,
     StepTagsResponse,
     StepTagsUpdate,
     StepTextDetail,
@@ -2610,6 +2611,14 @@ def runs_coding_scheme_show(run_id: str, user: CurrentUser) -> RunCodingSchemeRe
         coding_scheme_name=run.get("coding_scheme_name"),
         hidden=coding.hidden_tags(run_id),
     )
+
+
+@app.get("/runs/{run_id}/coding-scheme/preview", response_model=SchemeSwitchPreviewResponse)
+def runs_coding_scheme_preview(run_id: str, scheme_id: str, user: CurrentUser) -> SchemeSwitchPreviewResponse:
+    """What switching the run to this coding scheme with ``bring_over`` would give, without doing it."""
+    project, _recording, _run = _run_for(run_id, user, "viewer")
+    preview = _coding(lambda: coding.preview_run_scheme(project["id"], run_id, scheme_id))
+    return SchemeSwitchPreviewResponse(**preview)
 
 
 @app.put("/runs/{run_id}/coding-scheme", response_model=RunCodingSchemeResponse)

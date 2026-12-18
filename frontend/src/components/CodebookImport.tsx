@@ -24,18 +24,25 @@ import type { CodebookCheck, CodingScheme } from '../types';
 
 export interface CodebookImportProps {
   projectId: string;
+  /** The coding scheme the codebook goes into; null for the project's first (made by the import when it has none). */
+  schemeId: string | null;
+  /** For a new scheme made from the codebook: makes it (or renames it, for another file) before a file is checked,
+   *  and gives its id, which the check and the import then go to in place of `schemeId`. */
+  prepareScheme?: (file: File) => Promise<string>;
   dialogRef: RefObject<HTMLDivElement | null>;
   /** Back to the scheme, after "cancel" as well as after an import. */
   onLeave: () => void;
-  /** The project has the file's dimensions and tags now; also called when this view was left while it was saved. */
+  /** The scheme has the file's dimensions and tags now; also called when this view was left while it was saved. */
   onImported: (scheme: CodingScheme, status: string) => Promise<void> | void;
-  onSchemeRefusal: (projectId: string) => void;
+  /** While an import is being saved: leaving then does not undo what it is saved into. */
+  onImportingChange?: (importing: boolean) => void;
+  onSchemeRefusal: (projectId: string, schemeId?: string | null) => void;
 }
 
 type ImportViewState =
   | { kind: 'choose' }
   | { kind: 'problems'; file: File; check: CodebookCheck }
-  | { kind: 'check'; file: File; check: CodebookCheck; recheckedNotice: boolean };
+  | { kind: 'check'; file: File; check: CodebookCheck; recheckedNotice: boolean; schemeId: string | null };
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? lowerOutsideQuotes(error.message) : fallback;
@@ -48,9 +55,12 @@ function errorText(error: unknown, fallback: string): string {
  */
 export function CodebookImport({
   projectId,
+  schemeId,
+  prepareScheme,
   dialogRef,
   onLeave,
   onImported,
+  onImportingChange,
   onSchemeRefusal,
 }: CodebookImportProps) {
   const chooseButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -68,6 +78,9 @@ export function CodebookImport({
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
+  // Read when a file comes, so that a new function from the dialog does not set up the drop handling again.
+  const targetRef = useRef({ prepareScheme, schemeId });
+  targetRef.current = { prepareScheme, schemeId };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -92,13 +105,16 @@ export function CodebookImport({
       setCheckingName(file.name);
       setError('');
       try {
-        const result = await checkCodebook(projectId, file);
+        const { prepareScheme: prepare, schemeId: shown } = targetRef.current;
+        const target = prepare ? await prepare(file) : shown;
+        if (!mountedRef.current || requestIdRef.current !== id) return;
+        const result = await checkCodebook(projectId, file, target);
         if (!mountedRef.current || requestIdRef.current !== id) return;
         setUseFileKeys(new Set());
         if (result.problems.length > 0) {
           setState({ kind: 'problems', file, check: result });
         } else {
-          setState({ kind: 'check', file, check: result, recheckedNotice: false });
+          setState({ kind: 'check', file, check: result, recheckedNotice: false, schemeId: target });
         }
       } catch (err) {
         if (!mountedRef.current || requestIdRef.current !== id) return;
@@ -209,7 +225,7 @@ export function CodebookImport({
 
   async function handleImport() {
     if (state.kind !== 'check' || importing || checkingName) return;
-    const { file, check } = state;
+    const { file, check, schemeId: target } = state;
     if (!wouldImportChange(check, useFileKeys)) return;
     const id = (requestIdRef.current += 1);
     const chosen = choosableDifferences(check)
@@ -217,9 +233,10 @@ export function CodebookImport({
       .map((diff) => diff.key);
     importingRef.current = true;
     setImporting(true);
+    onImportingChange?.(true);
     setError('');
     try {
-      const updated = await importCodebook(projectId, file, { seen: check.seen, useFile: chosen });
+      const updated = await importCodebook(projectId, file, { seen: check.seen, useFile: chosen }, target);
       // Also when this view was left meanwhile: the import was saved, so the scheme has to show it.
       await onImported(updated, formatImportedStatus(file.name, check, new Set(chosen)));
       if (mountedRef.current) onLeave();
@@ -231,17 +248,17 @@ export function CodebookImport({
         return;
       }
       if (err instanceof ApiError && err.status === 409) {
-        onSchemeRefusal(projectId);
+        onSchemeRefusal(projectId, target);
         // Re-check with the same file and preserve choices whose keys still apply.
         try {
-          const fresh = await checkCodebook(projectId, file);
+          const fresh = await checkCodebook(projectId, file, target);
           if (!mountedRef.current || requestIdRef.current !== id) return;
           if (fresh.problems.length > 0) {
             setUseFileKeys(new Set());
             setState({ kind: 'problems', file, check: fresh });
           } else {
             setUseFileKeys((current) => reconcileChoices(fresh, current));
-            setState({ kind: 'check', file, check: fresh, recheckedNotice: true });
+            setState({ kind: 'check', file, check: fresh, recheckedNotice: true, schemeId: target });
           }
         } catch (recheckErr) {
           if (!mountedRef.current || requestIdRef.current !== id) return;
@@ -257,6 +274,7 @@ export function CodebookImport({
       setError(errorText(err, 'could not import the codebook.'));
     } finally {
       importingRef.current = false;
+      onImportingChange?.(false);
       if (mountedRef.current) setImporting(false);
     }
   }
@@ -275,6 +293,7 @@ export function CodebookImport({
         <span>{checkingName ? `checking ${checkingName}…` : 'drop a csv codebook here, or click to choose one'}</span>
         <span className="import-dropzone-note">
           a csv file with one row per tag, exported from stepthrough or edited in a spreadsheet.
+          {prepareScheme ? ' the new scheme is named after it.' : ''}
         </span>
       </button>
       <div className="codebook-choose-actions">
@@ -446,7 +465,7 @@ export function CodebookImport({
         {check.differences.length > 0 ? (
           <section className="codebook-section">
             <div className="codebook-section-head">
-              <h3 className="codebook-section-title">differs from this project</h3>
+              <h3 className="codebook-section-title">differs from this coding scheme</h3>
               {choosable.length >= 3 ? (
                 <div className="codebook-bulk-choices">
                   <button

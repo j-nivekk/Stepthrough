@@ -296,7 +296,7 @@ _SCHEME_SUMMARY = """
 """
 
 
-def _summary(row: sqlite3.Row) -> dict[str, Any]:
+def _summary(row: sqlite3.Row, shape: dict[str, list[Any]]) -> dict[str, Any]:
     return {
         "id": row["id"],
         "name": row["name"],
@@ -304,21 +304,51 @@ def _summary(row: sqlite3.Row) -> dict[str, Any]:
         "position": row["position"],
         "dimension_count": row["dimension_count"],
         "run_count": row["run_count"],
+        "dimension_names": shape["dimension_names"],
+        "tag_counts": shape["tag_counts"],
     }
 
 
+def _shapes(conn: sqlite3.Connection, scheme_ids: Sequence[str]) -> dict[str, dict[str, list[Any]]]:
+    """The names of each scheme's dimensions and how many tags each has, the dimensions in order: what a scheme's
+    stripe is drawn from (a dimension's colour comes from its name, so schemes that share a dimension share it)."""
+    shapes: dict[str, dict[str, list[Any]]] = {
+        scheme_id: {"dimension_names": [], "tag_counts": []} for scheme_id in scheme_ids
+    }
+    if not scheme_ids:
+        return shapes
+    marks = ", ".join("?" for _ in scheme_ids)
+    for row in conn.execute(
+        f"""
+        SELECT d.scheme_id, d.name, COUNT(t.id) AS tag_count
+        FROM tag_dimensions d LEFT JOIN tags t ON t.dimension_id = d.id
+        WHERE d.scheme_id IN ({marks})
+        GROUP BY d.id
+        ORDER BY d.scheme_id, d.position ASC, d.created_at ASC, d.id ASC
+        """,
+        tuple(scheme_ids),
+    ).fetchall():
+        shape = shapes[row["scheme_id"]]
+        shape["dimension_names"].append(row["name"])
+        shape["tag_counts"].append(row["tag_count"])
+    return shapes
+
+
 def _read_summary(conn: sqlite3.Connection, scheme_id: str) -> dict[str, Any]:
-    return _summary(conn.execute(f"{_SCHEME_SUMMARY} WHERE s.id = ?", (scheme_id,)).fetchone())
+    row = conn.execute(f"{_SCHEME_SUMMARY} WHERE s.id = ?", (scheme_id,)).fetchone()
+    return _summary(row, _shapes(conn, [scheme_id])[scheme_id])
 
 
 def list_schemes(project_id: str) -> list[dict[str, Any]]:
-    """The coding schemes of a project in order, each with how many dimensions it has and how many runs use it."""
+    """The coding schemes of a project in order, each with how many dimensions it has, how many runs use it, and the
+    names of its dimensions with how many tags each has."""
     with connect() as conn:
         rows = conn.execute(
             f"{_SCHEME_SUMMARY} WHERE s.project_id = ? ORDER BY s.position ASC, s.created_at ASC, s.id ASC",
             (project_id,),
         ).fetchall()
-    return [_summary(row) for row in rows]
+        shapes = _shapes(conn, [row["id"] for row in rows])
+    return [_summary(row, shapes[row["id"]]) for row in rows]
 
 
 def _check_scheme_name(existing: Sequence[sqlite3.Row], name: str, *, other_than: str | None = None) -> None:
@@ -1129,6 +1159,20 @@ def carry_over_tags(source_run_id: str, target_run_id: str, pairs: Mapping[str, 
 # ── the coding scheme of a run ─────────────────────────────────────────────────────────────────────────────────
 
 
+def _run_in_project(conn: sqlite3.Connection, project_id: str, run_id: str) -> sqlite3.Row:
+    run = conn.execute(
+        """
+        SELECT dr.coding_scheme_id
+        FROM detection_runs dr JOIN recordings r ON r.id = dr.recording_id
+        WHERE dr.id = ? AND r.project_id = ?
+        """,
+        (run_id, project_id),
+    ).fetchone()
+    if run is None:
+        raise CodingError(404, "Run not found.")
+    return run
+
+
 def switch_run_scheme(
     project_id: str,
     run_id: str,
@@ -1144,17 +1188,7 @@ def switch_run_scheme(
     now = utc_now()
     with _immediate() as conn:
         _scheme_in_project(conn, project_id, scheme_id)
-        run = conn.execute(
-            """
-            SELECT dr.coding_scheme_id
-            FROM detection_runs dr JOIN recordings r ON r.id = dr.recording_id
-            WHERE dr.id = ? AND r.project_id = ?
-            """,
-            (run_id, project_id),
-        ).fetchone()
-        if run is None:
-            raise CodingError(404, "Run not found.")
-        old_scheme_id = run["coding_scheme_id"]
+        old_scheme_id = _run_in_project(conn, project_id, run_id)["coding_scheme_id"]
         name = conn.execute("SELECT name FROM coding_schemes WHERE id = ?", (scheme_id,)).fetchone()["name"]
         result = {"coding_scheme_id": scheme_id, "coding_scheme_name": name, "brought_over": 0}
         if old_scheme_id == scheme_id:
@@ -1171,14 +1205,30 @@ def switch_run_scheme(
         return result
 
 
-def _bring_over(conn: sqlite3.Connection, run_id: str, old_scheme_id: str, new_scheme_id: str, now: str) -> int:
-    """Give the steps of a run the tags of the new scheme named as tags they have in the old one; returns how many
-    steps were given tags. Who gave a tag, and when, go with it."""
+def preview_run_scheme(project_id: str, run_id: str, scheme_id: str) -> dict[str, Any]:
+    """What ``switch_run_scheme(..., bring_over=True)`` would give, without writing anything: how many steps would be
+    given tags, how many tags over those steps, and whether every dimension and tag of the run's current scheme that
+    its steps use has a namesake (any case) in the new one. The scheme the run uses already gives zeros."""
+    with connect() as conn:
+        _scheme_in_project(conn, project_id, scheme_id)
+        old_scheme_id = _run_in_project(conn, project_id, run_id)["coding_scheme_id"]
+        if old_scheme_id is None or old_scheme_id == scheme_id:
+            return {"steps": 0, "tags": 0, "same_names": True}
+        inserts, given, same_names = _bring_over_plan(conn, run_id, old_scheme_id, scheme_id)
+    return {"steps": len(given), "tags": len(inserts), "same_names": same_names}
+
+
+def _bring_over_plan(
+    conn: sqlite3.Connection, run_id: str, old_scheme_id: str, new_scheme_id: str
+) -> tuple[list[tuple[str, str, str | None, str]], list[str], bool]:
+    """The tags of the new scheme to give the steps of a run, named as tags they have in the old one (step, tag, who
+    gave it, when); the steps given them, in order; and whether every dimension and tag the steps use in the old
+    scheme has a namesake in the new one."""
     new_dims: dict[str, dict[str, Any]] = {}
     for row in conn.execute(
         """
         SELECT d.id AS dimension_id, d.name AS dimension_name, d.multiple, t.id AS tag_id, t.name AS tag_name
-        FROM tag_dimensions d JOIN tags t ON t.dimension_id = d.id
+        FROM tag_dimensions d LEFT JOIN tags t ON t.dimension_id = d.id
         WHERE d.scheme_id = ?
         """,
         (new_scheme_id,),
@@ -1187,27 +1237,28 @@ def _bring_over(conn: sqlite3.Connection, run_id: str, old_scheme_id: str, new_s
             row["dimension_name"].casefold(),
             {"id": row["dimension_id"], "multiple": bool(row["multiple"]), "tags": {}},
         )
-        dim["tags"][row["tag_name"].casefold()] = row["tag_id"]
-    if not new_dims:
-        return 0
+        if row["tag_id"] is not None:
+            dim["tags"][row["tag_name"].casefold()] = row["tag_id"]
 
     # What the steps have in the new scheme already (from an earlier time the run used it): dimension -> tags.
     has: dict[str, dict[str, set[str]]] = {}
-    for row in conn.execute(
-        """
-        SELECT st.step_id, st.tag_id, t.dimension_id
-        FROM step_tags st
-        JOIN candidate_frames c ON c.id = st.step_id
-        JOIN tags t ON t.id = st.tag_id
-        JOIN tag_dimensions d ON d.id = t.dimension_id
-        WHERE c.run_id = ? AND d.scheme_id = ?
-        """,
-        (run_id, new_scheme_id),
-    ).fetchall():
-        has.setdefault(row["step_id"], {}).setdefault(row["dimension_id"], set()).add(row["tag_id"])
+    if new_dims:
+        for row in conn.execute(
+            """
+            SELECT st.step_id, st.tag_id, t.dimension_id
+            FROM step_tags st
+            JOIN candidate_frames c ON c.id = st.step_id
+            JOIN tags t ON t.id = st.tag_id
+            JOIN tag_dimensions d ON d.id = t.dimension_id
+            WHERE c.run_id = ? AND d.scheme_id = ?
+            """,
+            (run_id, new_scheme_id),
+        ).fetchall():
+            has.setdefault(row["step_id"], {}).setdefault(row["dimension_id"], set()).add(row["tag_id"])
 
     inserts: list[tuple[str, str, str | None, str]] = []
     given: list[str] = []
+    same_names = True
     for row in conn.execute(
         """
         SELECT st.step_id, st.tagged_by, st.tagged_at, d.name AS dimension_name, t.name AS tag_name
@@ -1221,10 +1272,9 @@ def _bring_over(conn: sqlite3.Connection, run_id: str, old_scheme_id: str, new_s
         (run_id, old_scheme_id),
     ).fetchall():
         dim = new_dims.get(row["dimension_name"].casefold())
-        if dim is None:
-            continue
-        tag_id = dim["tags"].get(row["tag_name"].casefold())
-        if tag_id is None:
+        tag_id = dim["tags"].get(row["tag_name"].casefold()) if dim is not None else None
+        if dim is None or tag_id is None:
+            same_names = False
             continue
         step_dims = has.setdefault(row["step_id"], {})
         in_dim = step_dims.setdefault(dim["id"], set())
@@ -1234,6 +1284,13 @@ def _bring_over(conn: sqlite3.Connection, run_id: str, old_scheme_id: str, new_s
         inserts.append((row["step_id"], tag_id, row["tagged_by"], row["tagged_at"]))
         if not given or given[-1] != row["step_id"]:
             given.append(row["step_id"])
+    return inserts, given, same_names
+
+
+def _bring_over(conn: sqlite3.Connection, run_id: str, old_scheme_id: str, new_scheme_id: str, now: str) -> int:
+    """Give the steps of a run the tags of the new scheme named as tags they have in the old one; returns how many
+    steps were given tags. Who gave a tag, and when, go with it."""
+    inserts, given, _same_names = _bring_over_plan(conn, run_id, old_scheme_id, new_scheme_id)
     if inserts:
         conn.executemany(
             "INSERT INTO step_tags (step_id, tag_id, tagged_by, tagged_at) VALUES (?, ?, ?, ?)", inserts

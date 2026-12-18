@@ -71,6 +71,8 @@ def test_schemes_are_listed_created_renamed_moved_and_deleted(client: TestClient
         "position": 0,
         "dimension_count": 0,
         "run_count": 0,
+        "dimension_names": [],
+        "tag_counts": [],
     }
     second = _ok(
         client.post(f"/projects/{project_id}/coding-schemes", json={"name": "Second pass", "description": "for later"})
@@ -492,6 +494,8 @@ def test_viewers_can_read_schemes_but_not_change_them(client: TestClient, video_
         assert viewer.get(base).status_code == 200
         assert viewer.get(f"{base}.csv").status_code == 200
         assert viewer.get(f"/runs/{run_id}/coding-scheme").status_code == 200
+        preview = f"/runs/{run_id}/coding-scheme/preview"
+        assert viewer.get(preview, params={"scheme_id": second["id"]}).status_code == 200
 
         writes = [
             lambda c: c.post(schemes, json={"name": "No"}),
@@ -515,6 +519,7 @@ def test_viewers_can_read_schemes_but_not_change_them(client: TestClient, video_
         assert stranger.get(schemes).status_code == 404
         assert stranger.get(base).status_code == 404
         assert stranger.get(f"/runs/{run_id}/coding-scheme").status_code == 404
+        assert stranger.get(preview, params={"scheme_id": second["id"]}).status_code == 404
 
         # Nothing changed.
         assert _names(owner, project_id) == [coding.DEFAULT_SCHEME_NAME, "Second"]
@@ -575,3 +580,107 @@ def test_shared_account_hears_of_scheme_changes_and_run_switches(client: TestCli
     finally:
         b.close()
         time.sleep(0.01)
+
+
+def _tag_counts(client: TestClient, project_id: str) -> dict[str, list[int]]:
+    return {
+        item["name"]: item["tag_counts"] for item in _ok(client.get(f"/projects/{project_id}/coding-schemes"))["schemes"]
+    }
+
+
+def _dimension_names(client: TestClient, project_id: str) -> dict[str, list[str]]:
+    return {
+        item["name"]: item["dimension_names"]
+        for item in _ok(client.get(f"/projects/{project_id}/coding-schemes"))["schemes"]
+    }
+
+
+def test_scheme_summaries_give_the_tags_of_each_dimension_in_order(client: TestClient) -> None:
+    project_id = _project(client, "Stripes")
+    first = coding.DEFAULT_SCHEME_NAME
+    _ok(client.post(f"/projects/{project_id}/coding-scheme/dimensions", json={"name": "Type", "tags": ["reel", "story", "carousel"]}))
+    _ok(client.post(f"/projects/{project_id}/coding-scheme/dimensions", json={"name": "Gesture"}))
+    scheme = _ok(client.post(f"/projects/{project_id}/coding-scheme/dimensions", json={"name": "Mood", "tags": ["calm"]}))
+    assert _tag_counts(client, project_id) == {first: [3, 0, 1]}
+    assert _dimension_names(client, project_id) == {first: ["Type", "Gesture", "Mood"]}
+
+    # A new scheme has none; a copy has those of what it copies; a rename gives them too.
+    empty = _ok(client.post(f"/projects/{project_id}/coding-schemes", json={"name": "Empty"}))
+    assert empty["tag_counts"] == []
+    copied = _ok(client.post(f"/projects/{project_id}/coding-schemes/{scheme['id']}/copy"))
+    assert copied["tag_counts"] == [3, 0, 1]
+    assert copied["dimension_names"] == ["Type", "Gesture", "Mood"]
+    renamed = _ok(client.patch(f"/projects/{project_id}/coding-schemes/{scheme['id']}", json={"name": "Renamed"}))
+    assert renamed["tag_counts"] == [3, 0, 1]
+
+    # They follow new tags, deleted tags and moved dimensions, in the scheme changed only.
+    dims = {dim["name"]: dim for dim in scheme["dimensions"]}
+    _ok(client.post(f"/projects/{project_id}/coding-scheme/dimensions/{dims['Gesture']['id']}/tags", json={"name": "tap"}))
+    reel = dims["Type"]["tags"][0]["id"]
+    _ok(client.delete(f"/projects/{project_id}/coding-scheme/tags/{reel}"))
+    _ok(client.patch(f"/projects/{project_id}/coding-scheme/dimensions/{dims['Mood']['id']}", json={"position": 0}))
+    assert _tag_counts(client, project_id) == {"Renamed": [1, 2, 1], "Empty": [], copied["name"]: [3, 0, 1]}
+    assert _dimension_names(client, project_id) == {
+        "Renamed": ["Mood", "Type", "Gesture"],
+        "Empty": [],
+        copied["name"]: ["Type", "Gesture", "Mood"],
+    }
+
+
+def test_the_preview_of_a_switch_gives_what_the_switch_brings_over(client: TestClient, video_factory) -> None:
+    project_id, _rec, run_id, (step_a, step_b) = _seed_run(client, video_factory, name="Preview")
+    _ok(client.post(f"/projects/{project_id}/coding-scheme/dimensions", json={"name": "Type", "tags": ["reel", "story"]}))
+    first = _ok(
+        client.post(
+            f"/projects/{project_id}/coding-scheme/dimensions",
+            json={"name": "Gesture", "multiple": False, "tags": ["tap", "swipe"]},
+        )
+    )
+    old = _tag_ids(first)
+    preview = f"/runs/{run_id}/coding-scheme/preview"
+
+    second = _ok(client.post(f"/projects/{project_id}/coding-schemes", json={"name": "Second"}))
+    base = f"/projects/{project_id}/coding-schemes/{second['id']}"
+    _ok(client.post(f"{base}/dimensions", json={"name": "TYPE", "tags": ["Reel", "story", "carousel"]}))
+    _ok(client.post(f"{base}/dimensions", json={"name": "gesture", "multiple": False, "tags": ["TAP"]}))
+    empty = _ok(client.post(f"/projects/{project_id}/coding-schemes", json={"name": "Empty"}))
+
+    # A run without tags brings nothing over, and nothing is missing.
+    nothing = {"steps": 0, "tags": 0, "same_names": True}
+    assert _ok(client.get(preview, params={"scheme_id": second["id"]})) == nothing
+    assert _ok(client.get(preview, params={"scheme_id": empty["id"]})) == nothing
+
+    _ok(client.post(f"/runs/{run_id}/tags", json={"candidate_ids": [step_a], "add": [old["Type"]["reel"], old["Type"]["story"], old["Gesture"]["tap"]]}))
+    _ok(client.post(f"/runs/{run_id}/tags", json={"candidate_ids": [step_b], "add": [old["Type"]["story"]]}))
+    assert _ok(client.get(preview, params={"scheme_id": second["id"]})) == {"steps": 2, "tags": 4, "same_names": True}
+    # The scheme the run uses gives zeros; one without the dimensions brings nothing over and misses names.
+    assert _ok(client.get(preview, params={"scheme_id": first["id"]})) == nothing
+    assert _ok(client.get(preview, params={"scheme_id": empty["id"]})) == {"steps": 0, "tags": 0, "same_names": False}
+
+    # A tag with no namesake in the new scheme is said to be missing, and is not counted.
+    _ok(client.post(f"/runs/{run_id}/tags", json={"candidate_ids": [step_b], "add": [old["Gesture"]["swipe"]]}))
+    looked = _ok(client.get(preview, params={"scheme_id": second["id"]}))
+    assert looked == {"steps": 2, "tags": 4, "same_names": False}
+
+    # Nothing was written.
+    assert _ok(client.get(f"/runs/{run_id}/summary"))["coding_scheme_id"] == first["id"]
+    assert all(
+        tag["step_count"] == 0 for dim in _ok(client.get(base))["dimensions"] for tag in dim["tags"]
+    )
+
+    # The switch brings over what the preview said.
+    switched = _ok(client.put(f"/runs/{run_id}/coding-scheme", json={"coding_scheme_id": second["id"], "bring_over": True}))
+    assert switched["brought_over"] == looked["steps"]
+    assert sum(len(tags) for tags in _step_tags(client, run_id).values()) == looked["tags"]
+
+    # Back on the first scheme, the steps have those tags in the second already: nothing more to bring over.
+    _ok(client.put(f"/runs/{run_id}/coding-scheme", json={"coding_scheme_id": first["id"]}))
+    assert _ok(client.get(preview, params={"scheme_id": second["id"]})) == {"steps": 0, "tags": 0, "same_names": False}
+
+    # Schemes not in the run's project, and runs that do not exist, are not found.
+    other_id = _project(client, "Not this one")
+    elsewhere = _ok(client.post(f"/projects/{other_id}/coding-schemes", json={"name": "Theirs"}))
+    for scheme_id in ("nope", elsewhere["id"]):
+        assert client.get(preview, params={"scheme_id": scheme_id}).status_code == 404
+    assert client.get("/runs/nope/coding-scheme/preview", params={"scheme_id": second["id"]}).status_code == 404
+    assert client.get(preview).status_code == 422

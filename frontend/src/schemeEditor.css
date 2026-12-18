@@ -1,0 +1,548 @@
+/* The coding scheme editor's list of schemes and its scheme header (components/CodingSchemeDialog.tsx,
+   components/SchemeList.tsx). The editor itself is styled in styles.css; this only adds what several schemes need.
+   Motion: a new scheme slots into the list (its row opens, slides in from the left, its stripe draws in), a deleted
+   one slides back out, and showing another scheme cross-fades the body. All of it short, none of it in the way of
+   input, and none of it under prefers-reduced-motion. */
+
+/* ── The dialog with a list beside the scheme ──────────────────────────────────────── */
+
+.coding-scheme-dialog {
+  position: relative; /* the layer the body fades out on */
+}
+
+/* One scheme: the dialog lays out as it always did, as if this wrapper were not there. */
+.coding-scheme-main {
+  display: contents;
+}
+
+/* Several: the list widens the dialog by its own width, and on a wide window the dialog grows with it, so the scheme
+   has at least the room it had; and the dialog keeps one height, so that showing a short scheme after a long one does
+   not make it jump. */
+.coding-scheme-dialog.has-list {
+  width: min(100%, max(880px, 74vw), 1040px);
+  height: min(84vh, 760px);
+  flex-direction: row;
+  gap: 0;
+  padding: 0;
+  interpolate-size: allow-keywords; /* the step from fitting its content to the steady height, where browsers can */
+  transition:
+    width var(--motion-base) var(--ease-move),
+    height var(--motion-base) var(--ease-move);
+}
+
+.coding-scheme-dialog.has-list > * {
+  interpolate-size: numeric-only;
+}
+
+.coding-scheme-dialog.has-list > .coding-scheme-main {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+/* The new scheme menu over the editor, under the confirm dialog. */
+.coding-scheme-overlay ~ .pathway-menu {
+  z-index: 81;
+}
+
+/* ── The list ─────────────────────────────────────────────────────────────────────── */
+
+.scheme-list-pane {
+  flex: none;
+  width: 240px;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 10px 14px 12px;
+  border-right: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.025);
+}
+
+.scheme-list-pane.is-appearing {
+  animation: scheme-pane-in var(--motion-base) var(--ease-out);
+}
+
+@keyframes scheme-pane-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+/* As high as the editor's title line, so the two start level. */
+.scheme-list-hint {
+  flex: none;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: rgba(var(--ink-rgb), 0.5);
+}
+
+.scheme-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  /* Room for focus rings inside the scroll box. */
+  margin: 0 -4px;
+  padding: 2px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.scheme-list-row {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-rows: 1fr;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+}
+
+.scheme-list-row:hover {
+  background: rgba(var(--ink-rgb), 0.04);
+}
+
+/* The scheme shown: a white card with a thin border, as the dimensions are. */
+.scheme-list-row.is-selected {
+  background: var(--field-bg);
+  border-color: rgba(var(--ink-rgb), 0.1);
+}
+
+.scheme-list-row-inner {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scheme-list-row-body {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px 8px 7px;
+}
+
+.scheme-list-row-body > .coding-scheme-grip {
+  align-self: center;
+}
+
+.scheme-list-grip-room {
+  flex: none;
+  width: 9px;
+}
+
+.scheme-list-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* The stripe across the row, as wide as it is (SchemeList measures it). */
+.scheme-list-stripe {
+  display: block;
+  height: 6px;
+  line-height: 0;
+}
+
+.scheme-list-select {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scheme-list-select:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.45);
+  outline-offset: 2px;
+}
+
+.scheme-list-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.scheme-list-row.is-selected .scheme-list-name {
+  font-weight: 600;
+}
+
+.scheme-list-run {
+  flex: none;
+  font-size: 11px;
+  color: rgba(var(--ink-rgb), 0.5);
+}
+
+.scheme-list-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: rgba(var(--ink-rgb), 0.5);
+}
+
+.scheme-list-counts {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* "delete" comes up on the row the pointer is on; the keyboard has it in the editor's header. */
+.scheme-list-delete {
+  display: none;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: rgba(var(--ink-rgb), 0.5);
+  font: inherit;
+  cursor: pointer;
+}
+
+.scheme-list-row:hover .scheme-list-delete {
+  display: inline;
+}
+
+.scheme-list-delete:hover:not(:disabled) {
+  color: #bf2725;
+}
+
+.scheme-list-error {
+  padding: 0 10px 8px 23px;
+}
+
+.scheme-list-row.is-dragged {
+  opacity: 0.42;
+}
+
+.scheme-list-row.is-drop-before::before,
+.scheme-list-row.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.scheme-list-row.is-drop-before::before {
+  top: -3px;
+}
+
+.scheme-list-row.is-drop-after::after {
+  bottom: -3px;
+}
+
+.scheme-list-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px 8px 0;
+}
+
+.scheme-list-footer .editable-name-error {
+  overflow-wrap: anywhere;
+}
+
+/* A new scheme slots in: its row opens, it slides in from the left, and its stripe draws in last. */
+.scheme-list-row.is-arriving {
+  animation: scheme-row-open var(--motion-base) var(--ease-move) both;
+}
+
+.scheme-list-row.is-arriving > .scheme-list-row-inner {
+  overflow: hidden;
+  animation: scheme-row-slot-in var(--motion-slow) var(--ease-out) both;
+}
+
+.scheme-list-row.is-arriving .scheme-list-stripe svg {
+  animation: scheme-stripe-draw var(--motion-slow) var(--ease-out) var(--motion-fast) both;
+}
+
+/* A deleted one slides back out the way it came, and its room closes after it. */
+.scheme-list-row.is-leaving {
+  pointer-events: none;
+  animation: scheme-row-close var(--motion-slow) var(--ease-move) both;
+}
+
+.scheme-list-row.is-leaving > .scheme-list-row-inner {
+  overflow: hidden;
+  animation: scheme-row-slot-out var(--motion-base) var(--ease-out) both;
+}
+
+@keyframes scheme-row-open {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes scheme-row-close {
+  0%,
+  50% {
+    grid-template-rows: 1fr;
+  }
+  100% {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes scheme-row-slot-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes scheme-row-slot-out {
+  to {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes scheme-stripe-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* A stripe follows its scheme as dimensions and tags come and go: the bars move over and change shade. */
+:is(.scheme-editor-stripe, .scheme-list-stripe) .scheme-stripe-bar {
+  transition:
+    x var(--motion-base) var(--ease-move),
+    width var(--motion-base) var(--ease-move),
+    fill var(--motion-base) var(--ease-out);
+}
+
+/* ── The header: the scheme's stripe and name ─────────────────────────────────────── */
+
+/* The name takes the room the links and the close button leave, never more: it starts from nothing (so it never
+   pushes them onto a line of their own) and grows into what is free. A long name is cut short; its full name shows
+   on hover. */
+.coding-scheme-header-copy > .scheme-editor-heading {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.scheme-editor-heading > .scheme-editor-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.editable-name.scheme-editor-name:not(.editable-name-editing) {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.editable-name.scheme-editor-name:not(.editable-name-editing) > * {
+  flex: none;
+}
+
+.editable-name.scheme-editor-name:not(.editable-name-editing) > .scheme-editor-name-text,
+.editable-name.scheme-editor-name:not(.editable-name-editing) > :has(> .scheme-editor-name-text),
+.editable-name.scheme-editor-name:not(.editable-name-editing) .scheme-editor-name-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The title clips a long name to its line, but not the rename field, which is taller than the line: clipped, it would
+   lose its border and rounded corners at the top and bottom. */
+.scheme-editor-heading.is-renaming > .scheme-editor-title {
+  flex: 1 1 auto;
+  overflow: visible;
+}
+
+/* While the name is edited, the codebook links step aside: the field takes the header's width. */
+.coding-scheme-header:has(.scheme-editor-heading.is-renaming) > .coding-scheme-header-actions {
+  display: none;
+}
+
+.scheme-editor-heading.is-renaming .editable-name-edit.coding-scheme-rename-field {
+  flex: 1 1 auto;
+}
+
+.scheme-editor-stripe-wrap {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  line-height: 0;
+}
+
+.scheme-editor-stripe-wrap.is-drawing svg {
+  animation: scheme-stripe-draw var(--motion-slow) var(--ease-out) both;
+}
+
+.scheme-editor-name-text {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.coding-scheme-dialog .editable-name-input.scheme-editor-name-input {
+  font-size: 15px;
+  font-weight: 600;
+  padding: 0 5px;
+}
+
+.editable-name.scheme-editor-name.editable-name-editing {
+  width: 100%;
+}
+
+.scheme-editor-delete {
+  flex: none;
+}
+
+.scheme-editor-delete:hover:not(:disabled),
+.scheme-editor-delete:focus-visible:not(:disabled) {
+  color: #bf2725;
+}
+
+/* ── Showing another scheme: the body cross-fades ─────────────────────────────────── */
+
+.coding-scheme-body.is-switched {
+  animation: scheme-body-in var(--motion-base) var(--ease-out);
+}
+
+.scheme-body-ghosts {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.scheme-body-ghost {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  overflow: hidden;
+  animation: scheme-body-out var(--motion-base) var(--ease-out) forwards;
+}
+
+@keyframes scheme-body-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scheme-body-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ── Narrow windows: the list above the scheme ────────────────────────────────────── */
+
+@media (max-width: 720px) {
+  .coding-scheme-dialog.has-list {
+    flex-direction: column;
+  }
+
+  .scheme-list-pane {
+    width: auto;
+    max-height: 34%;
+    padding: 14px 14px 10px;
+    border-right: none;
+    border-bottom: 1px solid rgba(var(--ink-rgb), 0.08);
+  }
+
+  .scheme-list-hint {
+    min-height: 0;
+  }
+}
+
+/* ── Dark ─────────────────────────────────────────────────────────────────────────── */
+
+[data-theme="dark"] .scheme-list-pane {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+[data-theme="dark"] .scheme-list-row.is-selected {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .scheme-list-row.is-drop-before::before,
+[data-theme="dark"] .scheme-list-row.is-drop-after::after {
+  background: var(--accent-strong);
+}
+
+[data-theme="dark"] .scheme-list-delete:hover:not(:disabled),
+[data-theme="dark"] .scheme-editor-delete:hover:not(:disabled),
+[data-theme="dark"] .scheme-editor-delete:focus-visible:not(:disabled) {
+  color: #f07068;
+}
+
+/* ── No motion ────────────────────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .scheme-list-pane.is-appearing,
+  .scheme-list-row.is-arriving,
+  .scheme-list-row.is-arriving > .scheme-list-row-inner,
+  .scheme-list-row.is-arriving .scheme-list-stripe svg,
+  .scheme-list-row.is-leaving,
+  .scheme-list-row.is-leaving > .scheme-list-row-inner,
+  .scheme-editor-stripe-wrap.is-drawing svg,
+  .coding-scheme-body.is-switched,
+  .scheme-body-ghost {
+    animation: none;
+  }
+
+  .coding-scheme-dialog.has-list,
+  .scheme-list-row,
+  :is(.scheme-editor-stripe, .scheme-list-stripe) .scheme-stripe-bar {
+    transition: none;
+  }
+}

@@ -7,6 +7,9 @@ import type {
   CandidateStatus,
   CodebookCheck,
   CodingScheme,
+  CodingSchemeSummary,
+  RunCodingScheme,
+  SchemeSwitchPreview,
   ExportBundle,
   ExportMode,
   ExportPart,
@@ -489,16 +492,25 @@ export function setCandidateStatuses(runId: string, candidateIds: string[], stat
   return request<void>(`/runs/${runId}/candidates/status`, jsonBody('POST', { candidate_ids: candidateIds, status }));
 }
 
-/** A project's coding scheme: ordered dimensions and their ordered tags. */
-export function getCodingScheme(projectId: string): Promise<CodingScheme> {
-  return request<CodingScheme>(`/projects/${projectId}/coding-scheme`);
+/**
+ * Where one of a project's coding schemes lives in the API: with no `schemeId` the routes of 1.5, which act on the
+ * project's first scheme (and make it when a first dimension arrives).
+ */
+function schemePath(projectId: string, schemeId?: string | null): string {
+  return schemeId ? `/projects/${projectId}/coding-schemes/${schemeId}` : `/projects/${projectId}/coding-scheme`;
+}
+
+/** One of a project's coding schemes (with no `schemeId` its first): ordered dimensions and their ordered tags. */
+export function getCodingScheme(projectId: string, schemeId?: string | null): Promise<CodingScheme> {
+  return request<CodingScheme>(schemePath(projectId, schemeId));
 }
 
 export function createCodingDimension(
   projectId: string,
   payload: { name: string; short_name?: string | null; description?: string | null; multiple?: boolean; tags?: string[] },
+  schemeId?: string | null,
 ): Promise<CodingScheme> {
-  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions`, jsonBody('POST', payload));
+  return request<CodingScheme>(`${schemePath(projectId, schemeId)}/dimensions`, jsonBody('POST', payload));
 }
 
 export function updateCodingDimension(
@@ -515,25 +527,28 @@ export function updateCodingDimension(
     previous_description?: string;
     previous_order?: string[];
   },
+  schemeId?: string | null,
 ): Promise<CodingScheme> {
-  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}`, jsonBody('PATCH', payload));
+  return request<CodingScheme>(`${schemePath(projectId, schemeId)}/dimensions/${dimensionId}`, jsonBody('PATCH', payload));
 }
 
 export function deleteCodingDimension(
   projectId: string,
   dimensionId: string,
   seen?: { seen_uses: number; seen_tags: number },
+  schemeId?: string | null,
 ): Promise<CodingScheme> {
   const query = seen ? `?seen_uses=${seen.seen_uses}&seen_tags=${seen.seen_tags}` : '';
-  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}${query}`, { method: 'DELETE' });
+  return request<CodingScheme>(`${schemePath(projectId, schemeId)}/dimensions/${dimensionId}${query}`, { method: 'DELETE' });
 }
 
 export function createCodingTag(
   projectId: string,
   dimensionId: string,
   payload: { name: string; description?: string | null },
+  schemeId?: string | null,
 ): Promise<CodingScheme> {
-  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/dimensions/${dimensionId}/tags`, jsonBody('POST', payload));
+  return request<CodingScheme>(`${schemePath(projectId, schemeId)}/dimensions/${dimensionId}/tags`, jsonBody('POST', payload));
 }
 
 export function updateCodingTag(
@@ -547,17 +562,78 @@ export function updateCodingTag(
     previous_description?: string;
     previous_order?: string[];
   },
+  schemeId?: string | null,
 ): Promise<CodingScheme> {
-  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/tags/${tagId}`, jsonBody('PATCH', payload));
+  return request<CodingScheme>(`${schemePath(projectId, schemeId)}/tags/${tagId}`, jsonBody('PATCH', payload));
 }
 
 export function deleteCodingTag(
   projectId: string,
   tagId: string,
   seen?: { seen_uses: number },
+  schemeId?: string | null,
 ): Promise<CodingScheme> {
   const query = seen ? `?seen_uses=${seen.seen_uses}` : '';
-  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/tags/${tagId}${query}`, { method: 'DELETE' });
+  return request<CodingScheme>(`${schemePath(projectId, schemeId)}/tags/${tagId}${query}`, { method: 'DELETE' });
+}
+
+/** A project's coding schemes in order, each with its counts and the shape its stripe is drawn from. */
+export async function listCodingSchemes(projectId: string): Promise<CodingSchemeSummary[]> {
+  return (await request<{ schemes: CodingSchemeSummary[] }>(`/projects/${projectId}/coding-schemes`)).schemes;
+}
+
+/** A new coding scheme at the end of the list: empty, or with the dimensions and tags of `copy_of`. */
+export function createCodingScheme(
+  projectId: string,
+  payload: { name: string; description?: string | null; copy_of?: string | null },
+): Promise<CodingSchemeSummary> {
+  return request<CodingSchemeSummary>(`/projects/${projectId}/coding-schemes`, jsonBody('POST', payload));
+}
+
+/** A copy of a scheme's dimensions and tags (none of its step tags); with no name, "<name> (copy)". */
+export function copyCodingScheme(projectId: string, schemeId: string, name?: string): Promise<CodingSchemeSummary> {
+  return request<CodingSchemeSummary>(
+    `/projects/${projectId}/coding-schemes/${schemeId}/copy`,
+    jsonBody('POST', name === undefined ? {} : { name }),
+  );
+}
+
+/** Rename a scheme, change its description (null clears it) or move it in the list. */
+export function updateCodingScheme(
+  projectId: string,
+  schemeId: string,
+  payload: { name?: string; description?: string | null; position?: number },
+): Promise<CodingSchemeSummary> {
+  return request<CodingSchemeSummary>(`/projects/${projectId}/coding-schemes/${schemeId}`, jsonBody('PATCH', payload));
+}
+
+/** Delete a scheme no run uses, with its dimensions, tags and every tag of it on a step. */
+export function deleteCodingScheme(projectId: string, schemeId: string): Promise<void> {
+  return request<void>(`/projects/${projectId}/coding-schemes/${schemeId}`, { method: 'DELETE' });
+}
+
+/** The scheme a run uses, and the tags its steps keep in others. */
+export function getRunCodingScheme(runId: string): Promise<RunCodingScheme> {
+  return request<RunCodingScheme>(`/runs/${runId}/coding-scheme`);
+}
+
+/** What switching a run to `schemeId` with bring-over would give, without doing it. */
+export function previewRunCodingScheme(runId: string, schemeId: string): Promise<SchemeSwitchPreview> {
+  return request<SchemeSwitchPreview>(`/runs/${runId}/coding-scheme/preview?scheme_id=${encodeURIComponent(schemeId)}`);
+}
+
+/** Have a run use another of its project's schemes; its tags in the old one stay, out of sight. */
+export function switchRunCodingScheme(runId: string, schemeId: string, bringOver: boolean): Promise<RunCodingScheme> {
+  return request<RunCodingScheme>(
+    `/runs/${runId}/coding-scheme`,
+    jsonBody('PUT', { coding_scheme_id: schemeId, bring_over: bringOver }),
+  );
+}
+
+/** Delete the tags a run's steps keep in schemes it no longer uses (or in that one scheme). */
+export async function clearRunHiddenTags(runId: string, schemeId?: string | null): Promise<number> {
+  const query = schemeId ? `?scheme_id=${encodeURIComponent(schemeId)}` : '';
+  return (await request<{ removed: number }>(`/runs/${runId}/hidden-tags${query}`, { method: 'DELETE' })).removed;
 }
 
 /** Add or remove tags on one or more steps of a run; answers with the resulting tag ids per step. */
@@ -612,9 +688,9 @@ async function downloadApiFile(path: string, fallbackFilename: string): Promise<
   return filename;
 }
 
-/** Download a project's coding scheme as a CSV codebook. */
-export function downloadCodebook(projectId: string): Promise<string> {
-  return downloadApiFile(`/projects/${projectId}/coding-scheme.csv`, 'coding-scheme.csv');
+/** Download one of a project's coding schemes (with no `schemeId` its first) as a CSV codebook. */
+export function downloadCodebook(projectId: string, schemeId?: string | null): Promise<string> {
+  return downloadApiFile(`${schemePath(projectId, schemeId)}.csv`, 'coding-scheme.csv');
 }
 
 /** Download a starter CSV codebook template to edit in a spreadsheet. */
@@ -623,12 +699,12 @@ export function downloadCodebookTemplate(): Promise<string> {
 }
 
 /** Check a CSV codebook against a project's coding scheme without changing anything. */
-export async function checkCodebook(projectId: string, file: File): Promise<CodebookCheck> {
+export async function checkCodebook(projectId: string, file: File, schemeId?: string | null): Promise<CodebookCheck> {
   // Probe a byte first so a file edited on disk raises NotReadableError cleanly rather than a generic network error.
   await file.slice(0, 1).arrayBuffer();
   const formData = new FormData();
   formData.set('file', file);
-  return request<CodebookCheck>(`/projects/${projectId}/coding-scheme/import/check`, {
+  return request<CodebookCheck>(`${schemePath(projectId, schemeId)}/import/check`, {
     method: 'POST',
     body: formData,
   });
@@ -639,13 +715,14 @@ export async function importCodebook(
   projectId: string,
   file: File,
   options: { seen: string; useFile: string[] },
+  schemeId?: string | null,
 ): Promise<CodingScheme> {
   await file.slice(0, 1).arrayBuffer();
   const formData = new FormData();
   formData.set('file', file);
   formData.set('seen', options.seen);
   formData.set('use_file', JSON.stringify(options.useFile));
-  return request<CodingScheme>(`/projects/${projectId}/coding-scheme/import`, {
+  return request<CodingScheme>(`${schemePath(projectId, schemeId)}/import`, {
     method: 'POST',
     body: formData,
   });

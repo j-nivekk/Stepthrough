@@ -1,55 +1,77 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
   ApiError,
+  copyCodingScheme,
   createCodingDimension,
+  createCodingScheme,
   createCodingTag,
   deleteCodingDimension,
+  deleteCodingScheme,
   deleteCodingTag,
   downloadCodebook,
   downloadCodebookTemplate,
+  getCodingScheme,
   updateCodingDimension,
+  updateCodingScheme,
   updateCodingTag,
 } from '../api';
 import { useLive } from '../features/live/LiveProvider';
 import {
   DESCRIPTION_MAX,
   DIMENSION_NAME_MAX,
+  EMPTY_CODING_SCHEME,
   SHORT_NAME_MAX,
   TAG_NAME_MAX,
   clearIfUnchanged,
+  codingSchemeKey,
+  codingSchemesKey,
   isSchemeRefusal,
   moveDimensionInScheme,
   moveTagInScheme,
   reconcileSavedDraft,
+  tagCountsOf,
+  dimensionNamesOf,
   validateDimensionName,
   validateTagName,
 } from '../lib/coding';
 import { lowerOutsideQuotes } from '../lib/formatters';
 import { schemeItemEditor } from '../lib/live';
 import { isCommandBarInput } from '../lib/utils';
-import type { CodingDimension, CodingScheme, CodingTag } from '../types';
+import type { CodingDimension, CodingScheme, CodingSchemeSummary, CodingTag } from '../types';
+import { FloatingActionMenu, type ActionItem } from './ActionMenu';
 import { EDITED_ELSEWHERE } from './CandidateCard';
 import { CodebookImport } from './CodebookImport';
 import { useConfirm, type ConfirmRequest } from './ConfirmDialog';
+import { DragGrip } from './DragGrip';
 import { EditableName } from './EditableName';
 import { GrowingText } from './GrowingText';
+import { SchemeList, prefersReducedMotion, useSchemeListPresence } from './SchemeList';
+import { SchemeStripe } from './SchemeStripe';
 import { useSortByDrag, type DragGripHandlers } from './useSortByDrag';
 
 export interface CodingSchemeDialogProps {
   projectId: string;
-  scheme: CodingScheme;
-  loading: boolean;
-  loadError: string | null;
+  /** The project's schemes in order; [] when it has none. */
+  schemes: CodingSchemeSummary[];
+  /** The scheme shown first; null when the project has none. */
+  initialSchemeId: string | null;
+  /** The open run's scheme, marked in the list; null without a run. */
+  runSchemeId: string | null;
   initialView?: 'scheme' | 'import';
   viewRequestNonce?: number;
   onSchemeChange: (projectId: string, scheme: CodingScheme, options?: { deleted?: boolean }) => Promise<void> | void;
-  onSchemeRefusal: (projectId: string) => void;
+  /** The list changed: a scheme was created, copied, renamed, moved or deleted. */
+  onSchemesChange: (projectId: string) => void;
+  onSchemeRefusal: (projectId: string, schemeId?: string | null) => void;
   onMovingChange: (moving: boolean) => void;
   onClose: () => void;
 }
+
+/** Reload a scheme after a refusal: the change may have been refused because it was changed elsewhere. */
+type SchemeRefusal = (projectId: string, schemeId?: string | null) => void;
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])';
@@ -103,6 +125,7 @@ function useSchemeItemEditing(projectId: string, itemId: string) {
  */
 function useSchemeTextField({
   projectId,
+  schemeId,
   savedValue,
   clean,
   lockedElsewhere,
@@ -112,13 +135,14 @@ function useSchemeTextField({
   onSchemeRefusal,
 }: {
   projectId: string;
+  schemeId: string | null;
   savedValue: string;
   clean: (raw: string) => string;
   lockedElsewhere: boolean;
   save: (next: string | null, previous: string) => Promise<CodingScheme>;
   fallbackError: string;
   onSchemeChange: (projectId: string, scheme: CodingScheme) => Promise<void> | void;
-  onSchemeRefusal: (projectId: string) => void;
+  onSchemeRefusal: SchemeRefusal;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const openRef = useRef(false); // as isOpen, but known at once
@@ -202,10 +226,10 @@ function useSchemeTextField({
         // Put the current saved text back in the field (and reload the latest), keeping what was typed in the message.
         const lost = clean(draftRef.current) || typed;
         putBack();
-        onSchemeRefusal(projectId);
+        onSchemeRefusal(projectId, schemeId);
         setError(conflictDescriptionError(saveError, lost));
       } else {
-        if (isSchemeRefusal(saveError)) onSchemeRefusal(projectId);
+        if (isSchemeRefusal(saveError)) onSchemeRefusal(projectId, schemeId);
         setError(errorText(saveError, fallbackError));
       }
     } finally {
@@ -357,82 +381,65 @@ function SchemeTextEdit({
   );
 }
 
-/** Six-dot grip: dragged with the pointer, or moved with the arrow keys when it has the focus. It is never
- *  really disabled, as that would lose the focus between two presses; a move that cannot start is ignored. */
-function DragGrip({
-  disabled,
-  dragging,
-  handlers,
-  index,
-  label,
-  onMove,
-  total,
-}: {
-  disabled: boolean;
-  dragging: boolean;
-  handlers: DragGripHandlers;
-  index: number;
-  label: string;
-  onMove: (toIndex: number) => void;
-  total: number;
-}) {
-  const gripRef = useRef<HTMLButtonElement | null>(null);
-  const movedByKeyRef = useRef(false);
+/** The name the project's first scheme is given; a project with one scheme by that name shows "coding scheme". */
+const DEFAULT_SCHEME_NAME = 'Coding scheme';
+const SCHEME_NAME_MAX = 60;
+const NO_ERRORS: Record<string, string> = {};
 
-  // Follow a row that the arrow keys moved out of the visible part of the dialog.
-  useEffect(() => {
-    if (!movedByKeyRef.current) return;
-    movedByKeyRef.current = false;
-    gripRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [index]);
+function isDefaultSchemeName(name: string | null | undefined): boolean {
+  return !name || name.toLocaleLowerCase() === DEFAULT_SCHEME_NAME.toLocaleLowerCase();
+}
 
-  return (
-    <button
-      aria-disabled={disabled}
-      aria-label={`move ${label}, ${index + 1} of ${total}`}
-      className={`coding-scheme-grip ${dragging ? 'is-dragging' : ''} ${disabled ? 'is-disabled' : ''}`}
-      onKeyDown={(event) => {
-        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-        event.preventDefault();
-        const toIndex = index + (event.key === 'ArrowUp' ? -1 : 1);
-        if (disabled || dragging || toIndex < 0 || toIndex >= total) return;
-        movedByKeyRef.current = true;
-        onMove(toIndex);
-      }}
-      onLostPointerCapture={handlers.onLostPointerCapture}
-      onPointerCancel={handlers.onPointerCancel}
-      onPointerDown={disabled ? undefined : handlers.onPointerDown}
-      onPointerMove={handlers.onPointerMove}
-      onPointerUp={handlers.onPointerUp}
-      ref={gripRef}
-      title="drag to sort, or use the arrow keys"
-      type="button"
-    >
-      <svg aria-hidden="true" fill="currentColor" height="12" viewBox="0 0 10 14" width="9">
-        <circle cx="3" cy="2.5" r="1.15" />
-        <circle cx="7" cy="2.5" r="1.15" />
-        <circle cx="3" cy="7" r="1.15" />
-        <circle cx="7" cy="7" r="1.15" />
-        <circle cx="3" cy="11.5" r="1.15" />
-        <circle cx="7" cy="11.5" r="1.15" />
-      </svg>
-    </button>
-  );
+/** A name for a new scheme that no other scheme of the project has: `base`, else `base 2`, `base 3` and so on. */
+function uniqueSchemeName(base: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((name) => name.toLocaleLowerCase()));
+  const clean = base.trim().replace(/\s+/g, ' ').slice(0, SCHEME_NAME_MAX).trim() || DEFAULT_SCHEME_NAME;
+  if (!used.has(clean.toLocaleLowerCase())) return clean;
+  for (let number = 2; ; number += 1) {
+    const suffix = ` ${number}`;
+    const candidate = `${clean.slice(0, SCHEME_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+    if (!used.has(candidate.toLocaleLowerCase())) return candidate;
+  }
+}
+
+/** A scheme made from a codebook is named after the file, without its extension. */
+function schemeNameFromFile(fileName: string): string {
+  return fileName.replace(/\.[^.]*$/, '').trim() || 'Codebook';
+}
+
+/** The list with one scheme moved to `toIndex`, as the server places it. */
+function moveInList(list: CodingSchemeSummary[], schemeId: string, toIndex: number): CodingSchemeSummary[] {
+  const moved = list.find((item) => item.id === schemeId);
+  if (!moved) return list;
+  const rest = list.filter((item) => item.id !== schemeId);
+  rest.splice(Math.max(0, Math.min(toIndex, rest.length)), 0, moved);
+  return rest;
+}
+
+/** What deleting a scheme takes with it, for the question before. */
+function deleteSchemeDetail(dimensions: number, tags: number, uses: number): string {
+  const parts = [dimensions === 1 ? '1 dimension' : `${dimensions} dimensions`];
+  if (tags > 0) parts.push(tags === 1 ? '1 tag' : `${tags} tags`);
+  const kept = uses > 0 ? `, with ${uses === 1 ? '1 tag' : `${uses} tags`} on steps of runs that used it before` : '';
+  return `its ${parts.join(' and ')} go with it${kept}. this cannot be undone.`;
 }
 
 /**
- * Modal dialog for editing a project's coding scheme: ordered dimensions (name, description,
- * one-tag or several-tags per step, export column, reorder, delete) and each dimension's ordered tags.
- * Every change saves at once; refusals appear beside the control they concern.
+ * Modal dialog for editing a project's coding schemes. It shows one scheme at a time: ordered dimensions (name,
+ * description, one-tag or several-tags per step, export column, reorder, delete) and each dimension's ordered tags.
+ * With two or more schemes, a list beside it shows the others, sorts them, and makes and deletes them; with one, the
+ * editor looks as it did before there could be several. Every change saves at once; refusals appear beside the
+ * control they concern.
  */
 export function CodingSchemeDialog({
   projectId,
-  scheme,
-  loading,
-  loadError,
+  schemes,
+  initialSchemeId,
+  runSchemeId,
   initialView = 'scheme',
   viewRequestNonce = 0,
   onSchemeChange,
+  onSchemesChange,
   onSchemeRefusal,
   onMovingChange,
   onClose,
@@ -441,18 +448,59 @@ export function CodingSchemeDialog({
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const ghostLayerRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const importButtonRef = useRef<HTMLButtonElement | null>(null);
+  const newTriggerRef = useRef<HTMLButtonElement | null>(null);
   const newDimInputRef = useRef<HTMLInputElement | null>(null);
-  const returnFocusToImportRef = useRef(false);
+  const returnFocusRef = useRef<'import' | 'new' | null>(null);
   const initialNonceRef = useRef(viewRequestNonce);
   const confirmingRef = useRef(false);
   const sortingRef = useRef(false);
   const movingRef = useRef(false);
+  const menuOpenRef = useRef(false);
+  const creatingRef = useRef(false);
+  const deletingRef = useRef(false);
+  const schemeMovingRef = useRef(false);
+  /** A scheme made for a codebook that is not imported yet: taken away again when the import is left. */
+  const freshRef = useRef<{ id: string; fileName: string } | null>(null);
+  /** The scheme shown before "from a codebook…", to go back to when that is left. */
+  const returnToRef = useRef<string | null>(null);
+  const prepareChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const importBusyRef = useRef(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
   const queryClient = useQueryClient();
 
+  const [shownId, setShownId] = useState<string | null>(initialSchemeId);
+  const shownIdRef = useRef(shownId);
+  shownIdRef.current = shownId;
+  const schemesRef = useRef(schemes);
+  schemesRef.current = schemes;
+
+  const schemeQuery = useQuery<CodingScheme>({
+    queryKey: codingSchemeKey(projectId, shownId),
+    queryFn: async () => {
+      const loaded = await getCodingScheme(projectId, shownId);
+      // The project's first, asked for before its id was known: kept under its id too.
+      if (!shownId && loaded.id) queryClient.setQueryData(codingSchemeKey(projectId, loaded.id), loaded);
+      return loaded;
+    },
+  });
+  const scheme = schemeQuery.data ?? EMPTY_CODING_SCHEME;
+  const loading = schemeQuery.isPending;
+  const loadError = schemeQuery.isError
+    ? schemeQuery.error instanceof Error
+      ? lowerOutsideQuotes(schemeQuery.error.message)
+      : 'could not load the coding scheme.'
+    : null;
+
   const [view, setView] = useState<'scheme' | 'import'>(initialView);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  /** What the import view imports into: the scheme shown, or a new scheme made from the file. */
+  const [importTarget, setImportTarget] = useState<'shown' | 'new'>('shown');
+  const importTargetRef = useRef(importTarget);
+  const [freshId, setFreshId] = useState<string | null>(null);
   const [importStatus, setImportStatus] = useState('');
   const [newDimName, setNewDimName] = useState('');
   const [addingDim, setAddingDim] = useState(false);
@@ -466,6 +514,42 @@ export function CodingSchemeDialog({
   const [moving, setMoving] = useState(false);
   /** Refused moves, by the id of the dimension or tag. */
   const [moveErrors, setMoveErrors] = useState<Record<string, string>>({});
+  /** How many times another scheme was shown: the body and the stripe come in anew each time. */
+  const [switchCount, setSwitchCount] = useState(0);
+  /** The body fades in: another scheme was shown since it was last on screen (not on coming back from an import). */
+  const [bodyFade, setBodyFade] = useState(false);
+  const [schemeMoving, setSchemeMoving] = useState(false);
+  const [creating, setCreating] = useState(false);
+  /** A refusal about the schemes themselves, shown where it was asked for: a scheme's row, the header or "new". */
+  const [schemeError, setSchemeError] = useState<{ at: string; text: string } | null>(null);
+  /** A scheme just made: its name opens for renaming as soon as it shows. */
+  const [renameRequest, setRenameRequest] = useState<{ schemeId: string; token: number } | null>(null);
+  const [renamingScheme, setRenamingScheme] = useState(false);
+  const [newMenu, setNewMenu] = useState<{ x: number; y: number; alignRight: boolean; anchorTop: number } | null>(
+    null,
+  );
+  menuOpenRef.current = Boolean(newMenu);
+
+  const rows = useSchemeListPresence(schemes);
+  const hasList = rows.length >= 2;
+  const hasListRef = useRef(hasList);
+  hasListRef.current = hasList;
+  const [listAtOpen] = useState(hasList);
+
+  const shownSummary = useMemo(() => schemes.find((item) => item.id === shownId) ?? null, [schemes, shownId]);
+  const loadedShown = Boolean(shownId) && scheme.id === shownId;
+  const shownName = (loadedShown ? scheme.name : null) ?? shownSummary?.name ?? null;
+  // One scheme by its first name reads "coding scheme", as before there could be several; a name someone gave it,
+  // or a list beside it, makes the name the title.
+  const named = Boolean(shownId && shownName) && (hasList || !isDefaultSchemeName(shownName));
+  const shownTagCounts = useMemo(
+    () => (loadedShown ? tagCountsOf(scheme) : (shownSummary?.tag_counts ?? [])),
+    [loadedShown, scheme, shownSummary],
+  );
+  const shownNames = useMemo(
+    () => (loadedShown ? dimensionNamesOf(scheme) : (shownSummary?.dimension_names ?? [])),
+    [loadedShown, scheme, shownSummary],
+  );
 
   const schemeRef = useRef(scheme);
   schemeRef.current = scheme;
@@ -477,16 +561,129 @@ export function CodingSchemeDialog({
 
   useEffect(() => () => onMovingChange(false), [onMovingChange]);
 
+  /** The body as it was, laid over the new one and faded out, while the new one fades in. */
+  const crossFade = useCallback(() => {
+    const body = scrollBodyRef.current;
+    const layer = ghostLayerRef.current;
+    const dialog = dialogRef.current;
+    if (!body || !layer || !dialog || prefersReducedMotion()) return;
+    const from = body.getBoundingClientRect();
+    const origin = dialog.getBoundingClientRect();
+    const ghost = body.cloneNode(true) as HTMLElement;
+    for (const element of ghost.querySelectorAll('[id]')) element.removeAttribute('id');
+    ghost.classList.remove('is-switched');
+    ghost.classList.add('scheme-body-ghost');
+    ghost.inert = true;
+    ghost.style.left = `${from.left - origin.left - dialog.clientLeft}px`;
+    ghost.style.top = `${from.top - origin.top - dialog.clientTop}px`;
+    ghost.style.width = `${from.width}px`;
+    ghost.style.height = `${from.height}px`;
+    layer.replaceChildren(ghost);
+    ghost.scrollTop = body.scrollTop;
+    const remove = () => ghost.remove();
+    ghost.addEventListener('animationend', remove, { once: true });
+    window.setTimeout(remove, 600);
+  }, []);
+
+  /** Show another of the project's schemes; what was typed or refused for the one before goes with it. */
+  const showScheme = useCallback(
+    (nextId: string | null, { fade = true }: { fade?: boolean } = {}) => {
+      if (nextId === shownIdRef.current) return;
+      if (fade) crossFade();
+      shownIdRef.current = nextId;
+      setShownId(nextId);
+      setSwitchCount((count) => count + 1);
+      setBodyFade(true);
+      setNewDimName('');
+      setNewDimError('');
+      setAddedDimId(null);
+      setMoveErrors({});
+      setImportStatus('');
+      setCodebookError('');
+      setRenamingScheme(false);
+    },
+    [crossFade],
+  );
+
+  /** The project's first scheme, once it has one: made here by a first dimension or an import, or elsewhere. */
+  const adopt = useCallback((schemeId: string) => {
+    if (shownIdRef.current) return;
+    shownIdRef.current = schemeId;
+    setShownId(schemeId);
+  }, []);
+
+  useEffect(() => {
+    if (!shownId && scheme.id) adopt(scheme.id);
+  }, [adopt, scheme.id, shownId]);
+
+  // A scheme shown that is no longer in the list was deleted (elsewhere: here the next one is shown first). One made
+  // here a moment ago that the list has not caught up with yet is not taken for one.
+  const seenInListRef = useRef(new Set<string>());
+  useEffect(() => {
+    for (const item of schemes) seenInListRef.current.add(item.id);
+    const current = shownIdRef.current;
+    if (!current) {
+      if (schemes[0]) adopt(schemes[0].id);
+      return;
+    }
+    if (schemes.some((item) => item.id === current) || !seenInListRef.current.has(current)) return;
+    const next = schemes.find((item) => item.id === runSchemeId) ?? schemes[0] ?? null;
+    showScheme(next?.id ?? null, { fade: false });
+  }, [adopt, runSchemeId, schemes, showScheme]);
+
+  const handleSchemeChange = useCallback(
+    async (targetProjectId: string, updated: CodingScheme, options?: { deleted?: boolean }) => {
+      await onSchemeChange(targetProjectId, updated, options);
+      if (targetProjectId === projectId && updated.id && !shownIdRef.current) {
+        adopt(updated.id);
+        onSchemesChange(targetProjectId);
+      }
+    },
+    [adopt, onSchemeChange, onSchemesChange, projectId],
+  );
+
+  /** Change the project's list of schemes in the cache at once; the list reloads after (`onSchemesChange`). */
+  const patchList = useCallback(
+    async (update: (list: CodingSchemeSummary[]) => CodingSchemeSummary[]) => {
+      const queryKey = codingSchemesKey(projectId);
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<CodingSchemeSummary[]>(queryKey, (current) =>
+        Array.isArray(current) ? update(current) : current,
+      );
+    },
+    [projectId, queryClient],
+  );
+
+  const prefetchScheme = useCallback(
+    (schemeId: string) => {
+      void queryClient.prefetchQuery({
+        queryKey: codingSchemeKey(projectId, schemeId),
+        queryFn: () => getCodingScheme(projectId, schemeId),
+        staleTime: 30_000,
+      });
+    },
+    [projectId, queryClient],
+  );
+
+  /** After a delete took away what had the focus: the scheme shown in the list, else the close button. */
+  const keepFocusInside = useCallback(() => {
+    const dialog = dialogRef.current;
+    const active = document.activeElement;
+    if (!dialog || (active instanceof HTMLElement && dialog.contains(active) && !active.closest('[inert]'))) return;
+    (dialog.querySelector<HTMLElement>('.scheme-list-select[aria-current="true"]') ?? closeButtonRef.current)?.focus();
+  }, []);
+
   // Shows the new order at once and then saves it; only one move saves at a time.
   const saveMove = useCallback(
     async (
       itemId: string,
       reorder: (scheme: CodingScheme) => CodingScheme,
-      send: (before: CodingScheme) => Promise<CodingScheme>,
+      send: (before: CodingScheme, schemeId: string | null) => Promise<CodingScheme>,
       fallback: string,
     ) => {
       if (movingRef.current || reorder(schemeRef.current) === schemeRef.current) return;
-      const queryKey = ['coding-scheme', projectId];
+      const schemeId = shownIdRef.current;
+      const queryKey = codingSchemeKey(projectId, schemeId);
       movingRef.current = true;
       onMovingChange(true);
       setMoving(true);
@@ -496,12 +693,12 @@ export function CodingSchemeDialog({
       const before = schemeRef.current;
       queryClient.setQueryData<CodingScheme>(queryKey, reorder(before));
       try {
-        const updated = await send(before);
-        await onSchemeChange(projectId, updated);
+        const updated = await send(before, schemeId);
+        await handleSchemeChange(projectId, updated);
       } catch (error) {
         queryClient.setQueryData<CodingScheme>(queryKey, before);
         // The refusal may mean that the scheme was changed elsewhere, so look at what it is now.
-        onSchemeRefusal(projectId);
+        onSchemeRefusal(projectId, schemeId);
         setMoveErrors((current) => ({ ...current, [itemId]: errorText(error, fallback) }));
       } finally {
         movingRef.current = false;
@@ -509,18 +706,23 @@ export function CodingSchemeDialog({
         setMoving(false);
       }
     },
-    [onMovingChange, onSchemeChange, onSchemeRefusal, projectId, queryClient],
+    [handleSchemeChange, onMovingChange, onSchemeRefusal, projectId, queryClient],
   );
 
   const handleMoveDimension = (dimensionId: string, position: number) =>
     void saveMove(
       dimensionId,
       (current) => moveDimensionInScheme(current, dimensionId, position),
-      (before) =>
-        updateCodingDimension(projectId, dimensionId, {
-          position,
-          previous_order: before.dimensions.map((dimension) => dimension.id),
-        }),
+      (before, schemeId) =>
+        updateCodingDimension(
+          projectId,
+          dimensionId,
+          {
+            position,
+            previous_order: before.dimensions.map((dimension) => dimension.id),
+          },
+          schemeId,
+        ),
       'could not move the dimension.',
     );
 
@@ -528,13 +730,18 @@ export function CodingSchemeDialog({
     void saveMove(
       tagId,
       (current) => moveTagInScheme(current, dimensionId, tagId, position),
-      (before) =>
-        updateCodingTag(projectId, tagId, {
-          position,
-          previous_order: (before.dimensions.find((dimension) => dimension.id === dimensionId)?.tags ?? []).map(
-            (tag) => tag.id,
-          ),
-        }),
+      (before, schemeId) =>
+        updateCodingTag(
+          projectId,
+          tagId,
+          {
+            position,
+            previous_order: (before.dimensions.find((dimension) => dimension.id === dimensionId)?.tags ?? []).map(
+              (tag) => tag.id,
+            ),
+          },
+          schemeId,
+        ),
       'could not move the tag.',
     );
 
@@ -556,48 +763,349 @@ export function CodingSchemeDialog({
     }
   }
 
+  /** Take away a scheme made for a codebook that was not imported, unless something was put in it meanwhile. */
+  const discardScheme = useCallback(
+    async (schemeId: string) => {
+      try {
+        const current = await getCodingScheme(projectId, schemeId);
+        if (current.dimensions.length > 0) return;
+        await deleteCodingScheme(projectId, schemeId);
+        queryClient.removeQueries({ queryKey: codingSchemeKey(projectId, schemeId), exact: true });
+        await patchList((list) => list.filter((item) => item.id !== schemeId));
+      } catch {
+        // It stays in the list, empty, for whoever wants it.
+      } finally {
+        onSchemesChange(projectId);
+      }
+    },
+    [onSchemesChange, patchList, projectId, queryClient],
+  );
+  const discardSchemeRef = useRef(discardScheme);
+  discardSchemeRef.current = discardScheme;
+
+  // The dialog closed during "from a codebook…" with a scheme made for a file that was not imported.
+  useEffect(
+    () => () => {
+      const fresh = freshRef.current;
+      if (fresh && !importBusyRef.current) void discardSchemeRef.current(fresh.id);
+    },
+    [],
+  );
+
   const enterImportView = useCallback(() => {
     setCodebookError('');
     setImportStatus('');
+    setBodyFade(false);
+    importTargetRef.current = 'shown';
+    setImportTarget('shown');
     setView('import');
   }, []);
 
-  const leaveImportView = useCallback(() => {
-    returnFocusToImportRef.current = true;
-    setView('scheme');
-  }, []);
+  /** Back to the scheme from the import view. Leaving a new scheme from a codebook before it was imported takes
+   *  the scheme made for it away again and shows the one before (or `showInstead`, a row that was clicked). */
+  const closeImportView = useCallback(
+    ({ returnFocus = true, showInstead }: { returnFocus?: boolean; showInstead?: string | null } = {}) => {
+      const fresh = freshRef.current;
+      if (returnFocus) returnFocusRef.current = importTargetRef.current === 'new' ? 'new' : 'import';
+      if (fresh && !importBusyRef.current) {
+        freshRef.current = null;
+        setFreshId(null);
+        const back =
+          showInstead ??
+          [returnToRef.current, ...schemesRef.current.map((item) => item.id)].find(
+            (id) => id && id !== fresh.id && schemesRef.current.some((item) => item.id === id),
+          ) ??
+          null;
+        showScheme(back, { fade: false });
+        void discardScheme(fresh.id);
+      } else if (showInstead) {
+        showScheme(showInstead, { fade: false });
+      }
+      importTargetRef.current = 'shown';
+      setImportTarget('shown');
+      setView('scheme');
+    },
+    [discardScheme, showScheme],
+  );
 
-  // Respond when a command opens the import view while the dialog is already open.
+  /** "from a codebook…": the import view, for a scheme that is made (named after the file) once one is chosen. */
+  function startFromCodebook() {
+    if (viewRef.current === 'import' && importTargetRef.current === 'new') return;
+    if (viewRef.current === 'import') closeImportView({ returnFocus: false });
+    returnToRef.current = shownIdRef.current;
+    setBodyFade(false);
+    importTargetRef.current = 'new';
+    setImportTarget('new');
+    setCodebookError('');
+    setImportStatus('');
+    setSchemeError(null);
+    setView('import');
+  }
+
+  /** Makes the scheme for a codebook's file, or renames it for another file; one at a time. */
+  const prepareNewScheme = useCallback(
+    (file: File): Promise<string> => {
+      const prepare = async (): Promise<string> => {
+        const fileName = schemeNameFromFile(file.name);
+        const fresh = freshRef.current;
+        if (fresh) {
+          if (fresh.fileName !== fileName) {
+            fresh.fileName = fileName;
+            try {
+              const taken = schemesRef.current.filter((item) => item.id !== fresh.id).map((item) => item.name);
+              const renamed = await updateCodingScheme(projectId, fresh.id, { name: uniqueSchemeName(fileName, taken) });
+              queryClient.setQueryData<CodingScheme>(codingSchemeKey(projectId, fresh.id), (current) =>
+                current ? { ...current, name: renamed.name } : current,
+              );
+              await patchList((list) =>
+                list.map((item) => (item.id === fresh.id ? { ...item, name: renamed.name } : item)),
+              );
+              onSchemesChange(projectId);
+            } catch {
+              // It keeps the name of the first file.
+            }
+          }
+          return fresh.id;
+        }
+        const created = await createCodingScheme(projectId, {
+          name: uniqueSchemeName(fileName, schemesRef.current.map((item) => item.name)),
+        });
+        freshRef.current = { id: created.id, fileName };
+        setFreshId(created.id);
+        queryClient.setQueryData<CodingScheme>(codingSchemeKey(projectId, created.id), {
+          id: created.id,
+          name: created.name,
+          description: created.description,
+          dimensions: [],
+        });
+        showScheme(created.id, { fade: false });
+        await patchList((list) => (list.some((item) => item.id === created.id) ? list : [...list, created]));
+        onSchemesChange(projectId);
+        return created.id;
+      };
+      const next = prepareChainRef.current.then(prepare, prepare);
+      prepareChainRef.current = next.catch(() => undefined);
+      return next;
+    },
+    [onSchemesChange, patchList, projectId, queryClient, showScheme],
+  );
+
+  /** A new scheme, empty or a copy of the one shown; it slots into the list and shows, with its name to type. */
+  async function createScheme(kind: 'empty' | 'copy') {
+    if (creatingRef.current) return;
+    const sourceId = shownIdRef.current;
+    if (kind === 'copy' && !sourceId) return;
+    creatingRef.current = true;
+    setCreating(true);
+    setSchemeError(null);
+    try {
+      const created =
+        kind === 'copy' && sourceId
+          ? await copyCodingScheme(projectId, sourceId)
+          : await createCodingScheme(projectId, {
+              name: uniqueSchemeName(
+                DEFAULT_SCHEME_NAME,
+                schemesRef.current.map((item) => item.name),
+              ),
+            });
+      const queryKey = codingSchemeKey(projectId, created.id);
+      if (kind === 'copy') {
+        // Loaded before it shows, so that it comes in whole.
+        await queryClient.prefetchQuery({ queryKey, queryFn: () => getCodingScheme(projectId, created.id) });
+      } else {
+        queryClient.setQueryData<CodingScheme>(queryKey, {
+          id: created.id,
+          name: created.name,
+          description: created.description,
+          dimensions: [],
+        });
+      }
+      if (viewRef.current === 'import') closeImportView({ returnFocus: false });
+      // The list that appears with a second scheme moves the body: no cross-fade then.
+      showScheme(created.id, { fade: hasListRef.current });
+      setRenameRequest({ schemeId: created.id, token: Date.now() });
+      await patchList((list) => (list.some((item) => item.id === created.id) ? list : [...list, created]));
+      onSchemesChange(projectId);
+    } catch (error) {
+      setSchemeError({ at: 'new', text: errorText(error, 'could not make the coding scheme.') });
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
+  }
+
+  async function renameScheme(schemeId: string, next: string) {
+    const name = next.trim().replace(/\s+/g, ' ');
+    const updated = await updateCodingScheme(projectId, schemeId, { name });
+    const current = queryClient.getQueryData<CodingScheme>(codingSchemeKey(projectId, schemeId));
+    if (current) await onSchemeChange(projectId, { ...current, name: updated.name });
+    await patchList((list) => list.map((item) => (item.id === schemeId ? { ...item, name: updated.name } : item)));
+    onSchemesChange(projectId);
+  }
+
+  /** Delete a scheme that no run uses, after asking when it has dimensions; `at` is where a refusal is shown. */
+  async function deleteScheme(schemeId: string, at: string) {
+    if (deletingRef.current) return;
+    const summary = schemesRef.current.find((item) => item.id === schemeId);
+    if (!summary) return;
+    setSchemeError(null);
+    if (summary.run_count > 0) {
+      setSchemeError({
+        at,
+        text:
+          summary.run_count === 1
+            ? '1 run uses this coding scheme. switch it to another first.'
+            : `${summary.run_count} runs use this coding scheme. switch them to another first.`,
+      });
+      return;
+    }
+    deletingRef.current = true;
+    let reload = false;
+    try {
+      const queryKey = codingSchemeKey(projectId, schemeId);
+      let full = queryClient.getQueryData<CodingScheme>(queryKey);
+      if (!full) {
+        try {
+          full = await queryClient.fetchQuery({ queryKey, queryFn: () => getCodingScheme(projectId, schemeId) });
+        } catch {
+          full = undefined;
+        }
+      }
+      const dimensions = full ? full.dimensions.length : summary.dimension_count;
+      const tags = full
+        ? full.dimensions.reduce((sum, dimension) => sum + dimension.tags.length, 0)
+        : summary.tag_counts.reduce((sum, count) => sum + count, 0);
+      const uses = full
+        ? full.dimensions.reduce((sum, dimension) => sum + dimension.tags.reduce((n, tag) => n + tag.step_count, 0), 0)
+        : 0;
+      if (dimensions > 0 || uses > 0) {
+        const confirmed = await askConfirm({
+          message: `delete coding scheme "${summary.name}"?`,
+          detail: deleteSchemeDetail(dimensions, tags, uses),
+          confirmLabel: 'delete',
+          danger: true,
+        });
+        if (!confirmed) return;
+      }
+      await deleteCodingScheme(projectId, schemeId);
+      reload = true;
+      if (shownIdRef.current === schemeId) {
+        const list = schemesRef.current;
+        const index = list.findIndex((item) => item.id === schemeId);
+        const rest = list.filter((item) => item.id !== schemeId);
+        // The one that takes its place in the list, else the one above.
+        showScheme(rest[Math.min(Math.max(index, 0), rest.length - 1)]?.id ?? null, { fade: rest.length >= 2 });
+      }
+      await patchList((list) => list.filter((item) => item.id !== schemeId));
+      queryClient.removeQueries({ queryKey, exact: true });
+      window.requestAnimationFrame(keepFocusInside);
+    } catch (error) {
+      setSchemeError({ at, text: errorText(error, 'could not delete the coding scheme.') });
+      // A run may have taken it meanwhile: the list shows how many use it now.
+      reload = true;
+    } finally {
+      deletingRef.current = false;
+      if (reload) onSchemesChange(projectId);
+    }
+  }
+
+  /** Sort the list of schemes: the new order shows at once and then saves. */
+  const handleMoveScheme = useCallback(
+    async (schemeId: string, toIndex: number) => {
+      if (schemeMovingRef.current) return;
+      const from = schemesRef.current.findIndex((item) => item.id === schemeId);
+      if (from < 0 || from === toIndex) return;
+      schemeMovingRef.current = true;
+      setSchemeMoving(true);
+      setSchemeError(null);
+      await patchList((list) => moveInList(list, schemeId, toIndex));
+      try {
+        await updateCodingScheme(projectId, schemeId, { position: toIndex });
+      } catch (error) {
+        await patchList((list) => moveInList(list, schemeId, from));
+        setSchemeError({ at: schemeId, text: errorText(error, 'could not move the coding scheme.') });
+      } finally {
+        schemeMovingRef.current = false;
+        setSchemeMoving(false);
+        onSchemesChange(projectId);
+      }
+    },
+    [onSchemesChange, patchList, projectId],
+  );
+
+  const selectScheme = useCallback(
+    (schemeId: string) => {
+      setSchemeError(null);
+      if (viewRef.current === 'import') {
+        closeImportView({ returnFocus: false, showInstead: schemeId });
+        return;
+      }
+      showScheme(schemeId);
+    },
+    [closeImportView, showScheme],
+  );
+
+  function openNewMenu(event: React.MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    if (newMenu) {
+      setNewMenu(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    // From the header it opens to the left, under the link; from the foot of the list, to the right.
+    setNewMenu(
+      hasList
+        ? { x: rect.left, y: rect.bottom + 4, alignRight: false, anchorTop: rect.top - 4 }
+        : { x: rect.right, y: rect.bottom + 4, alignRight: true, anchorTop: rect.top - 4 },
+    );
+  }
+
+  const newMenuItems: ActionItem[] = [
+    { key: 'empty', label: 'empty', run: () => void createScheme('empty') },
+    {
+      key: 'copy',
+      label: `a copy of ${shownName ?? 'this scheme'}`,
+      disabled: !shownId || scheme.dimensions.length === 0,
+      run: () => void createScheme('copy'),
+    },
+    { key: 'codebook', label: 'from a codebook…', run: startFromCodebook },
+  ];
+
+  // Respond when a command opens the dialog again while it is open: another scheme, or the import view.
   useEffect(() => {
     if (viewRequestNonce === initialNonceRef.current) return;
     initialNonceRef.current = viewRequestNonce;
-    if (initialView === 'import') {
-      enterImportView();
-    } else {
-      setView('scheme');
+    const target = initialSchemeId && initialSchemeId !== shownIdRef.current ? initialSchemeId : undefined;
+    if (viewRef.current === 'import') {
+      closeImportView({ returnFocus: false, showInstead: target });
+    } else if (target) {
+      showScheme(target);
     }
-  }, [enterImportView, initialView, viewRequestNonce]);
+    if (initialView === 'import') enterImportView();
+  }, [closeImportView, enterImportView, initialSchemeId, initialView, showScheme, viewRequestNonce]);
 
   useEffect(() => {
-    if (view !== 'scheme' || !returnFocusToImportRef.current) return;
-    returnFocusToImportRef.current = false;
+    if (view !== 'scheme' || !returnFocusRef.current) return;
+    const target = returnFocusRef.current;
+    returnFocusRef.current = null;
     const frame = window.requestAnimationFrame(() => {
-      importButtonRef.current?.focus();
+      ((target === 'new' ? newTriggerRef : importButtonRef).current ?? closeButtonRef.current)?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
   }, [view]);
 
-  // Shared handler for Esc (back from import first, then close, unless cancelled by inline edit, confirm, or command bar)
-  // and Tab (keep focus inside the modal), used both on the overlay and on window (when focus lands on body).
+  // Shared handler for Esc (back from import first, then close, unless cancelled by inline edit, confirm, menu or
+  // command bar) and Tab (keep focus inside the modal), used both on the overlay and on window (when focus lands on
+  // body).
   const handleModalKeyDown = useCallback(
     (event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'defaultPrevented' | 'preventDefault' | 'stopPropagation' | 'target'>) => {
-      if (confirmingRef.current || isCommandBarInput(event.target)) return;
+      if (confirmingRef.current || menuOpenRef.current || isCommandBarInput(event.target)) return;
       if (event.key === 'Escape') {
         if (event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
         if (view === 'import') {
-          leaveImportView();
+          closeImportView();
         } else {
           onClose();
         }
@@ -606,8 +1114,9 @@ export function CodingSchemeDialog({
       if (event.key === 'Tab') {
         const container = dialogRef.current;
         if (!container) return;
+        // Not what is on its way out (a row sliding out, the body fading): it is there, but inert.
         const stops = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
-          (element) => element.getClientRects().length > 0,
+          (element) => element.getClientRects().length > 0 && !element.closest('[inert]'),
         );
         if (!stops.length) return;
         event.preventDefault();
@@ -621,7 +1130,7 @@ export function CodingSchemeDialog({
         stops[next]?.focus();
       }
     },
-    [leaveImportView, onClose, view],
+    [closeImportView, onClose, view],
   );
 
   // Move focus into the modal on open (unless opening straight into import, which focuses its choose area),
@@ -656,6 +1165,7 @@ export function CodingSchemeDialog({
     event.preventDefault();
     if (addingDim) return;
     const sent = newDimName;
+    const schemeId = shownIdRef.current;
     const checked = validateDimensionName(scheme, sent);
     if ('problem' in checked) {
       setNewDimError(checked.problem);
@@ -664,12 +1174,12 @@ export function CodingSchemeDialog({
     setAddingDim(true);
     setNewDimError('');
     try {
-      const updated = await createCodingDimension(projectId, { name: checked.name });
+      const updated = await createCodingDimension(projectId, { name: checked.name }, schemeId);
       setAddedDimId(updated.dimensions.find((dimension) => dimension.name === checked.name)?.id ?? null);
-      await onSchemeChange(projectId, updated);
+      await handleSchemeChange(projectId, updated);
       setNewDimName((current) => clearIfUnchanged(current, sent));
     } catch (error) {
-      if (isSchemeRefusal(error)) onSchemeRefusal(projectId);
+      if (isSchemeRefusal(error)) onSchemeRefusal(projectId, schemeId);
       setNewDimError(errorText(error, 'could not add the dimension.'));
     } finally {
       setAddingDim(false);
@@ -681,7 +1191,7 @@ export function CodingSchemeDialog({
     setDownloadingCodebook(true);
     setCodebookError('');
     try {
-      await downloadCodebook(projectId);
+      await downloadCodebook(projectId, shownIdRef.current);
     } catch (error) {
       setCodebookError(errorText(error, 'could not download the codebook.'));
     } finally {
@@ -703,9 +1213,41 @@ export function CodingSchemeDialog({
   }
 
   async function handleCodebookImported(updated: CodingScheme, status: string) {
-    await onSchemeChange(projectId, updated);
+    // Imported: the scheme made for it stays, and leaving the view goes back to it, not to the one before.
+    freshRef.current = null;
+    importTargetRef.current = 'shown';
+    setFreshId(null);
+    await handleSchemeChange(projectId, updated);
     setImportStatus(status);
   }
+
+  const listErrors = useMemo(
+    () =>
+      schemeError && schemeError.at !== 'header' && schemeError.at !== 'new'
+        ? { [schemeError.at]: schemeError.text }
+        : NO_ERRORS,
+    [schemeError],
+  );
+  const headerError =
+    schemeError && (schemeError.at === 'header' || (schemeError.at === 'new' && !hasList)) ? schemeError.text : '';
+  // On its way to a new scheme from a codebook, before a file made it, no scheme in the list is the one at work.
+  const selectedId = view === 'import' && importTarget === 'new' && !freshId ? null : shownId;
+  const titledByName = view === 'scheme' && named;
+
+  const newSchemeTrigger = (
+    <button
+      aria-expanded={Boolean(newMenu)}
+      aria-haspopup="menu"
+      className="analysis-task-link subtle"
+      data-new-scheme-trigger=""
+      disabled={creating}
+      onClick={openNewMenu}
+      ref={newTriggerRef}
+      type="button"
+    >
+      {creating ? 'making a scheme…' : 'new scheme…'}
+    </button>
+  );
 
   const content = (
     <>
@@ -717,173 +1259,293 @@ export function CodingSchemeDialog({
           event.nativeEvent.stopPropagation();
         }}
         onPointerDown={(event) => {
-          if (event.target === event.currentTarget && !confirmingRef.current && !sortingRef.current) onClose();
+          if (
+            event.target === event.currentTarget &&
+            !confirmingRef.current &&
+            !sortingRef.current &&
+            !menuOpenRef.current
+          ) {
+            onClose();
+          }
         }}
         ref={overlayRef}
       >
         <div
-          aria-labelledby={titleId}
+          aria-label={titledByName ? `coding scheme ${shownName}` : undefined}
+          aria-labelledby={titledByName ? undefined : titleId}
           aria-modal="true"
-          className="confirm-dialog coding-scheme-dialog"
+          className={`confirm-dialog coding-scheme-dialog ${hasList ? 'has-list' : ''}`}
           ref={dialogRef}
           role="dialog"
         >
-          <div className="coding-scheme-header">
-            <div className="coding-scheme-header-copy">
-              <h2 className="coding-scheme-title" id={titleId}>
-                {view === 'import' ? 'import a codebook' : 'coding scheme'}
-              </h2>
-              {view === 'scheme' && importStatus ? (
-                <p className="coding-scheme-status" role="status">
-                  {importStatus}
-                </p>
-              ) : null}
-              {view === 'scheme' && codebookError ? (
-                <p className="editable-name-error" role="alert">
-                  {codebookError}
-                </p>
-              ) : null}
-            </div>
-            <div className="coding-scheme-header-actions">
-              {view === 'scheme' && scheme.dimensions.length > 0 ? (
+          {hasList ? (
+            <SchemeList
+              appearing={!listAtOpen}
+              errors={listErrors}
+              footer={
                 <>
-                  <button
-                    className="analysis-task-link subtle"
-                    onClick={enterImportView}
-                    ref={importButtonRef}
-                    type="button"
-                  >
-                    import codebook
-                  </button>
-                  <button
-                    className="analysis-task-link subtle"
-                    disabled={downloadingCodebook}
-                    onClick={() => void handleDownloadCodebook()}
-                    type="button"
-                  >
-                    {downloadingCodebook ? 'downloading…' : 'download codebook'}
-                  </button>
+                  {newSchemeTrigger}
+                  {schemeError?.at === 'new' ? (
+                    <span className="editable-name-error" role="alert">
+                      {schemeError.text}
+                    </span>
+                  ) : null}
                 </>
-              ) : null}
-            </div>
-            <button
-              aria-label="close coding scheme"
-              className="coding-scheme-close"
-              onClick={onClose}
-              ref={closeButtonRef}
-              type="button"
-            >
-              ×
-            </button>
-          </div>
-
-          {view === 'import' ? (
-            <CodebookImport
-              dialogRef={dialogRef}
-              onImported={handleCodebookImported}
-              onLeave={leaveImportView}
-              onSchemeRefusal={onSchemeRefusal}
-              projectId={projectId}
+              }
+              live={loadedShown && shownId ? { id: shownId, names: shownNames, tagCounts: shownTagCounts } : null}
+              moving={schemeMoving}
+              onDelete={(schemeId) => void deleteScheme(schemeId, schemeId)}
+              onMove={(schemeId, toIndex) => void handleMoveScheme(schemeId, toIndex)}
+              onPrefetch={prefetchScheme}
+              onSelect={selectScheme}
+              onSortingChange={handleSortingChange}
+              rows={rows}
+              runSchemeId={runSchemeId}
+              selectedId={selectedId}
             />
-          ) : (
-            <>
-              <div className="coding-scheme-body" ref={scrollBodyRef}>
-                {loading && scheme.dimensions.length === 0 ? (
-                  <p className="coding-scheme-empty">loading coding scheme…</p>
-                ) : loadError ? (
-                  <p className="editable-name-error" role="alert">
-                    {loadError}
+          ) : null}
+
+          <div className="coding-scheme-main">
+            <div className="coding-scheme-header">
+              <div className="coding-scheme-header-copy">
+                {view === 'import' ? (
+                  <h2 className="coding-scheme-title" id={titleId}>
+                    {importTarget === 'new' ? 'new scheme from a codebook' : 'import a codebook'}
+                  </h2>
+                ) : named && shownId ? (
+                  <div className={`scheme-editor-heading ${renamingScheme ? 'is-renaming' : ''}`}>
+                    <span
+                      className={`scheme-editor-stripe-wrap ${switchCount > 0 ? 'is-drawing' : ''}`}
+                      key={`stripe:${switchCount}`}
+                    >
+                      <SchemeStripe
+                        className="scheme-editor-stripe"
+                        height={10}
+                        names={shownNames}
+                        tagCounts={shownTagCounts}
+                        width={64}
+                      />
+                    </span>
+                    <h2 className="coding-scheme-title scheme-editor-title" id={titleId}>
+                      <EditableName
+                        containerClassName="coding-scheme-editable scheme-editor-name"
+                        editClassName="coding-scheme-field coding-scheme-field-sm coding-scheme-rename-field"
+                        editRequestToken={renameRequest?.schemeId === shownId ? renameRequest.token : null}
+                        inputClassName="coding-scheme-field-input scheme-editor-name-input"
+                        key={shownId}
+                        maxLength={SCHEME_NAME_MAX}
+                        onEditingChange={(editing) => {
+                          setRenamingScheme(editing);
+                          if (editing) setRenameRequest(null);
+                        }}
+                        onSave={(next) => renameScheme(shownId, next)}
+                        renameLabel={`rename coding scheme ${shownName}`}
+                        renameOnDoubleClick
+                        saveButtonClassName="analysis-pill success coding-scheme-field-btn"
+                        saveLabel="save"
+                        textClassName="scheme-editor-name-text"
+                        value={shownName ?? ''}
+                      />
+                    </h2>
+                    {hasList && !renamingScheme ? (
+                      <button
+                        aria-label={`delete coding scheme ${shownName}`}
+                        className="coding-scheme-describe-btn scheme-editor-delete"
+                        onClick={() => void deleteScheme(shownId, 'header')}
+                        type="button"
+                      >
+                        delete
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <h2 className="coding-scheme-title" id={titleId}>
+                    coding scheme
+                  </h2>
+                )}
+                {view === 'scheme' && importStatus ? (
+                  <p className="coding-scheme-status" role="status">
+                    {importStatus}
                   </p>
-                ) : scheme.dimensions.length === 0 ? (
-                  <p className="coding-scheme-empty">
-                    no dimensions yet. add one below to start tagging steps,{' '}
+                ) : null}
+                {view === 'scheme' && codebookError ? (
+                  <p className="editable-name-error" role="alert">
+                    {codebookError}
+                  </p>
+                ) : null}
+                {headerError ? (
+                  <p className="editable-name-error" role="alert">
+                    {headerError}
+                  </p>
+                ) : null}
+              </div>
+              <div className="coding-scheme-header-actions">
+                {view === 'scheme' && scheme.dimensions.length > 0 ? (
+                  <>
                     <button
                       className="analysis-task-link subtle"
                       onClick={enterImportView}
                       ref={importButtonRef}
                       type="button"
                     >
-                      import a codebook
+                      import codebook
                     </button>
-                    , or{' '}
                     <button
                       className="analysis-task-link subtle"
-                      disabled={downloadingTemplate}
-                      onClick={() => void handleDownloadTemplate()}
+                      disabled={downloadingCodebook}
+                      onClick={() => void handleDownloadCodebook()}
                       type="button"
                     >
-                      {downloadingTemplate ? 'downloading template…' : 'download a template'}
-                    </button>{' '}
-                    to fill in.
-                  </p>
-                ) : (
-                  <div className="coding-scheme-dimensions">
-                    {scheme.dimensions.map((dimension, index) => (
-                      <DimensionSection
-                        dimension={dimension}
-                        dropEdge={
-                          dimensionDrag.dropIndicator?.index === index ? dimensionDrag.dropIndicator.edge : null
-                        }
-                        grip={scheme.dimensions.length > 1 ? dimensionDrag.gripProps(dimension.id, index) : null}
-                        index={index}
-                        isDragged={dimensionDrag.draggedIndex === index}
-                        justAdded={dimension.id === addedDimId}
-                        key={dimension.id}
-                        moveError={moveErrors[dimension.id] ?? ''}
-                        moving={moving}
-                        onConfirm={askConfirm}
-                        onMoveDimension={(toIndex) => handleMoveDimension(dimension.id, toIndex)}
-                        onMoveTag={(tagId, toIndex) => handleMoveTag(dimension.id, tagId, toIndex)}
-                        onSchemeChange={onSchemeChange}
-                        onSchemeRefusal={onSchemeRefusal}
-                        onSortingChange={handleSortingChange}
-                        projectId={projectId}
-                        scheme={scheme}
-                        scrollBodyRef={scrollBodyRef}
-                        sectionRef={dimensionDrag.setItemRef(dimension.id)}
-                        moveErrors={moveErrors}
-                        total={scheme.dimensions.length}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <form className="coding-scheme-new-dim" onSubmit={(event) => void handleAddDimension(event)}>
-                <div className="coding-scheme-field coding-scheme-field-lg">
-                  <input
-                    aria-label="new dimension name"
-                    className="coding-scheme-field-input"
-                    maxLength={DIMENSION_NAME_MAX}
-                    onChange={(event) => {
-                      setNewDimName(event.target.value);
-                      if (newDimError) setNewDimError('');
-                    }}
-                    placeholder="new dimension, e.g. type of post"
-                    ref={newDimInputRef}
-                    type="text"
-                    value={newDimName}
-                  />
-                  <button
-                    className="analysis-pill success coding-scheme-field-btn"
-                    disabled={addingDim || !newDimName.trim()}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onPointerDown={(event) => event.preventDefault()}
-                    type="submit"
-                  >
-                    add dimension
-                  </button>
-                </div>
-                {newDimError ? (
-                  <span className="editable-name-error" role="alert">
-                    {newDimError}
-                  </span>
+                      {downloadingCodebook ? 'downloading…' : 'download codebook'}
+                    </button>
+                  </>
                 ) : null}
-              </form>
-            </>
-          )}
+                {view === 'scheme' && !hasList && shownId ? newSchemeTrigger : null}
+              </div>
+              <button
+                aria-label="close coding scheme"
+                className="coding-scheme-close"
+                onClick={onClose}
+                ref={closeButtonRef}
+                type="button"
+              >
+                ×
+              </button>
+            </div>
+
+            {view === 'import' ? (
+              <CodebookImport
+                dialogRef={dialogRef}
+                key={importTarget}
+                onImported={handleCodebookImported}
+                onImportingChange={(busy) => {
+                  importBusyRef.current = busy;
+                }}
+                onLeave={() => closeImportView()}
+                onSchemeRefusal={onSchemeRefusal}
+                prepareScheme={importTarget === 'new' ? prepareNewScheme : undefined}
+                projectId={projectId}
+                schemeId={importTarget === 'new' ? null : shownId}
+              />
+            ) : (
+              <>
+                <div
+                  className={`coding-scheme-body ${bodyFade ? 'is-switched' : ''}`}
+                  key={`body:${switchCount}`}
+                  ref={scrollBodyRef}
+                >
+                  {loading && scheme.dimensions.length === 0 ? (
+                    <p className="coding-scheme-empty">loading coding scheme…</p>
+                  ) : loadError ? (
+                    <p className="editable-name-error" role="alert">
+                      {loadError}
+                    </p>
+                  ) : scheme.dimensions.length === 0 ? (
+                    <p className="coding-scheme-empty">
+                      no dimensions yet. add one below to start tagging steps,{' '}
+                      <button
+                        className="analysis-task-link subtle"
+                        onClick={enterImportView}
+                        ref={importButtonRef}
+                        type="button"
+                      >
+                        import a codebook
+                      </button>
+                      , or{' '}
+                      <button
+                        className="analysis-task-link subtle"
+                        disabled={downloadingTemplate}
+                        onClick={() => void handleDownloadTemplate()}
+                        type="button"
+                      >
+                        {downloadingTemplate ? 'downloading template…' : 'download a template'}
+                      </button>{' '}
+                      to fill in.
+                    </p>
+                  ) : (
+                    <div className="coding-scheme-dimensions">
+                      {scheme.dimensions.map((dimension, index) => (
+                        <DimensionSection
+                          dimension={dimension}
+                          dropEdge={
+                            dimensionDrag.dropIndicator?.index === index ? dimensionDrag.dropIndicator.edge : null
+                          }
+                          grip={scheme.dimensions.length > 1 ? dimensionDrag.gripProps(dimension.id, index) : null}
+                          index={index}
+                          isDragged={dimensionDrag.draggedIndex === index}
+                          justAdded={dimension.id === addedDimId}
+                          key={dimension.id}
+                          moveError={moveErrors[dimension.id] ?? ''}
+                          moving={moving}
+                          onConfirm={askConfirm}
+                          onMoveDimension={(toIndex) => handleMoveDimension(dimension.id, toIndex)}
+                          onMoveTag={(tagId, toIndex) => handleMoveTag(dimension.id, tagId, toIndex)}
+                          onSchemeChange={handleSchemeChange}
+                          onSchemeRefusal={onSchemeRefusal}
+                          onSortingChange={handleSortingChange}
+                          projectId={projectId}
+                          scheme={scheme}
+                          schemeId={shownId}
+                          scrollBodyRef={scrollBodyRef}
+                          sectionRef={dimensionDrag.setItemRef(dimension.id)}
+                          moveErrors={moveErrors}
+                          total={scheme.dimensions.length}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <form className="coding-scheme-new-dim" onSubmit={(event) => void handleAddDimension(event)}>
+                  <div className="coding-scheme-field coding-scheme-field-lg">
+                    <input
+                      aria-label="new dimension name"
+                      className="coding-scheme-field-input"
+                      maxLength={DIMENSION_NAME_MAX}
+                      onChange={(event) => {
+                        setNewDimName(event.target.value);
+                        if (newDimError) setNewDimError('');
+                      }}
+                      placeholder="new dimension, e.g. type of post"
+                      ref={newDimInputRef}
+                      type="text"
+                      value={newDimName}
+                    />
+                    <button
+                      className="analysis-pill success coding-scheme-field-btn"
+                      disabled={addingDim || !newDimName.trim()}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onPointerDown={(event) => event.preventDefault()}
+                      type="submit"
+                    >
+                      add dimension
+                    </button>
+                  </div>
+                  {newDimError ? (
+                    <span className="editable-name-error" role="alert">
+                      {newDimError}
+                    </span>
+                  ) : null}
+                </form>
+              </>
+            )}
+          </div>
+          {/* The body of the scheme shown before, fading out over the new one (crossFade). */}
+          <div aria-hidden="true" className="scheme-body-ghosts" ref={ghostLayerRef} />
         </div>
       </div>
+      {newMenu ? (
+        <FloatingActionMenu
+          alignRight={newMenu.alignRight}
+          anchorTop={newMenu.anchorTop}
+          compact
+          items={newMenuItems}
+          onClose={() => setNewMenu(null)}
+          triggerSelector="[data-new-scheme-trigger]"
+          x={newMenu.x}
+          y={newMenu.y}
+        />
+      ) : null}
       {confirmDialog}
     </>
   );
@@ -893,6 +1555,8 @@ export function CodingSchemeDialog({
 
 interface DimensionSectionProps {
   projectId: string;
+  /** The scheme the dimension is in, which every change goes to; null for the project's first, while unknown. */
+  schemeId: string | null;
   scheme: CodingScheme;
   dimension: CodingDimension;
   index: number;
@@ -910,12 +1574,13 @@ interface DimensionSectionProps {
   onMoveDimension: (toIndex: number) => void;
   onMoveTag: (tagId: string, toIndex: number) => void;
   onSchemeChange: (projectId: string, scheme: CodingScheme, options?: { deleted?: boolean }) => Promise<void> | void;
-  onSchemeRefusal: (projectId: string) => void;
+  onSchemeRefusal: SchemeRefusal;
   onSortingChange: (active: boolean) => void;
 }
 
 function DimensionSection({
   projectId,
+  schemeId,
   scheme,
   dimension,
   index,
@@ -949,14 +1614,20 @@ function DimensionSection({
 
   const shortNameField = useSchemeTextField({
     projectId,
+    schemeId,
     savedValue: dimension.short_name ?? '',
     clean: (raw) => raw.trim().replace(/\s+/g, ' '),
     lockedElsewhere: dimEditing.lockedElsewhere,
     save: (next, previous) =>
-      updateCodingDimension(projectId, dimension.id, {
-        short_name: next,
-        previous_short_name: previous,
-      }),
+      updateCodingDimension(
+        projectId,
+        dimension.id,
+        {
+          short_name: next,
+          previous_short_name: previous,
+        },
+        schemeId,
+      ),
     fallbackError: 'could not save the shorthand.',
     onSchemeChange,
     onSchemeRefusal,
@@ -964,14 +1635,20 @@ function DimensionSection({
 
   const descField = useSchemeTextField({
     projectId,
+    schemeId,
     savedValue: dimension.description ?? '',
     clean: (raw) => raw.trim(),
     lockedElsewhere: dimEditing.lockedElsewhere,
     save: (next, previous) =>
-      updateCodingDimension(projectId, dimension.id, {
-        description: next,
-        previous_description: previous,
-      }),
+      updateCodingDimension(
+        projectId,
+        dimension.id,
+        {
+          description: next,
+          previous_description: previous,
+        },
+        schemeId,
+      ),
     fallbackError: 'could not save the description.',
     onSchemeChange,
     onSchemeRefusal,
@@ -1002,13 +1679,18 @@ function DimensionSection({
     const checked = validateDimensionName(scheme, nextName, dimension.id);
     if ('problem' in checked) throw new Error(checked.problem);
     try {
-      const updated = await updateCodingDimension(projectId, dimension.id, {
-        name: checked.name,
-        previous_name: previousName,
-      });
+      const updated = await updateCodingDimension(
+        projectId,
+        dimension.id,
+        {
+          name: checked.name,
+          previous_name: previousName,
+        },
+        schemeId,
+      );
       await onSchemeChange(projectId, updated);
     } catch (error) {
-      if (isSchemeRefusal(error)) onSchemeRefusal(projectId);
+      if (isSchemeRefusal(error)) onSchemeRefusal(projectId, schemeId);
       throw error;
     }
   }
@@ -1018,10 +1700,10 @@ function DimensionSection({
     setBusy(true);
     setModeError('');
     try {
-      const updated = await updateCodingDimension(projectId, dimension.id, { multiple });
+      const updated = await updateCodingDimension(projectId, dimension.id, { multiple }, schemeId);
       await onSchemeChange(projectId, updated);
     } catch (error) {
-      if (isSchemeRefusal(error)) onSchemeRefusal(projectId);
+      if (isSchemeRefusal(error)) onSchemeRefusal(projectId, schemeId);
       setModeError(errorText(error, 'could not change this setting.'));
     } finally {
       setBusy(false);
@@ -1050,13 +1732,18 @@ function DimensionSection({
     setBusy(true);
     setDimError('');
     try {
-      const updated = await deleteCodingDimension(projectId, dimension.id, {
-        seen_uses: seenUses,
-        seen_tags: seenTags,
-      });
+      const updated = await deleteCodingDimension(
+        projectId,
+        dimension.id,
+        {
+          seen_uses: seenUses,
+          seen_tags: seenTags,
+        },
+        schemeId,
+      );
       await onSchemeChange(projectId, updated, { deleted: true });
     } catch (error) {
-      if (isSchemeRefusal(error)) onSchemeRefusal(projectId);
+      if (isSchemeRefusal(error)) onSchemeRefusal(projectId, schemeId);
       setDimError(errorText(error, 'could not delete the dimension.'));
     } finally {
       setBusy(false);
@@ -1075,11 +1762,11 @@ function DimensionSection({
     setAddingTag(true);
     setAddTagError('');
     try {
-      const updated = await createCodingTag(projectId, dimension.id, { name: checked.name });
+      const updated = await createCodingTag(projectId, dimension.id, { name: checked.name }, schemeId);
       await onSchemeChange(projectId, updated);
       setNewTagName((current) => clearIfUnchanged(current, sent));
     } catch (error) {
-      if (isSchemeRefusal(error)) onSchemeRefusal(projectId);
+      if (isSchemeRefusal(error)) onSchemeRefusal(projectId, schemeId);
       setAddTagError(errorText(error, 'could not add the tag.'));
     } finally {
       setAddingTag(false);
@@ -1272,6 +1959,7 @@ function DimensionSection({
             onSchemeRefusal={onSchemeRefusal}
             projectId={projectId}
             rowRef={tagDrag.setItemRef(tag.id)}
+            schemeId={schemeId}
             tag={tag}
             total={dimension.tags.length}
           />
@@ -1315,6 +2003,7 @@ function DimensionSection({
 
 interface TagRowProps {
   projectId: string;
+  schemeId: string | null;
   dimension: CodingDimension;
   tag: CodingTag;
   index: number;
@@ -1328,11 +2017,12 @@ interface TagRowProps {
   onConfirm: (request: ConfirmRequest) => Promise<boolean>;
   onMoveTag: (toIndex: number) => void;
   onSchemeChange: (projectId: string, scheme: CodingScheme, options?: { deleted?: boolean }) => Promise<void> | void;
-  onSchemeRefusal: (projectId: string) => void;
+  onSchemeRefusal: SchemeRefusal;
 }
 
 function TagRow({
   projectId,
+  schemeId,
   dimension,
   tag,
   index,
@@ -1354,11 +2044,12 @@ function TagRow({
   const describeWordRef = useRef<HTMLButtonElement | null>(null);
   const descField = useSchemeTextField({
     projectId,
+    schemeId,
     savedValue: tag.description ?? '',
     clean: (raw) => raw.trim(),
     lockedElsewhere: tagEditing.lockedElsewhere,
     save: (next, previous) =>
-      updateCodingTag(projectId, tag.id, { description: next, previous_description: previous }),
+      updateCodingTag(projectId, tag.id, { description: next, previous_description: previous }, schemeId),
     fallbackError: 'could not save the description.',
     onSchemeChange,
     onSchemeRefusal,
@@ -1368,13 +2059,18 @@ function TagRow({
     const checked = validateTagName(dimension, nextName, tag.id);
     if ('problem' in checked) throw new Error(checked.problem);
     try {
-      const updated = await updateCodingTag(projectId, tag.id, {
-        name: checked.name,
-        previous_name: previousName,
-      });
+      const updated = await updateCodingTag(
+        projectId,
+        tag.id,
+        {
+          name: checked.name,
+          previous_name: previousName,
+        },
+        schemeId,
+      );
       await onSchemeChange(projectId, updated);
     } catch (saveError) {
-      if (isSchemeRefusal(saveError)) onSchemeRefusal(projectId);
+      if (isSchemeRefusal(saveError)) onSchemeRefusal(projectId, schemeId);
       throw saveError;
     }
   }
@@ -1394,10 +2090,10 @@ function TagRow({
     setBusy(true);
     setError('');
     try {
-      const updated = await deleteCodingTag(projectId, tag.id, { seen_uses: seenUses });
+      const updated = await deleteCodingTag(projectId, tag.id, { seen_uses: seenUses }, schemeId);
       await onSchemeChange(projectId, updated, { deleted: true });
     } catch (deleteError) {
-      if (isSchemeRefusal(deleteError)) onSchemeRefusal(projectId);
+      if (isSchemeRefusal(deleteError)) onSchemeRefusal(projectId, schemeId);
       setError(errorText(deleteError, 'could not delete the tag.'));
     } finally {
       setBusy(false);

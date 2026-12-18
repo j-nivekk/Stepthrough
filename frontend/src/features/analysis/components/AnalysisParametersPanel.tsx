@@ -1,7 +1,8 @@
 import { useEffect, useRef, type Dispatch, type HTMLAttributes, type KeyboardEvent, type RefObject, type SetStateAction } from 'react';
 import { AnalysisStarResetButton } from '../../../components/AnalysisControls';
 import type { AnalysisHintKey, AnalysisPopoverKey } from '../../../lib/analysis';
-import type { AnalysisMetadata, RecordingSummary, RunSettings } from '../../../types';
+import type { AnalysisMetadata, CodingSchemeSummary, RecordingSummary, RunSettings } from '../../../types';
+import { SchemeStripe } from '../../../components/SchemeStripe';
 import { StableParametersSection } from './StableParametersSection';
 
 type HintBindingProps = Pick<
@@ -11,6 +12,8 @@ type HintBindingProps = Pick<
 
 export interface AnalysisParametersPanelProps {
   analysisMetadata: AnalysisMetadata | null;
+  /** The coding scheme a new run takes, named under the button when the project has more than one; null otherwise. */
+  newRunScheme?: CodingSchemeSummary | null;
   bindHint: (key: AnalysisHintKey) => HintBindingProps;
   closePopover: () => void;
   createRunPending: boolean;
@@ -49,6 +52,7 @@ export interface AnalysisParametersPanelProps {
 
 export function AnalysisParametersPanel({
   analysisMetadata,
+  newRunScheme = null,
   bindHint,
   closePopover,
   createRunPending,
@@ -257,6 +261,13 @@ export function AnalysisParametersPanel({
           {/* pale says it cannot run; the words say why */}
           {createRunPending ? 'running…' : !selectedRecordingId ? 'select a video first' : 'run analysis'}
         </button>
+        {newRunScheme ? (
+          <p className="scheme-new-run-line" title="a new run takes the project's first coding scheme; switch it on the run's page">
+            <span>new runs use</span>
+            <SchemeStripe height={5} names={newRunScheme.dimension_names} tagCounts={newRunScheme.tag_counts} width={14} />
+            <span className="scheme-new-run-name">{newRunScheme.name}</span>
+          </p>
+        ) : null}
       </div>
 
       {hintText && hintCardPosition ? (

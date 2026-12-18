@@ -6,6 +6,8 @@ import { watchActivity } from './lib/activity';
 import { installPressResponse } from './lib/pressResponse';
 import { retryQuery } from './lib/refusals';
 import './styles.css';
+import './schemes.css';
+import './schemeEditor.css';
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: retryQuery } } });
 // for the usage report: whether someone is using the page (lib/activity.ts)

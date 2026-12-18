@@ -1,0 +1,381 @@
+/* Coding schemes: the stripe each scheme is shown by, the slot on the run page that holds the run's scheme, and the
+   switch between schemes (components/SchemeStripe.tsx, components/SchemeSlot.tsx). */
+
+/* A dimension reads as one band of colour, as on a resistor: its tags step only a little from dark to light, so the
+   band keeps its colour and the steps still count its tags. */
+.scheme-stripe {
+  --stripe-l0: 0.58;
+  --stripe-dl: 0.16;
+  --stripe-c: 0.13;
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+:root[data-theme="dark"] .scheme-stripe {
+  --stripe-l0: 0.52;
+  --stripe-dl: 0.15;
+  --stripe-c: 0.11;
+}
+
+.scheme-stripe-bar {
+  fill: oklch(calc(var(--stripe-l0) + var(--k) * var(--stripe-dl)) var(--stripe-c) calc(var(--h) * 1deg));
+  shape-rendering: crispEdges;
+}
+
+.scheme-stripe-bar.is-hollow {
+  fill: oklch(calc(var(--stripe-l0) + 0.3) calc(var(--stripe-c) * 0.4) calc(var(--h) * 1deg));
+}
+
+.scheme-stripe-outline {
+  fill: none;
+  stroke: rgba(var(--ink-rgb), 0.3);
+  stroke-dasharray: 2 2;
+}
+
+/* ── the slot on the run page ───────────────────────────────────────────────────────────────────────────────── */
+
+.scheme-slot-shell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.scheme-slot-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* A shallow opening onto a reel: a drum that carries the project's schemes round its face, in the order of the list
+   (components/SchemeReel.tsx, lib/schemeReel.ts). */
+.scheme-slot {
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 12px;
+  border-radius: var(--radius-small);
+  background: rgba(var(--ink-rgb), 0.07);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  line-height: 0;
+}
+
+.scheme-reel,
+.scheme-reel-drum {
+  position: absolute;
+  inset: 0;
+}
+
+.scheme-reel-drum {
+  transform-style: preserve-3d;
+}
+
+.scheme-reel-face {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 8px;
+  backface-visibility: hidden;
+  opacity: 0;
+}
+
+.scheme-reel-face.is-front {
+  opacity: 1;
+}
+
+/* The curve of the drum, a light shade toward the edges of the opening, seen only with the schemes either side. */
+.scheme-reel-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.14),
+    rgba(0, 0, 0, 0) 40%,
+    rgba(0, 0, 0, 0) 60%,
+    rgba(0, 0, 0, 0.14)
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* At rest the slot shows the run's scheme alone, as the others would be too small to read and only clutter it. They
+   show round the drum while the slot is pointed at or its menu is open, and while the drum turns. */
+.scheme-slot.is-turning :is(.scheme-reel-face, .scheme-reel-shade),
+.scheme-slot-trigger:is(:hover, :focus-visible) :is(.scheme-reel-face, .scheme-reel-shade),
+.scheme-slot-shell.is-open :is(.scheme-reel-face, .scheme-reel-shade) {
+  opacity: 1;
+}
+
+/* The slot and, on its corner, the sign that the run keeps tags in another scheme. */
+.scheme-slot-holder {
+  position: relative;
+  display: inline-flex;
+  line-height: 0;
+}
+
+/* Off the stripe's corner, so it hides none of the colours. */
+.export-left-out-sign.scheme-slot-kept-sign {
+  top: -5px;
+  right: -5px;
+}
+
+.scheme-slot-name {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scheme-slot-caret {
+  width: 5px;
+  height: 5px;
+  margin-left: -2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: 0.55;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.scheme-slot-shell.is-open .scheme-slot-caret {
+  transform: translateY(1px) rotate(-135deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The turn: a little longer for each scheme it passes, settling with a little give, like a detent. */
+  .scheme-reel-drum {
+    transition: transform var(--reel-turn, 0ms) cubic-bezier(0.34, 1.45, 0.5, 1);
+  }
+
+  .scheme-reel-face,
+  .scheme-reel-shade {
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+
+  /* Marked as arriving only after a switch, so the name shown with the page sits still. */
+  .scheme-slot-name.is-arriving {
+    animation: scheme-name-in var(--motion-slow) var(--ease-out) backwards;
+  }
+}
+
+@keyframes scheme-name-in {
+  from {
+    opacity: 0;
+    transform: translateX(-3px);
+  }
+}
+
+/* ── the switch menu ─────────────────────────────────────────────────────────────────────────────────────────── */
+
+.scheme-switch-popover {
+  width: min(272px, calc(100vw - 24px));
+}
+
+.analysis-screen:has(.scheme-switch-popover) {
+  z-index: 21;
+}
+
+.scheme-switch-body {
+  gap: 8px;
+}
+
+.scheme-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scheme-switch-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'stripe stripe'
+    'copy mark';
+  align-items: end;
+  gap: 6px 8px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scheme-switch-option:hover:not(:disabled),
+.scheme-switch-option.is-pending {
+  background: rgba(var(--ink-rgb), 0.06);
+}
+
+.scheme-switch-option.is-current {
+  cursor: default;
+}
+
+.scheme-switch-option:disabled {
+  cursor: default;
+}
+
+.scheme-switch-option:focus-visible {
+  outline: 2px solid rgba(72, 175, 124, 0.48);
+  outline-offset: -2px;
+}
+
+.scheme-switch-stripe {
+  grid-area: stripe;
+  line-height: 0;
+}
+
+.scheme-switch-copy {
+  grid-area: copy;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.scheme-switch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scheme-switch-mark {
+  grid-area: mark;
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+/* The current scheme's stripe sits a little lower, as if in its slot; the others stand ready above it. */
+.scheme-switch-option.is-current .scheme-switch-stripe {
+  padding: 2px;
+  margin: -2px;
+  border-radius: var(--radius-small);
+  background: rgba(var(--ink-rgb), 0.07);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.scheme-switch-question {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 0 6px;
+}
+
+.scheme-switch-copy-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: rgba(var(--ink-rgb), 0.72);
+}
+
+.scheme-switch-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+}
+
+.scheme-switch-hidden {
+  padding-top: 8px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.1);
+}
+
+.scheme-switch-hidden .scheme-switch-clear {
+  align-self: flex-start;
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.scheme-switch-footer {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.scheme-switch-footer .export-menu-error {
+  flex-basis: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scheme-switch-question {
+    animation: scheme-question-open var(--motion-base) var(--ease-out);
+  }
+
+  .scheme-switch-option:not(.is-current):not(:disabled) .scheme-switch-stripe {
+    transition: transform var(--motion-fast) var(--ease-out);
+  }
+
+  /* A scheme about to go in leans towards the slot. */
+  .scheme-switch-option:not(.is-current):hover .scheme-switch-stripe,
+  .scheme-switch-option.is-pending .scheme-switch-stripe {
+    transform: translateY(1px);
+  }
+}
+
+@keyframes scheme-question-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* ── the tags on the steps, while a run changes scheme ──────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-scheme-motion='out'] .step-tag-chip {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+    transition:
+      opacity var(--motion-base) var(--ease-move),
+      transform var(--motion-base) var(--ease-move);
+  }
+
+  html[data-scheme-motion='in'] .step-tag-chip {
+    animation: scheme-tag-in 360ms cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
+    animation-delay: var(--scheme-wave, 0ms);
+  }
+}
+
+@keyframes scheme-tag-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.94);
+  }
+}
+
+/* ── elsewhere: the tasks and the new-run panel ─────────────────────────────────────────────────────────────── */
+
+.analysis-task-scheme {
+  display: inline-flex;
+  margin-right: 6px;
+  line-height: 0;
+  vertical-align: 1px;
+}
+
+.scheme-new-run-line {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: rgba(var(--ink-rgb), 0.58);
+}
+
+.scheme-new-run-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(var(--ink-rgb), 0.72);
+}
