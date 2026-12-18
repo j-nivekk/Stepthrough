@@ -12,7 +12,7 @@ moves it).
 
 ```bash
 git clone https://github.com/j-nivekk/Stepthrough.git && cd Stepthrough
-git checkout v1.5.11                                          # the latest release
+git checkout v1.5.12                                          # the latest release
 (cd backend && uv sync)                                       # leave text recognition out with --no-group ocr
 (cd frontend && npm ci && VITE_API_BASE_URL= npm run build)
 ```
