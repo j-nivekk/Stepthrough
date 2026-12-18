@@ -430,7 +430,7 @@ def test_template_and_bom_behaviour(client: TestClient, video_factory) -> None:
     assert check["problems"] == []
     assert len(check["new_dimensions"]) == 2
     # Check does not change the project
-    assert _ok(client.get(f"/projects/{project_id}/coding-scheme")) == {"dimensions": []}
+    assert _ok(client.get(f"/projects/{project_id}/coding-scheme")) == {"id": None, "name": None, "description": None, "dimensions": []}
 
     imported = _ok(
         client.post(

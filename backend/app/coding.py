@@ -1,9 +1,12 @@
-"""A project's coding scheme: ordered dimensions, ordered tags, and the tags applied to steps.
+"""A project's coding schemes: ordered dimensions, ordered tags, and the tags applied to steps.
 
-Each project has one coding scheme. Dimensions are ordered and either allow several tags on a step
-(``multiple``) or one only. Names are normalised by collapsing and trimming whitespace, and compared
-case-insensitively (``casefold``) within their scope. Every check and write runs in a single
-``BEGIN IMMEDIATE`` transaction so concurrent requests cannot race past uniqueness or limit checks.
+A project has several coding schemes, in order, and every run of it uses one; a run has a scheme exactly when its
+project has one. The first scheme (by position) is the one the functions act on when they are given no ``scheme_id``.
+Switching a run to another scheme keeps the tags its steps have in the old one, hidden, until it switches back.
+Dimensions are ordered and either allow several tags on a step (``multiple``) or one only. Names are normalised by
+collapsing and trimming whitespace, and compared case-insensitively (``casefold``) within their scope. Every check
+and write runs in a single ``BEGIN IMMEDIATE`` transaction so concurrent requests cannot race past uniqueness or limit
+checks.
 """
 
 from __future__ import annotations
@@ -19,12 +22,19 @@ from uuid import uuid4
 from .database import connect
 from .utils import utc_now
 
+DEFAULT_SCHEME_NAME = "Coding scheme"
+MAX_SCHEME_NAME_LENGTH = 60
+MAX_SCHEMES_PER_PROJECT = 20
 MAX_DIMENSION_NAME_LENGTH = 60
 MAX_SHORT_NAME_LENGTH = 24
 MAX_TAG_NAME_LENGTH = 80
 MAX_DESCRIPTION_LENGTH = 500
-MAX_DIMENSIONS_PER_PROJECT = 40
+MAX_DIMENSIONS_PER_SCHEME = 40
+MAX_DIMENSIONS_PER_PROJECT = MAX_DIMENSIONS_PER_SCHEME  # the name before 1.6
 MAX_TAGS_PER_DIMENSION = 300
+
+SCHEME_NOT_IN_PROJECT = "This coding scheme is not in this project."
+_SCHEME_ORDER = "ORDER BY position ASC, created_at ASC, id ASC"
 
 _NON_WORD_RE = re.compile(r"\W+")
 
@@ -48,6 +58,15 @@ def _immediate():
         except BaseException:
             conn.rollback()
             raise
+
+
+def clean_scheme_name(raw: str) -> str:
+    name = " ".join(raw.split())
+    if not name:
+        raise CodingError(422, "Coding scheme name cannot be empty.")
+    if len(name) > MAX_SCHEME_NAME_LENGTH:
+        raise CodingError(422, f"Coding scheme name may be at most {MAX_SCHEME_NAME_LENGTH} characters.")
+    return name
 
 
 def clean_dimension_name(raw: str) -> str:
@@ -111,29 +130,104 @@ def column_names(dimensions: Sequence[Mapping[str, Any] | str]) -> list[str]:
     return columns
 
 
-def _read_scheme(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
+def first_scheme_id(conn: sqlite3.Connection, project_id: str) -> str | None:
+    """The id of the project's first coding scheme, or None when it has none."""
+    row = conn.execute(
+        f"SELECT id FROM coding_schemes WHERE project_id = ? {_SCHEME_ORDER} LIMIT 1", (project_id,)
+    ).fetchone()
+    return row[0] if row is not None else None
+
+
+def _give_runs_scheme(conn: sqlite3.Connection, project_id: str, scheme_id: str) -> None:
+    """Give every run of the project without a coding scheme this one."""
+    conn.execute(
+        """
+        UPDATE detection_runs SET coding_scheme_id = ?
+        WHERE coding_scheme_id IS NULL AND recording_id IN (SELECT id FROM recordings WHERE project_id = ?)
+        """,
+        (scheme_id, project_id),
+    )
+
+
+def ensure_scheme(conn: sqlite3.Connection, project_id: str, now: str) -> str:
+    """The id of the project's first coding scheme, made (named ``DEFAULT_SCHEME_NAME``) when it has none. Runs of the
+    project without a scheme are given it. Call it inside an open transaction."""
+    scheme_id = first_scheme_id(conn, project_id)
+    if scheme_id is None:
+        scheme_id = uuid4().hex
+        conn.execute(
+            """
+            INSERT INTO coding_schemes (id, project_id, name, description, position, created_at)
+            VALUES (?, ?, ?, NULL, 0, ?)
+            """,
+            (scheme_id, project_id, DEFAULT_SCHEME_NAME, now),
+        )
+    _give_runs_scheme(conn, project_id, scheme_id)
+    return scheme_id
+
+
+def _scheme_in_project(conn: sqlite3.Connection, project_id: str, scheme_id: str | None) -> str | None:
+    """``scheme_id`` once it is known to be in the project (404 otherwise), or with None the project's first scheme
+    (None when it has none)."""
+    if scheme_id is None:
+        return first_scheme_id(conn, project_id)
+    row = conn.execute(
+        "SELECT id FROM coding_schemes WHERE id = ? AND project_id = ?", (scheme_id, project_id)
+    ).fetchone()
+    if row is None:
+        raise CodingError(404, SCHEME_NOT_IN_PROJECT)
+    return scheme_id
+
+
+def _scheme_to_write(conn: sqlite3.Connection, project_id: str, scheme_id: str | None, now: str) -> str:
+    """As ``_scheme_in_project``, but makes the project's first scheme when it has none."""
+    if scheme_id is None:
+        return ensure_scheme(conn, project_id, now)
+    return _scheme_in_project(conn, project_id, scheme_id)
+
+
+def _touch_scheme(conn: sqlite3.Connection, scheme_id: str, user_id: str | None, now: str) -> None:
+    """Note who changed a coding scheme, and when; a change made by no one in particular leaves it as it is."""
+    if user_id is not None:
+        conn.execute(
+            "UPDATE coding_schemes SET modified_at = ?, modified_by = ? WHERE id = ?", (now, user_id, scheme_id)
+        )
+
+
+def _empty_scheme() -> dict[str, Any]:
+    return {"id": None, "name": None, "description": None, "dimensions": []}
+
+
+def _read_scheme(conn: sqlite3.Connection, project_id: str, scheme_id: str | None = None) -> dict[str, Any]:
+    """One coding scheme of a project (with None its first), with its dimensions and tags in order."""
+    scheme_id = _scheme_in_project(conn, project_id, scheme_id)
+    if scheme_id is None:
+        return _empty_scheme()
+    scheme = conn.execute("SELECT id, name, description FROM coding_schemes WHERE id = ?", (scheme_id,)).fetchone()
+    result = {"id": scheme["id"], "name": scheme["name"], "description": scheme["description"], "dimensions": []}
     dim_rows = conn.execute(
         """
         SELECT id, name, short_name, description, multiple
         FROM tag_dimensions
-        WHERE project_id = ?
+        WHERE scheme_id = ?
         ORDER BY position ASC, created_at ASC, id ASC
         """,
-        (project_id,),
+        (scheme_id,),
     ).fetchall()
     if not dim_rows:
-        return {"dimensions": []}
+        return result
+    # Step counts are of every step with the tag, in any run (also where it is hidden, on runs that use another scheme).
     tag_rows = conn.execute(
         """
         SELECT t.id, t.dimension_id, t.name, t.description, COUNT(st.step_id) AS step_count
         FROM tags t
         JOIN tag_dimensions d ON d.id = t.dimension_id
         LEFT JOIN step_tags st ON st.tag_id = t.id
-        WHERE d.project_id = ?
+        WHERE d.scheme_id = ?
         GROUP BY t.id
         ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
         """,
-        (project_id,),
+        (scheme_id,),
     ).fetchall()
     tags_by_dim: dict[str, list[dict[str, Any]]] = {}
     for row in tag_rows:
@@ -146,26 +240,242 @@ def _read_scheme(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
             }
         )
     cols = column_names(dim_rows)
+    result["dimensions"] = [
+        {
+            "id": dim["id"],
+            "name": dim["name"],
+            "short_name": dim["short_name"],
+            "description": dim["description"],
+            "multiple": bool(dim["multiple"]),
+            "column": col,
+            "tags": tags_by_dim.get(dim["id"], []),
+        }
+        for dim, col in zip(dim_rows, cols)
+    ]
+    return result
+
+
+def get_scheme(project_id: str, *, scheme_id: str | None = None) -> dict[str, Any]:
+    """A coding scheme of a project (with None its first), its dimensions ordered by position, with per-tag step
+    counts across the project. A project without a scheme gives one with no id and no dimensions."""
+    with connect() as conn:
+        return _read_scheme(conn, project_id, scheme_id)
+
+
+def run_scheme_id(run_id: str) -> str | None:
+    """The id of the coding scheme a run uses, or None (no scheme, or no such run)."""
+    with connect() as conn:
+        row = conn.execute("SELECT coding_scheme_id FROM detection_runs WHERE id = ?", (run_id,)).fetchone()
+    return row[0] if row is not None else None
+
+
+def get_scheme_for_run(run_id: str) -> dict[str, Any]:
+    """The coding scheme a run uses, as ``get_scheme`` gives it; one with no id and no dimensions when it has none."""
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT dr.coding_scheme_id, r.project_id
+            FROM detection_runs dr JOIN recordings r ON r.id = dr.recording_id
+            WHERE dr.id = ?
+            """,
+            (run_id,),
+        ).fetchone()
+        if row is None or row["coding_scheme_id"] is None:
+            return _empty_scheme()
+        return _read_scheme(conn, row["project_id"], row["coding_scheme_id"])
+
+
+# ── coding schemes ─────────────────────────────────────────────────────────────────────────────────────────────
+
+
+_SCHEME_SUMMARY = """
+    SELECT s.id, s.name, s.description, s.position,
+           (SELECT COUNT(*) FROM tag_dimensions d WHERE d.scheme_id = s.id) AS dimension_count,
+           (SELECT COUNT(*) FROM detection_runs r WHERE r.coding_scheme_id = s.id) AS run_count
+    FROM coding_schemes s
+"""
+
+
+def _summary(row: sqlite3.Row) -> dict[str, Any]:
     return {
-        "dimensions": [
-            {
-                "id": dim["id"],
-                "name": dim["name"],
-                "short_name": dim["short_name"],
-                "description": dim["description"],
-                "multiple": bool(dim["multiple"]),
-                "column": col,
-                "tags": tags_by_dim.get(dim["id"], []),
-            }
-            for dim, col in zip(dim_rows, cols)
-        ]
+        "id": row["id"],
+        "name": row["name"],
+        "description": row["description"],
+        "position": row["position"],
+        "dimension_count": row["dimension_count"],
+        "run_count": row["run_count"],
     }
 
 
-def get_scheme(project_id: str) -> dict[str, Any]:
-    """The whole coding scheme of a project, ordered by position, with per-tag step counts across the project."""
+def _read_summary(conn: sqlite3.Connection, scheme_id: str) -> dict[str, Any]:
+    return _summary(conn.execute(f"{_SCHEME_SUMMARY} WHERE s.id = ?", (scheme_id,)).fetchone())
+
+
+def list_schemes(project_id: str) -> list[dict[str, Any]]:
+    """The coding schemes of a project in order, each with how many dimensions it has and how many runs use it."""
     with connect() as conn:
-        return _read_scheme(conn, project_id)
+        rows = conn.execute(
+            f"{_SCHEME_SUMMARY} WHERE s.project_id = ? ORDER BY s.position ASC, s.created_at ASC, s.id ASC",
+            (project_id,),
+        ).fetchall()
+    return [_summary(row) for row in rows]
+
+
+def _check_scheme_name(existing: Sequence[sqlite3.Row], name: str, *, other_than: str | None = None) -> None:
+    wanted = name.casefold()
+    if any(row["id"] != other_than and row["name"].casefold() == wanted for row in existing):
+        raise CodingError(409, f"A coding scheme named “{name}” already exists in this project.")
+
+
+def _copy_dimensions(conn: sqlite3.Connection, project_id: str, source_id: str, target_id: str, now: str) -> None:
+    """Copy the dimensions and tags of one coding scheme into another (empty) one, with new ids, in the same order.
+    Tags on steps stay with the source."""
+    dims = conn.execute(
+        "SELECT id, name, short_name, description, multiple FROM tag_dimensions WHERE scheme_id = ? "
+        "ORDER BY position ASC, created_at ASC, id ASC",
+        (source_id,),
+    ).fetchall()
+    for dim_position, dim in enumerate(dims):
+        dimension_id = uuid4().hex
+        conn.execute(
+            """
+            INSERT INTO tag_dimensions
+                (id, project_id, scheme_id, name, short_name, description, multiple, position, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                dimension_id,
+                project_id,
+                target_id,
+                dim["name"],
+                dim["short_name"],
+                dim["description"],
+                dim["multiple"],
+                dim_position,
+                now,
+            ),
+        )
+        tags = conn.execute(
+            "SELECT name, description FROM tags WHERE dimension_id = ? ORDER BY position ASC, created_at ASC, id ASC",
+            (dim["id"],),
+        ).fetchall()
+        conn.executemany(
+            """
+            INSERT INTO tags (id, dimension_id, name, description, position, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (uuid4().hex, dimension_id, tag["name"], tag["description"], tag_position, now)
+                for tag_position, tag in enumerate(tags)
+            ],
+        )
+
+
+def create_scheme(
+    project_id: str,
+    *,
+    name: str,
+    description: str | None = None,
+    copy_of: str | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    """Add a coding scheme at the end of the project's list, empty or as a copy of another (its dimensions and tags,
+    not the tags on steps). The project's first scheme is given to its runs."""
+    cleaned_name = clean_scheme_name(name)
+    cleaned_desc = clean_description(description)
+    now = utc_now()
+    with _immediate() as conn:
+        existing = conn.execute(
+            f"SELECT id, name FROM coding_schemes WHERE project_id = ? {_SCHEME_ORDER}", (project_id,)
+        ).fetchall()
+        if copy_of is not None:
+            _scheme_in_project(conn, project_id, copy_of)
+        if len(existing) >= MAX_SCHEMES_PER_PROJECT:
+            raise CodingError(409, f"A project may have at most {MAX_SCHEMES_PER_PROJECT} coding schemes.")
+        _check_scheme_name(existing, cleaned_name)
+        scheme_id = uuid4().hex
+        conn.execute(
+            """
+            INSERT INTO coding_schemes (id, project_id, name, description, position, created_at, modified_at, modified_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                scheme_id,
+                project_id,
+                cleaned_name,
+                cleaned_desc,
+                len(existing),
+                now,
+                now if user_id is not None else None,
+                user_id,
+            ),
+        )
+        if copy_of is not None:
+            _copy_dimensions(conn, project_id, copy_of, scheme_id, now)
+        if not existing:
+            _give_runs_scheme(conn, project_id, scheme_id)
+        return _read_summary(conn, scheme_id)
+
+
+def update_scheme(
+    project_id: str,
+    scheme_id: str,
+    *,
+    name: str | None = None,
+    description: str | None = None,
+    position: int | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    """Rename a coding scheme, change its description (an empty one clears it) or move it in the list; None leaves
+    that as it is."""
+    updates: dict[str, Any] = {}
+    if name is not None:
+        updates["name"] = clean_scheme_name(name)
+    if description is not None:
+        updates["description"] = clean_description(description)
+    now = utc_now()
+    with _immediate() as conn:
+        _scheme_in_project(conn, project_id, scheme_id)
+        existing = conn.execute(
+            f"SELECT id, name FROM coding_schemes WHERE project_id = ? {_SCHEME_ORDER}", (project_id,)
+        ).fetchall()
+        if "name" in updates:
+            _check_scheme_name(existing, updates["name"], other_than=scheme_id)
+        if updates:
+            assignments = ", ".join(f"{key} = :{key}" for key in updates)
+            conn.execute(f"UPDATE coding_schemes SET {assignments} WHERE id = :id", {**updates, "id": scheme_id})
+        if position is not None:
+            reordered = _reorder([row["id"] for row in existing], scheme_id, int(position))
+            conn.executemany(
+                "UPDATE coding_schemes SET position = ? WHERE id = ?",
+                [(index, item_id) for index, item_id in enumerate(reordered)],
+            )
+        if updates or position is not None:
+            _touch_scheme(conn, scheme_id, user_id, now)
+        return _read_summary(conn, scheme_id)
+
+
+def delete_scheme(project_id: str, scheme_id: str) -> None:
+    """Delete a coding scheme that no run uses, with its dimensions and tags, and every tag of it on a step (also
+    those kept, hidden, on runs that switched to another scheme)."""
+    with _immediate() as conn:
+        _scheme_in_project(conn, project_id, scheme_id)
+        runs = conn.execute(
+            "SELECT COUNT(*) FROM detection_runs WHERE coding_scheme_id = ?", (scheme_id,)
+        ).fetchone()[0]
+        if runs:
+            noun = "run uses" if runs == 1 else "runs use"
+            raise CodingError(409, f"{runs} {noun} this coding scheme, so it was not deleted.")
+        # Tags and the tags on steps go with their dimension, by cascade.
+        conn.execute("DELETE FROM tag_dimensions WHERE scheme_id = ?", (scheme_id,))
+        conn.execute("DELETE FROM coding_schemes WHERE id = ?", (scheme_id,))
+        remaining = conn.execute(
+            f"SELECT id FROM coding_schemes WHERE project_id = ? {_SCHEME_ORDER}", (project_id,)
+        ).fetchall()
+        conn.executemany(
+            "UPDATE coding_schemes SET position = ? WHERE id = ?",
+            [(index, row["id"]) for index, row in enumerate(remaining)],
+        )
 
 
 def _reorder(ordered_ids: list[str], target_id: str, position: int) -> list[str]:
@@ -197,6 +507,17 @@ def _reorder_from(
     insert_at = 0 if before is None else remaining.index(before) + 1
     remaining.insert(insert_at, target_id)
     return remaining
+
+
+def _dimension_rows(conn: sqlite3.Connection, scheme_id: str | None) -> list[sqlite3.Row]:
+    """The dimensions of a coding scheme in order (none for no scheme)."""
+    if scheme_id is None:
+        return []
+    return conn.execute(
+        "SELECT id, name, short_name, description, multiple FROM tag_dimensions WHERE scheme_id = ? "
+        "ORDER BY position ASC, created_at ASC, id ASC",
+        (scheme_id,),
+    ).fetchall()
 
 
 def _check_text_not_changed(
@@ -239,7 +560,10 @@ def create_dimension(
     description: str | None = None,
     multiple: bool = True,
     tags: Sequence[str] = (),
+    scheme_id: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
+    """Add a dimension at the end of a coding scheme (with None the project's first, made when there is none)."""
     cleaned_name = clean_dimension_name(name)
     cleaned_short_name = clean_short_name(short_name)
     cleaned_desc = clean_description(description)
@@ -257,23 +581,23 @@ def create_dimension(
 
     now = utc_now()
     with _immediate() as conn:
-        existing = conn.execute(
-            "SELECT id, name FROM tag_dimensions WHERE project_id = ? ORDER BY position ASC, created_at ASC, id ASC",
-            (project_id,),
-        ).fetchall()
-        if len(existing) >= MAX_DIMENSIONS_PER_PROJECT:
-            raise CodingError(422, f"A project may have at most {MAX_DIMENSIONS_PER_PROJECT} dimensions.")
+        scheme_id = _scheme_to_write(conn, project_id, scheme_id, now)
+        existing = _dimension_rows(conn, scheme_id)
+        if len(existing) >= MAX_DIMENSIONS_PER_SCHEME:
+            raise CodingError(422, f"A coding scheme may have at most {MAX_DIMENSIONS_PER_SCHEME} dimensions.")
         if any(row["name"].casefold() == cleaned_name.casefold() for row in existing):
-            raise CodingError(409, f"A dimension named “{cleaned_name}” already exists in this project.")
+            raise CodingError(409, f"A dimension named “{cleaned_name}” already exists in this coding scheme.")
         dimension_id = uuid4().hex
         conn.execute(
             """
-            INSERT INTO tag_dimensions (id, project_id, name, short_name, description, multiple, position, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tag_dimensions
+                (id, project_id, scheme_id, name, short_name, description, multiple, position, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 dimension_id,
                 project_id,
+                scheme_id,
                 cleaned_name,
                 cleaned_short_name,
                 cleaned_desc,
@@ -290,7 +614,8 @@ def create_dimension(
                 """,
                 [(uuid4().hex, dimension_id, tag_name, index, now) for index, tag_name in enumerate(cleaned_tags)],
             )
-        return _read_scheme(conn, project_id)
+        _touch_scheme(conn, scheme_id, user_id, now)
+        return _read_scheme(conn, project_id, scheme_id)
 
 
 def update_dimension(
@@ -302,6 +627,8 @@ def update_dimension(
     previous_short_name: str | None = None,
     previous_description: str | None = None,
     previous_order: Sequence[str] | None = None,
+    scheme_id: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     updates: dict[str, Any] = {}
     if "name" in fields:
@@ -323,11 +650,8 @@ def update_dimension(
         new_position = int(fields["position"])
 
     with _immediate() as conn:
-        existing = conn.execute(
-            "SELECT id, name, short_name, description, multiple FROM tag_dimensions WHERE project_id = ? "
-            "ORDER BY position ASC, created_at ASC, id ASC",
-            (project_id,),
-        ).fetchall()
+        scheme_id = _scheme_in_project(conn, project_id, scheme_id)
+        existing = _dimension_rows(conn, scheme_id)
         target = next((row for row in existing if row["id"] == dimension_id), None)
         if target is None:
             raise CodingError(404, "Dimension not found.")
@@ -344,7 +668,7 @@ def update_dimension(
         if "name" in updates:
             wanted = updates["name"].casefold()
             if any(row["id"] != dimension_id and row["name"].casefold() == wanted for row in existing):
-                raise CodingError(409, f"A dimension named “{updates['name']}” already exists in this project.")
+                raise CodingError(409, f"A dimension named “{updates['name']}” already exists in this coding scheme.")
         if "multiple" in updates and bool(target["multiple"]) and not updates["multiple"]:
             multi_steps = conn.execute(
                 """
@@ -387,7 +711,9 @@ def update_dimension(
                 "UPDATE tag_dimensions SET position = ? WHERE id = ?",
                 [(index, item_id) for index, item_id in enumerate(reordered)],
             )
-        return _read_scheme(conn, project_id)
+        if updates or reordered is not None:
+            _touch_scheme(conn, scheme_id, user_id, utc_now())
+        return _read_scheme(conn, project_id, scheme_id)
 
 
 def delete_dimension(
@@ -396,12 +722,12 @@ def delete_dimension(
     *,
     seen_uses: int | None = None,
     seen_tags: int | None = None,
+    scheme_id: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     with _immediate() as conn:
-        existing = conn.execute(
-            "SELECT id, name FROM tag_dimensions WHERE project_id = ? ORDER BY position ASC, created_at ASC, id ASC",
-            (project_id,),
-        ).fetchall()
+        scheme_id = _scheme_in_project(conn, project_id, scheme_id)
+        existing = _dimension_rows(conn, scheme_id)
         target = next((row for row in existing if row["id"] == dimension_id), None)
         if target is None:
             raise CodingError(404, "Dimension not found.")
@@ -422,14 +748,15 @@ def delete_dimension(
                     409,
                     f"“{target['name']}” was used or added to in another browser meanwhile, so it was not deleted.",
                 )
-        conn.execute("DELETE FROM tag_dimensions WHERE id = ? AND project_id = ?", (dimension_id, project_id))
+        conn.execute("DELETE FROM tag_dimensions WHERE id = ? AND scheme_id = ?", (dimension_id, scheme_id))
         remaining = [row["id"] for row in existing if row["id"] != dimension_id]
         if remaining:
             conn.executemany(
                 "UPDATE tag_dimensions SET position = ? WHERE id = ?",
                 [(index, item_id) for index, item_id in enumerate(remaining)],
             )
-        return _read_scheme(conn, project_id)
+        _touch_scheme(conn, scheme_id, user_id, utc_now())
+        return _read_scheme(conn, project_id, scheme_id)
 
 
 def create_tag(
@@ -438,14 +765,17 @@ def create_tag(
     *,
     name: str,
     description: str | None = None,
+    scheme_id: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     cleaned_name = clean_tag_name(name)
     cleaned_desc = clean_description(description)
     now = utc_now()
     with _immediate() as conn:
+        scheme_id = _scheme_in_project(conn, project_id, scheme_id)
         dim = conn.execute(
-            "SELECT id FROM tag_dimensions WHERE id = ? AND project_id = ?",
-            (dimension_id, project_id),
+            "SELECT id FROM tag_dimensions WHERE id = ? AND scheme_id = ?",
+            (dimension_id, scheme_id),
         ).fetchone()
         if dim is None:
             raise CodingError(404, "Dimension not found.")
@@ -464,7 +794,8 @@ def create_tag(
             """,
             (uuid4().hex, dimension_id, cleaned_name, cleaned_desc, len(existing), now),
         )
-        return _read_scheme(conn, project_id)
+        _touch_scheme(conn, scheme_id, user_id, now)
+        return _read_scheme(conn, project_id, scheme_id)
 
 
 def update_tag(
@@ -475,6 +806,8 @@ def update_tag(
     previous_name: str | None = None,
     previous_description: str | None = None,
     previous_order: Sequence[str] | None = None,
+    scheme_id: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     updates: dict[str, Any] = {}
     if "name" in fields:
@@ -490,14 +823,15 @@ def update_tag(
         new_position = int(fields["position"])
 
     with _immediate() as conn:
+        scheme_id = _scheme_in_project(conn, project_id, scheme_id)
         row = conn.execute(
             """
             SELECT t.id, t.dimension_id, t.name, t.description
             FROM tags t
             JOIN tag_dimensions d ON d.id = t.dimension_id
-            WHERE t.id = ? AND d.project_id = ?
+            WHERE t.id = ? AND d.scheme_id = ?
             """,
-            (tag_id, project_id),
+            (tag_id, scheme_id),
         ).fetchone()
         if row is None:
             raise CodingError(404, "Tag not found.")
@@ -534,19 +868,29 @@ def update_tag(
                 "UPDATE tags SET position = ? WHERE id = ?",
                 [(index, item_id) for index, item_id in enumerate(reordered)],
             )
-        return _read_scheme(conn, project_id)
+        if updates or reordered is not None:
+            _touch_scheme(conn, scheme_id, user_id, utc_now())
+        return _read_scheme(conn, project_id, scheme_id)
 
 
-def delete_tag(project_id: str, tag_id: str, *, seen_uses: int | None = None) -> dict[str, Any]:
+def delete_tag(
+    project_id: str,
+    tag_id: str,
+    *,
+    seen_uses: int | None = None,
+    scheme_id: str | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
     with _immediate() as conn:
+        scheme_id = _scheme_in_project(conn, project_id, scheme_id)
         row = conn.execute(
             """
             SELECT t.id, t.dimension_id, t.name
             FROM tags t
             JOIN tag_dimensions d ON d.id = t.dimension_id
-            WHERE t.id = ? AND d.project_id = ?
+            WHERE t.id = ? AND d.scheme_id = ?
             """,
-            (tag_id, project_id),
+            (tag_id, scheme_id),
         ).fetchone()
         if row is None:
             raise CodingError(404, "Tag not found.")
@@ -573,7 +917,22 @@ def delete_tag(project_id: str, tag_id: str, *, seen_uses: int | None = None) ->
                 "UPDATE tags SET position = ? WHERE id = ?",
                 [(index, item_id) for index, item_id in enumerate(remaining)],
             )
-        return _read_scheme(conn, project_id)
+        _touch_scheme(conn, scheme_id, user_id, utc_now())
+        return _read_scheme(conn, project_id, scheme_id)
+
+
+def _run_scheme(conn: sqlite3.Connection, project_id: str, run_id: str) -> str | None:
+    """The coding scheme a run uses. A run without one in a project with one (made by a path that missed giving it
+    one) is given the project's first, so that a run has a scheme exactly when its project has one."""
+    row = conn.execute("SELECT coding_scheme_id FROM detection_runs WHERE id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    if row[0] is not None:
+        return row[0]
+    scheme_id = first_scheme_id(conn, project_id)
+    if scheme_id is not None:
+        conn.execute("UPDATE detection_runs SET coding_scheme_id = ? WHERE id = ?", (scheme_id, run_id))
+    return scheme_id
 
 
 def apply_step_tags(
@@ -585,10 +944,11 @@ def apply_step_tags(
     remove: Sequence[str],
     user_id: str,
 ) -> tuple[dict[str, list[str]], bool]:
-    """Add and remove tags on one or more steps of a run in one transaction.
+    """Add and remove tags of the run's coding scheme on one or more steps of a run in one transaction.
 
     Returns ``(tags_by_step, any_added)`` where ``tags_by_step`` has every asked-about step id mapped to its
-    resulting tag ids in scheme order, and ``any_added`` says whether at least one tag was added.
+    resulting tag ids of the run's scheme in scheme order, and ``any_added`` says whether at least one tag was added.
+    Tags the steps have in other schemes (hidden) are left as they are.
     """
     wanted = list(dict.fromkeys(candidate_ids))
     add_ids = list(dict.fromkeys(add))
@@ -607,6 +967,9 @@ def apply_step_tags(
         }
         if any(step_id not in run_step_ids for step_id in wanted):
             raise CodingError(422, "Some of these steps are not in this task (any more).")
+        scheme_id = _run_scheme(conn, project_id, run_id)
+        if scheme_id is None:
+            raise CodingError(422, "This run has no coding scheme yet.")
 
         project_tags = {
             row["id"]: {"dimension_id": row["dimension_id"], "multiple": bool(row["multiple"])}
@@ -615,9 +978,9 @@ def apply_step_tags(
                 SELECT t.id, t.dimension_id, d.multiple
                 FROM tags t
                 JOIN tag_dimensions d ON d.id = t.dimension_id
-                WHERE d.project_id = ?
+                WHERE d.scheme_id = ? AND d.project_id = ?
                 """,
-                (project_id,),
+                (scheme_id, project_id),
             ).fetchall()
         }
         if any(tag_id not in project_tags for tag_id in (*add_ids, *remove_ids)):
@@ -639,9 +1002,10 @@ def apply_step_tags(
             FROM step_tags st
             JOIN candidate_frames c ON c.id = st.step_id
             JOIN tags t ON t.id = st.tag_id
-            WHERE c.run_id = ?
+            JOIN tag_dimensions d ON d.id = t.dimension_id
+            WHERE c.run_id = ? AND d.scheme_id = ?
             """,
-            (run_id,),
+            (run_id, scheme_id),
         ).fetchall():
             existing_by_step.setdefault(row["step_id"], {})[row["tag_id"]] = row["dimension_id"]
 
@@ -684,10 +1048,10 @@ def apply_step_tags(
             JOIN candidate_frames c ON c.id = st.step_id
             JOIN tags t ON t.id = st.tag_id
             JOIN tag_dimensions d ON d.id = t.dimension_id
-            WHERE c.run_id = ?
+            WHERE c.run_id = ? AND d.scheme_id = ?
             ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
             """,
-            (run_id,),
+            (run_id, scheme_id),
         ).fetchall():
             ordered_by_step.setdefault(row["step_id"], []).append(row["tag_id"])
 
@@ -695,12 +1059,17 @@ def apply_step_tags(
 
 
 def carry_over_tags(source_run_id: str, target_run_id: str, pairs: Mapping[str, str]) -> int:
-    """Copy tags from paired steps of ``source_run_id`` into ``target_run_id`` per dimension, only where the target
-    step has no tag in that dimension yet. Returns the number of target steps given tags."""
+    """Copy tags of the target run's coding scheme from paired steps of ``source_run_id`` into ``target_run_id`` per
+    dimension, only where the target step has no tag in that dimension yet. Returns the number of target steps given
+    tags."""
     if not pairs:
         return 0
     now = utc_now()
     with _immediate() as conn:
+        target = conn.execute("SELECT coding_scheme_id FROM detection_runs WHERE id = ?", (target_run_id,)).fetchone()
+        scheme_id = target[0] if target is not None else None
+        if scheme_id is None:
+            return 0
         source_by_step_dim: dict[str, dict[str, list[tuple[str, str | None, str]]]] = {}
         for row in conn.execute(
             """
@@ -708,9 +1077,10 @@ def carry_over_tags(source_run_id: str, target_run_id: str, pairs: Mapping[str, 
             FROM step_tags st
             JOIN candidate_frames c ON c.id = st.step_id
             JOIN tags t ON t.id = st.tag_id
-            WHERE c.run_id = ?
+            JOIN tag_dimensions d ON d.id = t.dimension_id
+            WHERE c.run_id = ? AND d.scheme_id = ?
             """,
-            (source_run_id,),
+            (source_run_id, scheme_id),
         ).fetchall():
             source_by_step_dim.setdefault(row["step_id"], {}).setdefault(row["dimension_id"], []).append(
                 (row["tag_id"], row["tagged_by"], row["tagged_at"])
@@ -723,9 +1093,10 @@ def carry_over_tags(source_run_id: str, target_run_id: str, pairs: Mapping[str, 
             FROM step_tags st
             JOIN candidate_frames c ON c.id = st.step_id
             JOIN tags t ON t.id = st.tag_id
-            WHERE c.run_id = ?
+            JOIN tag_dimensions d ON d.id = t.dimension_id
+            WHERE c.run_id = ? AND d.scheme_id = ?
             """,
-            (target_run_id,),
+            (target_run_id, scheme_id),
         ).fetchall():
             target_dims.setdefault(row["step_id"], set()).add(row["dimension_id"])
 
@@ -753,3 +1124,166 @@ def carry_over_tags(source_run_id: str, target_run_id: str, pairs: Mapping[str, 
                 [(now, target_id) for target_id in updated_targets],
             )
         return len(updated_targets)
+
+
+# ── the coding scheme of a run ─────────────────────────────────────────────────────────────────────────────────
+
+
+def switch_run_scheme(
+    project_id: str,
+    run_id: str,
+    scheme_id: str,
+    *,
+    bring_over: bool = False,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    """Have a run use another coding scheme of its project. The tags its steps have in the old one stay, hidden, and
+    show again when it switches back. With ``bring_over``, each tag a step has in the old scheme whose dimension and
+    tag have the same names (any case) in the new one is given there too, unless the step has a tag in that dimension
+    already and it takes one tag only. Returns the scheme now used and how many steps were given tags."""
+    now = utc_now()
+    with _immediate() as conn:
+        _scheme_in_project(conn, project_id, scheme_id)
+        run = conn.execute(
+            """
+            SELECT dr.coding_scheme_id
+            FROM detection_runs dr JOIN recordings r ON r.id = dr.recording_id
+            WHERE dr.id = ? AND r.project_id = ?
+            """,
+            (run_id, project_id),
+        ).fetchone()
+        if run is None:
+            raise CodingError(404, "Run not found.")
+        old_scheme_id = run["coding_scheme_id"]
+        name = conn.execute("SELECT name FROM coding_schemes WHERE id = ?", (scheme_id,)).fetchone()["name"]
+        result = {"coding_scheme_id": scheme_id, "coding_scheme_name": name, "brought_over": 0}
+        if old_scheme_id == scheme_id:
+            return result
+        if user_id is not None:
+            conn.execute(
+                "UPDATE detection_runs SET coding_scheme_id = ?, modified_at = ?, modified_by = ? WHERE id = ?",
+                (scheme_id, now, user_id, run_id),
+            )
+        else:
+            conn.execute("UPDATE detection_runs SET coding_scheme_id = ? WHERE id = ?", (scheme_id, run_id))
+        if bring_over and old_scheme_id is not None:
+            result["brought_over"] = _bring_over(conn, run_id, old_scheme_id, scheme_id, now)
+        return result
+
+
+def _bring_over(conn: sqlite3.Connection, run_id: str, old_scheme_id: str, new_scheme_id: str, now: str) -> int:
+    """Give the steps of a run the tags of the new scheme named as tags they have in the old one; returns how many
+    steps were given tags. Who gave a tag, and when, go with it."""
+    new_dims: dict[str, dict[str, Any]] = {}
+    for row in conn.execute(
+        """
+        SELECT d.id AS dimension_id, d.name AS dimension_name, d.multiple, t.id AS tag_id, t.name AS tag_name
+        FROM tag_dimensions d JOIN tags t ON t.dimension_id = d.id
+        WHERE d.scheme_id = ?
+        """,
+        (new_scheme_id,),
+    ).fetchall():
+        dim = new_dims.setdefault(
+            row["dimension_name"].casefold(),
+            {"id": row["dimension_id"], "multiple": bool(row["multiple"]), "tags": {}},
+        )
+        dim["tags"][row["tag_name"].casefold()] = row["tag_id"]
+    if not new_dims:
+        return 0
+
+    # What the steps have in the new scheme already (from an earlier time the run used it): dimension -> tags.
+    has: dict[str, dict[str, set[str]]] = {}
+    for row in conn.execute(
+        """
+        SELECT st.step_id, st.tag_id, t.dimension_id
+        FROM step_tags st
+        JOIN candidate_frames c ON c.id = st.step_id
+        JOIN tags t ON t.id = st.tag_id
+        JOIN tag_dimensions d ON d.id = t.dimension_id
+        WHERE c.run_id = ? AND d.scheme_id = ?
+        """,
+        (run_id, new_scheme_id),
+    ).fetchall():
+        has.setdefault(row["step_id"], {}).setdefault(row["dimension_id"], set()).add(row["tag_id"])
+
+    inserts: list[tuple[str, str, str | None, str]] = []
+    given: list[str] = []
+    for row in conn.execute(
+        """
+        SELECT st.step_id, st.tagged_by, st.tagged_at, d.name AS dimension_name, t.name AS tag_name
+        FROM step_tags st
+        JOIN candidate_frames c ON c.id = st.step_id
+        JOIN tags t ON t.id = st.tag_id
+        JOIN tag_dimensions d ON d.id = t.dimension_id
+        WHERE c.run_id = ? AND d.scheme_id = ?
+        ORDER BY c.timestamp_ms ASC, c.id ASC, d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC
+        """,
+        (run_id, old_scheme_id),
+    ).fetchall():
+        dim = new_dims.get(row["dimension_name"].casefold())
+        if dim is None:
+            continue
+        tag_id = dim["tags"].get(row["tag_name"].casefold())
+        if tag_id is None:
+            continue
+        step_dims = has.setdefault(row["step_id"], {})
+        in_dim = step_dims.setdefault(dim["id"], set())
+        if tag_id in in_dim or (in_dim and not dim["multiple"]):
+            continue
+        in_dim.add(tag_id)
+        inserts.append((row["step_id"], tag_id, row["tagged_by"], row["tagged_at"]))
+        if not given or given[-1] != row["step_id"]:
+            given.append(row["step_id"])
+    if inserts:
+        conn.executemany(
+            "INSERT INTO step_tags (step_id, tag_id, tagged_by, tagged_at) VALUES (?, ?, ?, ?)", inserts
+        )
+        conn.executemany("UPDATE candidate_frames SET updated_at = ? WHERE id = ?", [(now, step) for step in given])
+    return len(given)
+
+
+def hidden_tags(run_id: str) -> list[dict[str, Any]]:
+    """For each coding scheme other than the run's own with tags on its steps: how many steps have them."""
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT s.id AS scheme_id, s.name AS scheme_name, COUNT(DISTINCT st.step_id) AS step_count
+            FROM step_tags st
+            JOIN candidate_frames c ON c.id = st.step_id
+            JOIN detection_runs dr ON dr.id = c.run_id
+            JOIN tags t ON t.id = st.tag_id
+            JOIN tag_dimensions d ON d.id = t.dimension_id
+            JOIN coding_schemes s ON s.id = d.scheme_id
+            WHERE c.run_id = ? AND (dr.coding_scheme_id IS NULL OR s.id != dr.coding_scheme_id)
+            GROUP BY s.id
+            ORDER BY s.position ASC, s.created_at ASC, s.id ASC
+            """,
+            (run_id,),
+        ).fetchall()
+    return [
+        {"scheme_id": row["scheme_id"], "scheme_name": row["scheme_name"], "step_count": row["step_count"]}
+        for row in rows
+    ]
+
+
+def clear_hidden_tags(run_id: str, *, scheme_id: str | None = None) -> int:
+    """Take the tags of coding schemes other than the run's own (or of that one scheme only) off its steps; returns
+    how many were taken off. The run's own scheme is never touched."""
+    with _immediate() as conn:
+        run = conn.execute("SELECT coding_scheme_id FROM detection_runs WHERE id = ?", (run_id,)).fetchone()
+        if run is None:
+            return 0
+        own = run[0]
+        if scheme_id is not None and scheme_id == own:
+            return 0
+        where = "d.scheme_id IS NOT ?" + (" AND d.scheme_id = ?" if scheme_id is not None else "")
+        params: tuple[Any, ...] = (own,) if scheme_id is None else (own, scheme_id)
+        cursor = conn.execute(
+            f"""
+            DELETE FROM step_tags
+            WHERE step_id IN (SELECT id FROM candidate_frames WHERE run_id = ?)
+              AND tag_id IN (SELECT t.id FROM tags t JOIN tag_dimensions d ON d.id = t.dimension_id WHERE {where})
+            """,
+            (run_id, *params),
+        )
+        return cursor.rowcount

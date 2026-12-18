@@ -141,8 +141,13 @@ def _rows(sql: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
 
 
 def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path]]]:
-    """What project.json says (without the list of files) and which files go in the zip, under which names."""
-    scheme_dimensions = coding.get_scheme(project["id"])["dimensions"]
+    """What project.json says (without the list of files) and which files go in the zip, under which names.
+
+    The file holds the project's first coding scheme only (format 2), and each step's tags in it, also for a run
+    on another scheme, whose tags there are hidden: an import puts every run on that scheme, where they show again.
+    Tags of the other schemes stay behind."""
+    scheme = coding.get_scheme(project["id"])
+    scheme_dimensions = scheme["dimensions"]
     has_scheme = bool(scheme_dimensions)
     # Only tags present in the scheme snapshot above may appear on steps; a tag added and applied while the file is
     # being planned would otherwise refer to an unknown id and fail import as damaged.
@@ -197,10 +202,10 @@ def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path
                     JOIN candidate_frames c ON c.id = st.step_id
                     JOIN tags t ON t.id = st.tag_id
                     JOIN tag_dimensions d ON d.id = t.dimension_id
-                    WHERE c.run_id = ?
+                    WHERE c.run_id = ? AND d.scheme_id = ?
                     ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
                     """,
-                    (run["id"],),
+                    (run["id"], scheme["id"]),
                 ):
                     tags_by_step.setdefault(tag_row["step_id"], []).append(tag_row["tag_id"])
             if has_scheme:
@@ -402,7 +407,7 @@ def needed_room(archive: zipfile.ZipFile) -> int:
 def _parse_coding_scheme(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], set[str]]:
     """Validate and clean the coding scheme of an upgraded project.json, returning ``(dimensions, tag_ids)``."""
     raw_scheme = manifest.get("coding_scheme")
-    if not isinstance(raw_scheme, list) or len(raw_scheme) > coding.MAX_DIMENSIONS_PER_PROJECT:
+    if not isinstance(raw_scheme, list) or len(raw_scheme) > coding.MAX_DIMENSIONS_PER_SCHEME:
         raise ProjectFileError(DAMAGED)
 
     dimensions: list[dict[str, Any]] = []
@@ -520,14 +525,16 @@ def _merge_coding_scheme(
     project_id: str,
     dimensions: list[dict[str, Any]],
     now: str,
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Match imported dimensions and tags into ``project_id`` by name ignoring case, adding new ones after them.
+) -> tuple[str, dict[str, str], dict[str, str]]:
+    """Match imported dimensions and tags into the first coding scheme of ``project_id`` (made when it has none) by
+    name ignoring case, adding new ones after them.
 
-    Returns ``(file_tag_to_target_tag, target_tag_to_target_dim)``. Existing names and descriptions stay.
+    Returns ``(scheme_id, file_tag_to_target_tag, target_tag_to_target_dim)``. Existing names and descriptions stay.
     """
+    scheme_id = coding.ensure_scheme(conn, project_id, now)
     existing_dims = conn.execute(
-        "SELECT id, name, multiple FROM tag_dimensions WHERE project_id = ? ORDER BY position ASC, created_at ASC, id ASC",
-        (project_id,),
+        "SELECT id, name, multiple FROM tag_dimensions WHERE scheme_id = ? ORDER BY position ASC, created_at ASC, id ASC",
+        (scheme_id,),
     ).fetchall()
     dims_by_name = {row["name"].casefold(): dict(row) for row in existing_dims}
     next_dim_pos = len(existing_dims)
@@ -550,19 +557,23 @@ def _merge_coding_scheme(
         if dim_key in dims_by_name:
             target_dim_id = dims_by_name[dim_key]["id"]
         else:
-            if next_dim_pos >= coding.MAX_DIMENSIONS_PER_PROJECT:
+            if next_dim_pos >= coding.MAX_DIMENSIONS_PER_SCHEME:
                 raise ProjectFileError(
-                    f"Importing this project file would exceed the limit of {coding.MAX_DIMENSIONS_PER_PROJECT} coding dimensions."
+                    f"Importing this project file would exceed the limit of {coding.MAX_DIMENSIONS_PER_SCHEME} "
+                    "dimensions in a coding scheme."
                 )
             target_dim_id = uuid4().hex
             conn.execute(
                 """
-                INSERT INTO tag_dimensions (id, project_id, name, short_name, description, multiple, position, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO tag_dimensions (
+                    id, project_id, scheme_id, name, short_name, description, multiple, position, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     target_dim_id,
                     project_id,
+                    scheme_id,
                     dim["name"],
                     dim["short_name"],
                     dim["description"],
@@ -605,7 +616,7 @@ def _merge_coding_scheme(
             file_tag_to_target[tag["id"]] = target_tag_id
             target_tag_to_dim[target_tag_id] = target_dim_id
 
-    return file_tag_to_target, target_tag_to_dim
+    return scheme_id, file_tag_to_target, target_tag_to_dim
 
 
 def import_into(
@@ -617,8 +628,9 @@ def import_into(
     room_bytes: int | None = None,
     too_full: Callable[[int], str] | None = None,
 ) -> list[str]:
-    """Bring the recordings of a project file, with their runs, steps, tags and phases, into ``project``. Returns
-    the new recordings' ids. ``max_video_bytes`` is the largest video this account may upload, ``max_total_bytes``
+    """Bring the recordings of a project file, with their runs, steps, tags and phases, into ``project``. The file's
+    coding scheme joins the project's first one, and every run brought in uses that scheme. Returns the new
+    recordings' ids. ``max_video_bytes`` is the largest video this account may upload, ``max_total_bytes``
     the largest project file the server takes in, and ``room_bytes`` how much the account may still keep
     (``too_full`` says so, given what the file needs). Nothing stays behind when it fails."""
     try:
@@ -672,12 +684,14 @@ def import_into(
                 conn.execute("BEGIN IMMEDIATE")
                 columns = {table: _table_columns(conn, table) for table in {table for table, _ in rows}}
                 try:
-                    file_tag_to_target, target_tag_to_dim = (
+                    scheme_id, file_tag_to_target, target_tag_to_dim = (
                         _merge_coding_scheme(conn, project["id"], scheme_dimensions, now)
                         if scheme_dimensions
-                        else ({}, {})
+                        else (coding.first_scheme_id(conn, project["id"]), {}, {})
                     )
                     for table, row in rows:
+                        if table == "detection_runs":
+                            row["coding_scheme_id"] = scheme_id
                         _insert(conn, table, row, columns[table])
                     dims_to_widen: set[str] = set()
                     tag_rows: list[tuple[str, str, None, str]] = []

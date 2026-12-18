@@ -1,4 +1,4 @@
-"""Reading, checking and importing CSV codebooks for a project's coding scheme.
+"""Reading, checking and importing CSV codebooks for a coding scheme of a project.
 
 A codebook is a CSV file with one row per tag (or one row for a dimension with no tags), in the shape
 exported by ``GET /projects/{id}/coding-scheme.csv`` or the starter template. Importing is strictly
@@ -575,11 +575,11 @@ def read_codebook(data: bytes) -> Codebook:
     if not had_non_empty_row and not stopped_early:
         problems.append(Problem(None, "The file has no dimensions."))
 
-    if len(dimensions) > coding.MAX_DIMENSIONS_PER_PROJECT:
+    if len(dimensions) > coding.MAX_DIMENSIONS_PER_SCHEME:
         problems.append(
             Problem(
                 None,
-                f"The file has {len(dimensions)} dimensions, more than the limit of {coding.MAX_DIMENSIONS_PER_PROJECT}.",
+                f"The file has {len(dimensions)} dimensions, more than the limit of {coding.MAX_DIMENSIONS_PER_SCHEME}.",
             )
         )
     for dim in dimensions:
@@ -792,12 +792,12 @@ def compare(
 
     limit_problems: list[Problem] = []
     total_dims = len(existing_dims) + len(new_dimensions)
-    if total_dims > coding.MAX_DIMENSIONS_PER_PROJECT:
+    if total_dims > coding.MAX_DIMENSIONS_PER_SCHEME:
         limit_problems.append(
             Problem(
                 None,
-                f"Importing this file would give the project {total_dims} dimensions, "
-                f"more than the limit of {coding.MAX_DIMENSIONS_PER_PROJECT}.",
+                f"Importing this file would give the coding scheme {total_dims} dimensions, "
+                f"more than the limit of {coding.MAX_DIMENSIONS_PER_SCHEME}.",
             )
         )
     for existing_dim in existing_dims:
@@ -871,12 +871,19 @@ def compare(
     )
 
 
-def _step_counts_by_dimension(conn: sqlite3.Connection, project_id: str) -> tuple[dict[str, int], dict[str, int]]:
-    """Return ``(several_steps, dimension_steps)`` for every dimension of ``project_id`` in one query.
+def _step_counts_by_dimension(
+    conn: sqlite3.Connection, project_id: str, scheme_id: str | None = None
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Return ``(several_steps, dimension_steps)`` for every dimension of a coding scheme of ``project_id`` (with
+    None its first) in one query.
 
     ``several_steps`` counts steps carrying more than one tag of a dimension; ``dimension_steps`` counts distinct
     steps carrying at least one tag of that dimension.
     """
+    if scheme_id is None:
+        scheme_id = coding.first_scheme_id(conn, project_id)
+        if scheme_id is None:
+            return {}, {}
     rows = conn.execute(
         """
         SELECT dimension_id,
@@ -887,12 +894,12 @@ def _step_counts_by_dimension(conn: sqlite3.Connection, project_id: str) -> tupl
             FROM step_tags st
             JOIN tags t ON t.id = st.tag_id
             JOIN tag_dimensions d ON d.id = t.dimension_id
-            WHERE d.project_id = ?
+            WHERE d.scheme_id = ?
             GROUP BY t.dimension_id, st.step_id
         )
         GROUP BY dimension_id
         """,
-        (project_id,),
+        (scheme_id,),
     ).fetchall()
     several_steps: dict[str, int] = {}
     dimension_steps: dict[str, int] = {}
@@ -904,12 +911,14 @@ def _step_counts_by_dimension(conn: sqlite3.Connection, project_id: str) -> tupl
     return several_steps, dimension_steps
 
 
-def check_codebook(project_id: str, data: bytes) -> Check:
-    """Read and compare a CSV codebook against ``project_id`` without changing anything."""
+def check_codebook(project_id: str, data: bytes, *, scheme_id: str | None = None) -> Check:
+    """Read and compare a CSV codebook against a coding scheme of ``project_id`` (with None its first) without
+    changing anything. A scheme that is not in the project raises ``CodingError`` (404)."""
     codebook = read_codebook(data)
     with connect() as conn:
-        scheme = coding._read_scheme(conn, project_id)
-        several_steps, dimension_steps = _step_counts_by_dimension(conn, project_id)
+        scheme_id = coding._scheme_in_project(conn, project_id, scheme_id)
+        scheme = coding._read_scheme(conn, project_id, scheme_id)
+        several_steps, dimension_steps = _step_counts_by_dimension(conn, project_id, scheme_id)
     return compare(scheme, several_steps, codebook, dimension_steps=dimension_steps)
 
 
@@ -919,11 +928,15 @@ def import_codebook(
     *,
     seen: str,
     use_file: Sequence[str] = (),
+    scheme_id: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
-    """Import a CSV codebook into ``project_id`` in one ``BEGIN IMMEDIATE`` transaction.
+    """Import a CSV codebook into a coding scheme of ``project_id`` (with None its first, made when the project has
+    none) in one ``BEGIN IMMEDIATE`` transaction.
 
-    Refuses with 422 on file or limit problems, unknown keys or blocked switches, and with 409 when the
-    project's coding scheme changed since the check. Any failure leaves the scheme untouched.
+    Refuses with 422 on file or limit problems, unknown keys or blocked switches, with 409 when the
+    coding scheme changed since the check, and with 404 for a scheme not in the project. Any failure leaves the
+    scheme untouched.
     """
     codebook = read_codebook(data)
     if codebook.problems:
@@ -933,8 +946,9 @@ def import_codebook(
     now = utc_now()
 
     with coding._immediate() as conn:
-        scheme = coding._read_scheme(conn, project_id)
-        several_steps, dimension_steps = _step_counts_by_dimension(conn, project_id)
+        scheme_id = coding._scheme_in_project(conn, project_id, scheme_id)
+        scheme = coding._read_scheme(conn, project_id, scheme_id)
+        several_steps, dimension_steps = _step_counts_by_dimension(conn, project_id, scheme_id)
         if seen != fingerprint(scheme, several_steps):
             raise coding.CodingError(409, "The coding scheme changed meanwhile, so nothing was imported.")
 
@@ -953,6 +967,8 @@ def import_codebook(
                     f"Cannot allow only one tag in “{diff.dimension}”: steps carry several of its tags.",
                 )
 
+        if scheme_id is None:
+            scheme_id = coding.ensure_scheme(conn, project_id, now)
         existing_dims = scheme["dimensions"]
         existing_by_key = {dim["name"].casefold(): dim for dim in existing_dims}
         next_dim_pos = len(existing_dims)
@@ -965,12 +981,14 @@ def import_codebook(
                 multiple = True if file_dim.multiple is None else file_dim.multiple
                 conn.execute(
                     """
-                    INSERT INTO tag_dimensions (id, project_id, name, short_name, description, multiple, position, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO tag_dimensions
+                        (id, project_id, scheme_id, name, short_name, description, multiple, position, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         dim_id,
                         project_id,
+                        scheme_id,
                         file_dim.name,
                         file_dim.short_name,
                         file_dim.description,
@@ -1052,7 +1070,8 @@ def import_codebook(
                     new_tag_rows,
                 )
 
-        return coding._read_scheme(conn, project_id)
+        coding._touch_scheme(conn, scheme_id, user_id, now)
+        return coding._read_scheme(conn, project_id, scheme_id)
 
 
 def template_csv() -> bytes:

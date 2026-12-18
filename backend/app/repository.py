@@ -698,19 +698,38 @@ SELECT
     COALESCE(SUM(CASE WHEN c.text_state = 'failed' THEN 1 ELSE 0 END), 0) AS text_failed,
     COALESCE(SUM(CASE WHEN c.text_state IS NULL AND c.ocr_text IS NOT NULL THEN 1 ELSE 0 END), 0) AS text_earlier,
     COALESCE(dr.modified_at, MAX(c.updated_at), dr.created_at) AS last_modified_at,
-    COALESCE(u.display_name, u.name) AS modified_by_name
+    COALESCE(u.display_name, u.name) AS modified_by_name,
+    cs.name AS coding_scheme_name
 FROM detection_runs dr
 LEFT JOIN candidate_frames c ON c.run_id = dr.id
 LEFT JOIN users u ON u.id = dr.modified_by
+LEFT JOIN coding_schemes cs ON cs.id = dr.coding_scheme_id
+"""
+
+# The coding scheme a new run of :recording_id gets: :coding_scheme_id when it is one of the project's, otherwise the
+# project's first scheme, and none when the project has none. (With :coding_scheme_id NULL, ``cs.id = NULL`` is NULL
+# on every row, so the order is the schemes' own.)
+_NEW_RUN_SCHEME_SQL = """
+(
+    SELECT cs.id
+    FROM coding_schemes cs
+    JOIN recordings r ON r.project_id = cs.project_id
+    WHERE r.id = :recording_id
+    ORDER BY cs.id = :coding_scheme_id DESC, cs.position ASC, cs.created_at ASC, cs.id ASC
+    LIMIT 1
+)
 """
 
 
-def create_run(recording_id: str, settings: RunSettings) -> dict[str, Any]:
+def create_run(recording_id: str, settings: RunSettings, *, coding_scheme_id: str | None = None) -> dict[str, Any]:
+    """A queued run of the recording. It uses ``coding_scheme_id``, or with ``None`` the project's first coding
+    scheme (none when the project has none)."""
     run_id = uuid4().hex
     now = utc_now()
     payload = {
         "id": run_id,
         "recording_id": recording_id,
+        "coding_scheme_id": coding_scheme_id,
         "status": "queued",
         "phase": "queued",
         "analysis_engine": settings.analysis_engine,
@@ -732,19 +751,21 @@ def create_run(recording_id: str, settings: RunSettings) -> dict[str, Any]:
     }
     with connect() as conn:
         conn.execute(
-            """
+            f"""
             INSERT INTO detection_runs (
                 id, recording_id, status, phase, analysis_engine, analysis_preset, analysis_advanced, analysis_stable,
                 analysis_config,
                 detector_mode, tolerance, min_scene_gap_ms, sample_fps, allow_high_fps_sampling,
-                extract_offset_ms, progress, message, candidate_count, created_at, updated_at, run_number
+                extract_offset_ms, progress, message, candidate_count, created_at, updated_at, run_number,
+                coding_scheme_id
             ) VALUES (
                 :id, :recording_id, :status, :phase, :analysis_engine, :analysis_preset, :analysis_advanced, :analysis_stable,
                 :analysis_config,
                 :detector_mode, :tolerance, :min_scene_gap_ms, :sample_fps, :allow_high_fps_sampling,
                 :extract_offset_ms, :progress, :message, :candidate_count, :created_at, :updated_at,
                 -- the next number for this recording, never one a deleted run had
-                (SELECT COALESCE(MAX(run_number), 0) + 1 FROM detection_runs WHERE recording_id = :recording_id)
+                (SELECT COALESCE(MAX(run_number), 0) + 1 FROM detection_runs WHERE recording_id = :recording_id),
+                {_NEW_RUN_SCHEME_SQL}
             )
             """,
             payload,
@@ -857,7 +878,8 @@ def duplicate_run_record(
 ) -> dict[str, Any]:
     """Insert a duplicated completed run with its copied steps, tags and phases in one transaction. The copy is
     made now, but keeps when its analysis started and finished, so it says how long that took. Every column of a
-    step is copied, also one added later."""
+    step is copied, also one added later. The copy uses the source's coding scheme, and its steps keep every tag,
+    also those of other schemes, which stay hidden as they were."""
     recording_id = source_run["recording_id"]
     now = utc_now()
     with connect() as conn:
@@ -893,15 +915,16 @@ def duplicate_run_record(
             "completed_at": source_run.get("completed_at") or now,
             "updated_at": now,
             "name": new_name,
+            "coding_scheme_id": source_run.get("coding_scheme_id"),
         }
         conn.execute(
-            """
+            f"""
             INSERT INTO detection_runs (
                 id, recording_id, status, phase, analysis_engine, analysis_preset, analysis_advanced, analysis_stable,
                 analysis_config,
                 detector_mode, tolerance, min_scene_gap_ms, sample_fps, allow_high_fps_sampling,
                 extract_offset_ms, progress, message, candidate_count, created_at, started_at, completed_at,
-                updated_at, run_number, name
+                updated_at, run_number, name, coding_scheme_id
             ) VALUES (
                 :id, :recording_id, :status, :phase, :analysis_engine, :analysis_preset, :analysis_advanced, :analysis_stable,
                 :analysis_config,
@@ -909,7 +932,8 @@ def duplicate_run_record(
                 :extract_offset_ms, :progress, :message, :candidate_count, :created_at, :started_at, :completed_at,
                 :updated_at,
                 (SELECT COALESCE(MAX(run_number), 0) + 1 FROM detection_runs WHERE recording_id = :recording_id),
-                :name
+                :name,
+                {_NEW_RUN_SCHEME_SQL}
             )
             """,
             payload,
@@ -972,6 +996,15 @@ def duplicate_run_record(
                 [(new_run_id, start, name) for start, name in phases],
             )
     return get_run(new_run_id)
+
+
+def set_run_coding_scheme(run_id: str, scheme_id: str | None) -> None:
+    """Put a run on another coding scheme as it is; its step tags stay (see coding.switch_run_scheme)."""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE detection_runs SET coding_scheme_id = ?, updated_at = ? WHERE id = ?",
+            (scheme_id, utc_now(), run_id),
+        )
 
 
 def rename_run(run_id: str, name: str | None, previous: str | None = None) -> bool:
@@ -1074,6 +1107,7 @@ def replace_candidates(run_id: str, recording_id: str, candidates: list[dict[str
 
 
 def list_candidates(run_id: str) -> list[dict[str, Any]]:
+    """The run's steps in order, each with its tags of the run's coding scheme (tags of other schemes stay hidden)."""
     with connect() as conn:
         rows = conn.execute(
             "SELECT * FROM candidate_frames WHERE run_id = ? ORDER BY detector_index ASC",
@@ -1086,8 +1120,9 @@ def list_candidates(run_id: str) -> list[dict[str, Any]]:
             SELECT st.step_id, st.tag_id
             FROM step_tags st
             JOIN candidate_frames c ON c.id = st.step_id
+            JOIN detection_runs dr ON dr.id = c.run_id
             JOIN tags t ON t.id = st.tag_id
-            JOIN tag_dimensions d ON d.id = t.dimension_id
+            JOIN tag_dimensions d ON d.id = t.dimension_id AND d.scheme_id = dr.coding_scheme_id
             WHERE c.run_id = ?
             ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
             """,
@@ -1100,6 +1135,7 @@ def list_candidates(run_id: str) -> list[dict[str, Any]]:
 
 
 def get_candidate(candidate_id: str) -> dict[str, Any] | None:
+    """One step with its tags of its run's coding scheme."""
     with connect() as conn:
         row = conn.execute(
             "SELECT * FROM candidate_frames WHERE id = ?",
@@ -1111,8 +1147,10 @@ def get_candidate(candidate_id: str) -> dict[str, Any] | None:
             """
             SELECT st.tag_id
             FROM step_tags st
+            JOIN candidate_frames c ON c.id = st.step_id
+            JOIN detection_runs dr ON dr.id = c.run_id
             JOIN tags t ON t.id = st.tag_id
-            JOIN tag_dimensions d ON d.id = t.dimension_id
+            JOIN tag_dimensions d ON d.id = t.dimension_id AND d.scheme_id = dr.coding_scheme_id
             WHERE st.step_id = ?
             ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
             """,

@@ -523,6 +523,9 @@ class DetectionRunSummary(BaseModel):
     modified_at: str | None = None
     modified_by_name: str | None = None
     export_bundle_id: str | None = None
+    # The coding scheme of the project this run uses (None while the project has none).
+    coding_scheme_id: str | None = None
+    coding_scheme_name: str | None = None
     # About how long a queued or running analysis waits for a slot, and until it is done (app/estimates.py); None where
     # there is nothing to go by.
     seconds_to_start: float | None = None
@@ -903,7 +906,64 @@ class TagDimensionResponse(BaseModel):
 
 
 class CodingSchemeResponse(BaseModel):
+    # None while the project has no coding scheme yet.
+    id: str | None = None
+    name: str | None = None
+    description: str | None = None
     dimensions: list[TagDimensionResponse] = []
+
+
+class CodingSchemeSummary(BaseModel):
+    id: str
+    name: str
+    description: str | None = None
+    position: int
+    dimension_count: int = 0
+    run_count: int = 0
+
+
+class CodingSchemeListResponse(BaseModel):
+    schemes: list[CodingSchemeSummary] = []
+
+
+class CodingSchemeCreate(BaseModel):
+    name: str
+    description: str | None = None
+    # Another coding scheme of the project whose dimensions and tags the new one starts with.
+    copy_of: str | None = None
+
+
+class CodingSchemeUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    position: int | None = None
+
+
+class CodingSchemeCopy(BaseModel):
+    # None: the copied scheme's name with " (copy)", made unique in the project.
+    name: str | None = None
+
+
+class RunCodingSchemeUpdate(BaseModel):
+    coding_scheme_id: str = Field(min_length=1, max_length=64)
+    # Also tag the steps with the new scheme's tags whose dimension and tag names match those they have in the old one.
+    bring_over: bool = False
+
+
+class HiddenTagsResponse(BaseModel):
+    """Tags a run's steps keep in a coding scheme the run no longer uses: not shown or exported, back on a switch back."""
+
+    scheme_id: str
+    scheme_name: str
+    step_count: int
+
+
+class RunCodingSchemeResponse(BaseModel):
+    coding_scheme_id: str | None = None
+    coding_scheme_name: str | None = None
+    # how many steps were given tags of the new scheme by bringing them over
+    brought_over: int = 0
+    hidden: list[HiddenTagsResponse] = []
 
 
 class TagDimensionCreate(BaseModel):

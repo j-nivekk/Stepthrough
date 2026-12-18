@@ -59,7 +59,12 @@ from .models import (
     CandidateStatusUpdate,
     CandidateUpdate,
     CodebookCheckResponse,
+    CodingSchemeCopy,
+    CodingSchemeCreate,
+    CodingSchemeListResponse,
     CodingSchemeResponse,
+    CodingSchemeSummary,
+    CodingSchemeUpdate,
     ExportMode,
     ExportRequest,
     DetectionRunDetail,
@@ -81,6 +86,8 @@ from .models import (
     RecordingDetailResponse,
     RecordingImportResponse,
     RecordingUpdate,
+    RunCodingSchemeResponse,
+    RunCodingSchemeUpdate,
     RunEventResponse,
     RunSettings,
     RunStepText,
@@ -134,6 +141,7 @@ from .repository import (
     replace_candidates,
     save_run_settings,
     set_candidate_screen_links,
+    set_run_coding_scheme,
     mark_figure_downloaded,
     set_candidate_statuses,
     shared_accounts_for_project,
@@ -266,7 +274,10 @@ async def reject_oversized_uploads(request: Request, call_next):
     path = request.url.path
     video = path == "/recordings/import"
     whole_project = request.method == "POST" and path.startswith("/projects/") and path.endswith("/project-file")
-    codebook_file = path.startswith("/projects/") and path.endswith(("/coding-scheme/import", "/coding-scheme/import/check"))
+    codebook_file = path.startswith("/projects/") and (
+        path.endswith(("/coding-scheme/import", "/coding-scheme/import/check"))
+        or ("/coding-schemes/" in path and path.endswith(("/import", "/import/check")))
+    )
     if (video or whole_project or codebook_file) and content_length and content_length.isdigit():
         size = int(content_length)
         if codebook_file:
@@ -634,6 +645,8 @@ def _serialize_run_summary(row: dict | None) -> DetectionRunSummary:
         modified_at=row.get("last_modified_at") or row.get("modified_at"),
         modified_by_name=_modifier_name(row),
         export_bundle_id=row.get("export_bundle_id"),
+        coding_scheme_id=row.get("coding_scheme_id"),
+        coding_scheme_name=row.get("coding_scheme_name"),
         seconds_to_start=_rounded(estimate.seconds_to_start) if estimate else None,
         seconds_left=_rounded(estimate.seconds_left) if estimate else None,
         text=RunText(
@@ -1357,25 +1370,36 @@ def coding_scheme_show(project_id: str, user: CurrentUser) -> dict[str, Any]:
     return coding.get_scheme(project_id)
 
 
-@app.get("/projects/{project_id}/coding-scheme.csv")
-def coding_scheme_csv_download(project_id: str, user: CurrentUser) -> Response:
-    """The project's coding scheme as a CSV codebook, with project-wide step counts per tag."""
-    project = _project_for(project_id, user, "viewer")
-    dimensions = coding.get_scheme(project_id)["dimensions"]
-    if not dimensions:
-        raise HTTPException(status_code=404, detail="This project has no coding scheme yet.")
-    header, rows = coding_scheme_table(dimensions, count_column="steps")
-    raw_name = (project.get("name") or "").strip()
-    name_slug = slugify(raw_name) if raw_name else ""
-    if not raw_name or (name_slug == "item" and raw_name.lower() != "item"):
-        base = slugify(project.get("slug") or "project")
-    else:
-        base = name_slug
-    filename = f"{base}-coding-scheme.csv"
+def _name_slug(raw: str | None, fallback: str) -> str:
+    """A name for a file name; ``fallback`` when the name has nothing slugify keeps (it then gives "item")."""
+    name = (raw or "").strip()
+    slug = slugify(name) if name else ""
+    if not name or (slug == "item" and name.lower() != "item"):
+        return slugify(fallback)
+    return slug
+
+
+def _codebook_download(scheme: dict[str, Any], *, filename: str, empty: str) -> Response:
+    """A coding scheme as a CSV codebook, with project-wide step counts per tag."""
+    if not scheme["dimensions"]:
+        raise HTTPException(status_code=404, detail=empty)
+    header, rows = coding_scheme_table(scheme["dimensions"], count_column="steps")
     return Response(
         content=csv_bytes(header, rows, bom=True),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
+@app.get("/projects/{project_id}/coding-scheme.csv")
+def coding_scheme_csv_download(project_id: str, user: CurrentUser) -> Response:
+    """The project's first coding scheme as a CSV codebook, with project-wide step counts per tag."""
+    project = _project_for(project_id, user, "viewer")
+    base = _name_slug(project.get("name"), project.get("slug") or "project")
+    return _codebook_download(
+        coding.get_scheme(project_id),
+        filename=f"{base}-coding-scheme.csv",
+        empty="This project has no coding scheme yet.",
     )
 
 
@@ -1404,18 +1428,55 @@ async def _read_codebook_upload(file: UploadFile) -> bytes:
     return b"".join(chunks)
 
 
+async def _codebook_check(project_id: str, scheme_id: str | None, user: User, file: UploadFile) -> dict[str, Any]:
+    """Check a CSV codebook against a coding scheme (None: the project's first) without changing anything."""
+    try:
+        _project_for(project_id, user, "editor")
+        data = await _read_codebook_upload(file)
+        result = await run_in_threadpool(
+            lambda: _coding(lambda: codebook.check_codebook(project_id, data, scheme_id=scheme_id))
+        )
+    finally:
+        await file.close()
+    return asdict(result)
+
+
+async def _codebook_import(
+    project_id: str,
+    scheme_id: str | None,
+    user: User,
+    file: UploadFile,
+    seen: str,
+    use_file: str,
+    client: str | None,
+) -> dict[str, Any]:
+    """Import a checked CSV codebook into a coding scheme (None: the project's first) in one transaction."""
+    try:
+        _project_for(project_id, user, "editor")
+        try:
+            chosen = json.loads(use_file)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="use_file must be a JSON list of difference keys.") from None
+        if not isinstance(chosen, list) or not all(isinstance(item, str) for item in chosen):
+            raise HTTPException(status_code=422, detail="use_file must be a JSON list of difference keys.")
+        data = await _read_codebook_upload(file)
+        scheme = await run_in_threadpool(
+            lambda: _coding(
+                lambda: codebook.import_codebook(project_id, data, seen=seen, use_file=chosen, scheme_id=scheme_id)
+            )
+        )
+    finally:
+        await file.close()
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, scheme_id=scheme.get("id"))
+    return scheme
+
+
 @app.post("/projects/{project_id}/coding-scheme/import/check", response_model=CodebookCheckResponse)
 async def coding_scheme_import_check(
     project_id: str, user: CurrentUser, file: UploadFile = File(...)
 ) -> dict[str, Any]:
-    """Check a CSV codebook against the project's coding scheme without changing anything."""
-    try:
-        _project_for(project_id, user, "editor")
-        data = await _read_codebook_upload(file)
-        result = await run_in_threadpool(codebook.check_codebook, project_id, data)
-    finally:
-        await file.close()
-    return asdict(result)
+    """Check a CSV codebook against the project's first coding scheme without changing anything."""
+    return await _codebook_check(project_id, None, user, file)
 
 
 @app.post("/projects/{project_id}/coding-scheme/import", response_model=CodingSchemeResponse)
@@ -1427,28 +1488,12 @@ async def coding_scheme_import(
     use_file: str = Form(default="[]"),
     client: SharedClient = None,
 ) -> dict[str, Any]:
-    """Import a checked CSV codebook into the project's coding scheme in one transaction."""
-    try:
-        _project_for(project_id, user, "editor")
-        try:
-            chosen = json.loads(use_file)
-        except ValueError:
-            raise HTTPException(status_code=422, detail="use_file must be a JSON list of difference keys.") from None
-        if not isinstance(chosen, list) or not all(isinstance(item, str) for item in chosen):
-            raise HTTPException(status_code=422, detail="use_file must be a JSON list of difference keys.")
-        data = await _read_codebook_upload(file)
-        scheme = await run_in_threadpool(
-            lambda: _coding(lambda: codebook.import_codebook(project_id, data, seen=seen, use_file=chosen))
-        )
-    finally:
-        await file.close()
-    _announce("coding_scheme", project_id=project_id, user=user, client=client)
-    return scheme
+    """Import a checked CSV codebook into the project's first coding scheme in one transaction."""
+    return await _codebook_import(project_id, None, user, file, seen, use_file, client)
 
 
-@app.post("/projects/{project_id}/coding-scheme/dimensions", response_model=CodingSchemeResponse)
-def coding_scheme_create_dimension(
-    project_id: str, payload: TagDimensionCreate, user: CurrentUser, client: SharedClient = None
+def _create_dimension(
+    project_id: str, scheme_id: str | None, payload: TagDimensionCreate, user: User, client: str | None
 ) -> dict[str, Any]:
     _project_for(project_id, user, "editor")
     scheme = _coding(
@@ -1459,15 +1504,20 @@ def coding_scheme_create_dimension(
             description=payload.description,
             multiple=payload.multiple,
             tags=payload.tags,
+            scheme_id=scheme_id,
         )
     )
-    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, scheme_id=scheme.get("id"))
     return scheme
 
 
-@app.patch("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}", response_model=CodingSchemeResponse)
-def coding_scheme_update_dimension(
-    project_id: str, dimension_id: str, payload: TagDimensionUpdate, user: CurrentUser, client: SharedClient = None
+def _update_dimension(
+    project_id: str,
+    scheme_id: str | None,
+    dimension_id: str,
+    payload: TagDimensionUpdate,
+    user: User,
+    client: str | None,
 ) -> dict[str, Any]:
     project = _project_for(project_id, user, "editor")
     several = _several_people(project, user)
@@ -1483,32 +1533,34 @@ def coding_scheme_update_dimension(
             previous_short_name=payload.previous_short_name if several else None,
             previous_description=payload.previous_description if several else None,
             previous_order=payload.previous_order,
+            scheme_id=scheme_id,
         )
     )
-    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, scheme_id=scheme.get("id"))
     return scheme
 
 
-@app.delete("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}", response_model=CodingSchemeResponse)
-def coding_scheme_delete_dimension(
+def _delete_dimension(
     project_id: str,
+    scheme_id: str | None,
     dimension_id: str,
-    user: CurrentUser,
-    seen_uses: Annotated[int | None, Query(ge=0)] = None,
-    seen_tags: Annotated[int | None, Query(ge=0)] = None,
-    client: SharedClient = None,
+    user: User,
+    seen_uses: int | None,
+    seen_tags: int | None,
+    client: str | None,
 ) -> dict[str, Any]:
     _project_for(project_id, user, "editor")
     scheme = _coding(
-        lambda: coding.delete_dimension(project_id, dimension_id, seen_uses=seen_uses, seen_tags=seen_tags)
+        lambda: coding.delete_dimension(
+            project_id, dimension_id, seen_uses=seen_uses, seen_tags=seen_tags, scheme_id=scheme_id
+        )
     )
-    _announce("coding_scheme", project_id=project_id, user=user, client=client, removed=True)
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, removed=True, scheme_id=scheme.get("id"))
     return scheme
 
 
-@app.post("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}/tags", response_model=CodingSchemeResponse)
-def coding_scheme_create_tag(
-    project_id: str, dimension_id: str, payload: TagCreate, user: CurrentUser, client: SharedClient = None
+def _create_tag(
+    project_id: str, scheme_id: str | None, dimension_id: str, payload: TagCreate, user: User, client: str | None
 ) -> dict[str, Any]:
     _project_for(project_id, user, "editor")
     scheme = _coding(
@@ -1517,15 +1569,15 @@ def coding_scheme_create_tag(
             dimension_id,
             name=payload.name,
             description=payload.description,
+            scheme_id=scheme_id,
         )
     )
-    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, scheme_id=scheme.get("id"))
     return scheme
 
 
-@app.patch("/projects/{project_id}/coding-scheme/tags/{tag_id}", response_model=CodingSchemeResponse)
-def coding_scheme_update_tag(
-    project_id: str, tag_id: str, payload: TagUpdate, user: CurrentUser, client: SharedClient = None
+def _update_tag(
+    project_id: str, scheme_id: str | None, tag_id: str, payload: TagUpdate, user: User, client: str | None
 ) -> dict[str, Any]:
     project = _project_for(project_id, user, "editor")
     several = _several_people(project, user)
@@ -1540,10 +1592,60 @@ def coding_scheme_update_tag(
             previous_name=payload.previous_name if several else None,
             previous_description=payload.previous_description if several else None,
             previous_order=payload.previous_order,
+            scheme_id=scheme_id,
         )
     )
-    _announce("coding_scheme", project_id=project_id, user=user, client=client)
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, scheme_id=scheme.get("id"))
     return scheme
+
+
+def _delete_tag(
+    project_id: str, scheme_id: str | None, tag_id: str, user: User, seen_uses: int | None, client: str | None
+) -> dict[str, Any]:
+    _project_for(project_id, user, "editor")
+    scheme = _coding(lambda: coding.delete_tag(project_id, tag_id, seen_uses=seen_uses, scheme_id=scheme_id))
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, removed=True, scheme_id=scheme.get("id"))
+    return scheme
+
+
+@app.post("/projects/{project_id}/coding-scheme/dimensions", response_model=CodingSchemeResponse)
+def coding_scheme_create_dimension(
+    project_id: str, payload: TagDimensionCreate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    return _create_dimension(project_id, None, payload, user, client)
+
+
+@app.patch("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}", response_model=CodingSchemeResponse)
+def coding_scheme_update_dimension(
+    project_id: str, dimension_id: str, payload: TagDimensionUpdate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    return _update_dimension(project_id, None, dimension_id, payload, user, client)
+
+
+@app.delete("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}", response_model=CodingSchemeResponse)
+def coding_scheme_delete_dimension(
+    project_id: str,
+    dimension_id: str,
+    user: CurrentUser,
+    seen_uses: Annotated[int | None, Query(ge=0)] = None,
+    seen_tags: Annotated[int | None, Query(ge=0)] = None,
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    return _delete_dimension(project_id, None, dimension_id, user, seen_uses, seen_tags, client)
+
+
+@app.post("/projects/{project_id}/coding-scheme/dimensions/{dimension_id}/tags", response_model=CodingSchemeResponse)
+def coding_scheme_create_tag(
+    project_id: str, dimension_id: str, payload: TagCreate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    return _create_tag(project_id, None, dimension_id, payload, user, client)
+
+
+@app.patch("/projects/{project_id}/coding-scheme/tags/{tag_id}", response_model=CodingSchemeResponse)
+def coding_scheme_update_tag(
+    project_id: str, tag_id: str, payload: TagUpdate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    return _update_tag(project_id, None, tag_id, payload, user, client)
 
 
 @app.delete("/projects/{project_id}/coding-scheme/tags/{tag_id}", response_model=CodingSchemeResponse)
@@ -1554,10 +1656,212 @@ def coding_scheme_delete_tag(
     seen_uses: Annotated[int | None, Query(ge=0)] = None,
     client: SharedClient = None,
 ) -> dict[str, Any]:
+    return _delete_tag(project_id, None, tag_id, user, seen_uses, client)
+
+
+# Several coding schemes per project, each run using one (the routes above act on the project's first scheme).
+
+
+@app.get("/projects/{project_id}/coding-schemes", response_model=CodingSchemeListResponse)
+def coding_schemes_list(project_id: str, user: CurrentUser) -> dict[str, Any]:
+    _project_for(project_id, user, "viewer")
+    return {"schemes": coding.list_schemes(project_id)}
+
+
+@app.post("/projects/{project_id}/coding-schemes", response_model=CodingSchemeSummary)
+def coding_schemes_create(
+    project_id: str, payload: CodingSchemeCreate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
     _project_for(project_id, user, "editor")
-    scheme = _coding(lambda: coding.delete_tag(project_id, tag_id, seen_uses=seen_uses))
-    _announce("coding_scheme", project_id=project_id, user=user, client=client, removed=True)
-    return scheme
+    created = _coding(
+        lambda: coding.create_scheme(
+            project_id, name=payload.name, description=payload.description, copy_of=payload.copy_of, user_id=user.id
+        )
+    )
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, scheme_id=created["id"])
+    return created
+
+
+def _copy_name(name: str, taken: list[str]) -> str:
+    """The name with " (copy)", or " (copy 2)" and so on when that is taken, shortened to stay within the limit."""
+    used = {item.casefold() for item in taken}
+    number = 1
+    while True:
+        suffix = " (copy)" if number == 1 else f" (copy {number})"
+        candidate = name[: coding.MAX_SCHEME_NAME_LENGTH - len(suffix)].rstrip() + suffix
+        if candidate.casefold() not in used:
+            return candidate
+        number += 1
+
+
+@app.post("/projects/{project_id}/coding-schemes/{scheme_id}/copy", response_model=CodingSchemeSummary)
+def coding_schemes_copy(
+    project_id: str,
+    scheme_id: str,
+    user: CurrentUser,
+    payload: CodingSchemeCopy | None = None,
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    """A new coding scheme with the dimensions and tags of this one (and none of its step tags)."""
+    _project_for(project_id, user, "editor")
+    schemes = coding.list_schemes(project_id)
+    source = next((item for item in schemes if item["id"] == scheme_id), None)
+    if source is None:
+        raise HTTPException(status_code=404, detail="This coding scheme is not in this project.")
+    name = payload.name if payload is not None and payload.name is not None else None
+    if name is None:
+        name = _copy_name(source["name"], [item["name"] for item in schemes])
+    created = _coding(
+        lambda: coding.create_scheme(
+            project_id, name=name, description=source.get("description"), copy_of=scheme_id, user_id=user.id
+        )
+    )
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, scheme_id=created["id"])
+    return created
+
+
+# Before the route below: {scheme_id} alone would also take "<id>.csv".
+@app.get("/projects/{project_id}/coding-schemes/{scheme_id}.csv")
+def coding_schemes_csv_download(project_id: str, scheme_id: str, user: CurrentUser) -> Response:
+    """One coding scheme as a CSV codebook, with project-wide step counts per tag."""
+    project = _project_for(project_id, user, "viewer")
+    scheme = _coding(lambda: coding.get_scheme(project_id, scheme_id=scheme_id))
+    base = _name_slug(project.get("name"), project.get("slug") or "project")
+    return _codebook_download(
+        scheme,
+        filename=f"{base}-{_name_slug(scheme['name'], 'coding-scheme')}.csv",
+        empty="This coding scheme has no dimensions yet.",
+    )
+
+
+@app.get("/projects/{project_id}/coding-schemes/{scheme_id}", response_model=CodingSchemeResponse)
+def coding_schemes_show(project_id: str, scheme_id: str, user: CurrentUser) -> dict[str, Any]:
+    _project_for(project_id, user, "viewer")
+    return _coding(lambda: coding.get_scheme(project_id, scheme_id=scheme_id))
+
+
+@app.patch("/projects/{project_id}/coding-schemes/{scheme_id}", response_model=CodingSchemeSummary)
+def coding_schemes_update(
+    project_id: str, scheme_id: str, payload: CodingSchemeUpdate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    """Rename a coding scheme, change its description or move it; a description sent as null is cleared."""
+    _project_for(project_id, user, "editor")
+    description = payload.description
+    if description is None and "description" in payload.model_fields_set:
+        description = ""
+    updated = _coding(
+        lambda: coding.update_scheme(
+            project_id,
+            scheme_id,
+            name=payload.name,
+            description=description,
+            position=payload.position,
+            user_id=user.id,
+        )
+    )
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, scheme_id=scheme_id)
+    return updated
+
+
+@app.delete("/projects/{project_id}/coding-schemes/{scheme_id}", status_code=204)
+def coding_schemes_delete(project_id: str, scheme_id: str, user: CurrentUser, client: SharedClient = None) -> Response:
+    """Delete a coding scheme that no run uses, with its dimensions, tags and the step tags of them."""
+    _project_for(project_id, user, "editor")
+    _coding(lambda: coding.delete_scheme(project_id, scheme_id))
+    _announce("coding_scheme", project_id=project_id, user=user, client=client, removed=True, scheme_id=scheme_id)
+    return Response(status_code=204)
+
+
+@app.post("/projects/{project_id}/coding-schemes/{scheme_id}/import/check", response_model=CodebookCheckResponse)
+async def coding_schemes_import_check(
+    project_id: str, scheme_id: str, user: CurrentUser, file: UploadFile = File(...)
+) -> dict[str, Any]:
+    """Check a CSV codebook against this coding scheme without changing anything."""
+    return await _codebook_check(project_id, scheme_id, user, file)
+
+
+@app.post("/projects/{project_id}/coding-schemes/{scheme_id}/import", response_model=CodingSchemeResponse)
+async def coding_schemes_import(
+    project_id: str,
+    scheme_id: str,
+    user: CurrentUser,
+    file: UploadFile = File(...),
+    seen: str = Form(...),
+    use_file: str = Form(default="[]"),
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    """Import a checked CSV codebook into this coding scheme in one transaction."""
+    return await _codebook_import(project_id, scheme_id, user, file, seen, use_file, client)
+
+
+@app.post("/projects/{project_id}/coding-schemes/{scheme_id}/dimensions", response_model=CodingSchemeResponse)
+def coding_schemes_create_dimension(
+    project_id: str, scheme_id: str, payload: TagDimensionCreate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    return _create_dimension(project_id, scheme_id, payload, user, client)
+
+
+@app.patch(
+    "/projects/{project_id}/coding-schemes/{scheme_id}/dimensions/{dimension_id}", response_model=CodingSchemeResponse
+)
+def coding_schemes_update_dimension(
+    project_id: str,
+    scheme_id: str,
+    dimension_id: str,
+    payload: TagDimensionUpdate,
+    user: CurrentUser,
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    return _update_dimension(project_id, scheme_id, dimension_id, payload, user, client)
+
+
+@app.delete(
+    "/projects/{project_id}/coding-schemes/{scheme_id}/dimensions/{dimension_id}", response_model=CodingSchemeResponse
+)
+def coding_schemes_delete_dimension(
+    project_id: str,
+    scheme_id: str,
+    dimension_id: str,
+    user: CurrentUser,
+    seen_uses: Annotated[int | None, Query(ge=0)] = None,
+    seen_tags: Annotated[int | None, Query(ge=0)] = None,
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    return _delete_dimension(project_id, scheme_id, dimension_id, user, seen_uses, seen_tags, client)
+
+
+@app.post(
+    "/projects/{project_id}/coding-schemes/{scheme_id}/dimensions/{dimension_id}/tags",
+    response_model=CodingSchemeResponse,
+)
+def coding_schemes_create_tag(
+    project_id: str,
+    scheme_id: str,
+    dimension_id: str,
+    payload: TagCreate,
+    user: CurrentUser,
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    return _create_tag(project_id, scheme_id, dimension_id, payload, user, client)
+
+
+@app.patch("/projects/{project_id}/coding-schemes/{scheme_id}/tags/{tag_id}", response_model=CodingSchemeResponse)
+def coding_schemes_update_tag(
+    project_id: str, scheme_id: str, tag_id: str, payload: TagUpdate, user: CurrentUser, client: SharedClient = None
+) -> dict[str, Any]:
+    return _update_tag(project_id, scheme_id, tag_id, payload, user, client)
+
+
+@app.delete("/projects/{project_id}/coding-schemes/{scheme_id}/tags/{tag_id}", response_model=CodingSchemeResponse)
+def coding_schemes_delete_tag(
+    project_id: str,
+    scheme_id: str,
+    tag_id: str,
+    user: CurrentUser,
+    seen_uses: Annotated[int | None, Query(ge=0)] = None,
+    client: SharedClient = None,
+) -> dict[str, Any]:
+    return _delete_tag(project_id, scheme_id, tag_id, user, seen_uses, client)
 
 
 @app.delete("/projects/{project_id}", status_code=204)
@@ -2297,6 +2601,63 @@ def runs_update_tags(
     return StepTagsResponse(tags=tags_by_step)
 
 
+@app.get("/runs/{run_id}/coding-scheme", response_model=RunCodingSchemeResponse)
+def runs_coding_scheme_show(run_id: str, user: CurrentUser) -> RunCodingSchemeResponse:
+    """The coding scheme this run uses, and the tags its steps keep in the others (not shown or exported)."""
+    _project, _recording, run = _run_for(run_id, user, "viewer")
+    return RunCodingSchemeResponse(
+        coding_scheme_id=run.get("coding_scheme_id"),
+        coding_scheme_name=run.get("coding_scheme_name"),
+        hidden=coding.hidden_tags(run_id),
+    )
+
+
+@app.put("/runs/{run_id}/coding-scheme", response_model=RunCodingSchemeResponse)
+def runs_coding_scheme_switch(
+    run_id: str, payload: RunCodingSchemeUpdate, user: CurrentUser, client: SharedClient = None
+) -> RunCodingSchemeResponse:
+    """Let the run use another coding scheme of its project. The tags its steps have stay with the old scheme, out of
+    sight, and show again on a switch back; ``bring_over`` also gives the steps the tags of the same dimension and tag
+    names in the new scheme."""
+    project, recording, _run = _run_for(run_id, user, "editor")
+    with _one_at_a_time(run_id):
+        before = coding.run_scheme_id(run_id)
+        switched = _coding(
+            lambda: coding.switch_run_scheme(
+                project["id"], run_id, payload.coding_scheme_id, bring_over=payload.bring_over, user_id=user.id
+            )
+        )
+        hidden = coding.hidden_tags(run_id)
+    if switched["coding_scheme_id"] != before:
+        _announce("run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
+        # how many runs use each scheme, and how many steps have its tags, changed
+        _announce(
+            "coding_scheme",
+            project_id=project["id"],
+            user=user,
+            client=client,
+            changed=False,
+            scheme_id=switched["coding_scheme_id"],
+        )
+    return RunCodingSchemeResponse(**switched, hidden=hidden)
+
+
+@app.delete("/runs/{run_id}/hidden-tags")
+def runs_hidden_tags_remove(
+    run_id: str, user: CurrentUser, scheme_id: str | None = None, client: SharedClient = None
+) -> dict[str, int]:
+    """Remove the tags the run's steps keep in coding schemes it no longer uses (or in that one scheme)."""
+    project, recording, _run = _run_for(run_id, user, "editor")
+    with _one_at_a_time(run_id):
+        if scheme_id is not None and scheme_id == coding.run_scheme_id(run_id):
+            raise HTTPException(status_code=422, detail="This run uses this coding scheme, so its tags are not hidden.")
+        removed = _coding(lambda: coding.clear_hidden_tags(run_id, scheme_id=scheme_id))
+    if removed:
+        _announce("run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
+        _announce("coding_scheme", project_id=project["id"], user=user, client=client, changed=False, scheme_id=scheme_id)
+    return {"removed": removed}
+
+
 def _insert_manual_candidate(project: dict, recording: dict, run: dict, timestamp_ms: int) -> str:
     """Add a step by hand to a finished run at ``timestamp_ms``: a screenshot of that moment, pending review.
     Returns the new candidate's id."""
@@ -2467,6 +2828,15 @@ def runs_carry_over_review(run_id: str, payload: ReviewCarryOver, user: CurrentU
             if updates:
                 update_candidate(target_id, **updates)
 
+        # A run with no tags yet takes the coding scheme of the run its review comes from, so that the tags come too.
+        source_scheme_id = source_run.get("coding_scheme_id")
+        took_scheme = (
+            source_scheme_id is not None
+            and source_scheme_id != run.get("coding_scheme_id")
+            and not any(target["tags"] for target in targets.values())
+        )
+        if took_scheme:
+            set_run_coding_scheme(run_id, source_scheme_id)
         brought_tags = coding.carry_over_tags(source_run["id"], run_id, pairs)
 
         # Phases go by the time in the recording, which both runs share; only to a run that has none of its own.
@@ -2487,6 +2857,9 @@ def runs_carry_over_review(run_id: str, payload: ReviewCarryOver, user: CurrentU
             **counts, added_manual=added_manual, unmatched=unmatched, phases=brought_phases, tags=brought_tags
         )
     _announce("run", project_id=project["id"], recording_id=recording["id"], run_id=run_id, user=user, client=client)
+    if took_scheme:
+        # how many runs use each coding scheme changed
+        _announce("coding_scheme", project_id=project["id"], user=user, client=client, changed=False, scheme_id=source_scheme_id)
     usage.record("review_carried_over", user)
     return result
 
@@ -2533,7 +2906,7 @@ def _export_run(project: dict, recording: dict, run: dict, payload: ExportReques
             candidates=candidates,
             mode=export_mode,
             phases=list_run_phases(run_id),
-            coding_scheme=coding.get_scheme(project["id"])["dimensions"],
+            coding_scheme=coding.get_scheme_for_run(run_id)["dimensions"],
             include=payload.include,
         )
         bundle = create_export_bundle_record(run_id, output_dir, zip_path, item_count, bundle_id=bundle_id, retain=retain)

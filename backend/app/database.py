@@ -4,6 +4,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 from .config import DB_PATH, ensure_app_dirs
 from .utils import utc_now
@@ -65,7 +66,10 @@ CREATE TABLE IF NOT EXISTS detection_runs (
     -- When someone last changed it (started, renamed, reviewed, ended it), and who (a user id); the analysis at
     -- work changes `updated_at` only.
     modified_at TEXT,
-    modified_by TEXT
+    modified_by TEXT,
+    -- The coding scheme its steps are tagged with: one of its project's, exactly when the project has one. Tags of
+    -- another scheme stay on its steps, hidden, until it switches back (app/coding.py).
+    coding_scheme_id TEXT REFERENCES coding_schemes(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS candidate_frames (
@@ -143,7 +147,20 @@ CREATE TABLE IF NOT EXISTS run_events (
     created_at TEXT NOT NULL
 );
 
--- A project's coding scheme (app/coding.py): ordered dimensions, each with ordered tags, applied to steps.
+-- A project's coding schemes (app/coding.py), in order: each has ordered dimensions, each with ordered tags, applied
+-- to steps. The first one is the one the `/coding-scheme` routes act on.
+CREATE TABLE IF NOT EXISTS coding_schemes (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    description TEXT,
+    position INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    modified_at TEXT,
+    modified_by TEXT
+);
+
+-- `project_id` stays filled beside `scheme_id`, so that a version before 1.6 can still read the database.
 CREATE TABLE IF NOT EXISTS tag_dimensions (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -152,7 +169,8 @@ CREATE TABLE IF NOT EXISTS tag_dimensions (
     description TEXT,
     multiple INTEGER NOT NULL DEFAULT 1,
     position INTEGER NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    scheme_id TEXT REFERENCES coding_schemes(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS tags (
@@ -439,6 +457,53 @@ def _adopt_projects_without_members(conn: sqlite3.Connection) -> None:
     )
 
 
+# The first coding scheme of a project, as everywhere (app/coding.py): the one the `/coding-scheme` routes act on.
+_FIRST_SCHEME = "ORDER BY s.position ASC, s.created_at ASC, s.id ASC LIMIT 1"
+
+
+def _adopt_coding_schemes(conn: sqlite3.Connection) -> None:
+    """Put coding that has no scheme in one. Before 1.6 a project had one coding scheme, its dimensions, without a row
+    of its own: each project with dimensions and no scheme gets one, its dimensions join its first scheme, and so do
+    its runs. Also takes in what a version before 1.6 added to a database that 1.6 had used already."""
+    for project_id, first_dimension_at in conn.execute(
+        """
+        SELECT p.id, (SELECT MIN(d.created_at) FROM tag_dimensions d WHERE d.project_id = p.id)
+        FROM projects p
+        WHERE EXISTS (SELECT 1 FROM tag_dimensions d WHERE d.project_id = p.id)
+          AND NOT EXISTS (SELECT 1 FROM coding_schemes s WHERE s.project_id = p.id)
+        """
+    ).fetchall():
+        conn.execute(
+            """
+            INSERT INTO coding_schemes (id, project_id, name, description, position, created_at)
+            VALUES (?, ?, 'Coding scheme', NULL, 0, ?)
+            """,
+            (uuid4().hex, project_id, first_dimension_at or utc_now()),
+        )
+    conn.execute(
+        f"""
+        UPDATE tag_dimensions
+        SET scheme_id = (SELECT s.id FROM coding_schemes s WHERE s.project_id = tag_dimensions.project_id {_FIRST_SCHEME})
+        WHERE scheme_id IS NULL
+          AND EXISTS (SELECT 1 FROM coding_schemes s WHERE s.project_id = tag_dimensions.project_id)
+        """
+    )
+    conn.execute(
+        f"""
+        UPDATE detection_runs
+        SET coding_scheme_id = (
+            SELECT s.id FROM coding_schemes s JOIN recordings r ON r.project_id = s.project_id
+            WHERE r.id = detection_runs.recording_id {_FIRST_SCHEME}
+        )
+        WHERE coding_scheme_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM coding_schemes s JOIN recordings r ON r.project_id = s.project_id
+            WHERE r.id = detection_runs.recording_id
+          )
+        """
+    )
+
+
 def reset_db() -> None:
     """Drop all projects and what is in them, and reinitialise the schema. Accounts and logins are kept, so an
     administrator who resets a shared server can still log in afterwards, and so are everyone's own default
@@ -450,6 +515,7 @@ def reset_db() -> None:
             DROP TABLE IF EXISTS step_tags;
             DROP TABLE IF EXISTS tags;
             DROP TABLE IF EXISTS tag_dimensions;
+            DROP TABLE IF EXISTS coding_schemes;
             DROP TABLE IF EXISTS project_invites;
             DROP TABLE IF EXISTS project_members;
             DROP TABLE IF EXISTS export_bundles;
@@ -506,10 +572,18 @@ def init_db() -> None:
         _ensure_column(conn, "candidate_frames", "text_reading", "TEXT")
         _ensure_column(conn, "recordings", "working_path", "TEXT")
         _ensure_column(conn, "tag_dimensions", "short_name", "TEXT")
+        _ensure_column(conn, "tag_dimensions", "scheme_id", "TEXT REFERENCES coding_schemes(id) ON DELETE CASCADE")
+        _ensure_column(
+            conn, "detection_runs", "coding_scheme_id", "TEXT REFERENCES coding_schemes(id) ON DELETE SET NULL"
+        )
         _ensure_column(conn, "users", "notes", "TEXT")
         _ensure_column(conn, "users", "password_hash", "TEXT")
         _ensure_column(conn, "users", "password_source", "TEXT NOT NULL DEFAULT 'local'")
         _ensure_column(conn, "sessions", "external_fingerprint", "TEXT")
+        # Indexes on columns added above, so only once they are there.
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_coding_schemes_project_id ON coding_schemes(project_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tag_dimensions_scheme_id ON tag_dimensions(scheme_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_runs_coding_scheme_id ON detection_runs(coding_scheme_id)")
         _backfill_detection_run_phase(conn)
         _number_runs(conn)
         _ensure_local_user(conn)
@@ -534,3 +608,4 @@ def init_db() -> None:
                 (tag, tag, beside),
             )
         _adopt_projects_without_members(conn)
+        _adopt_coding_schemes(conn)

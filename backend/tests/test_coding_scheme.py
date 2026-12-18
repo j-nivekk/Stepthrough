@@ -1044,7 +1044,7 @@ def test_malformed_v2_project_files_are_refused_and_leave_nothing_behind(client:
         )
         assert refused.status_code == 400 and "damaged" in refused.json()["detail"]
         assert _ok(client.get(f"/projects/{target_id}"))["recordings"] == []
-        assert _ok(client.get(f"/projects/{target_id}/coding-scheme")) == {"dimensions": []}
+        assert _ok(client.get(f"/projects/{target_id}/coding-scheme")) == {"id": None, "name": None, "description": None, "dimensions": []}
         assert not (target_folder / "recordings").exists() or not any((target_folder / "recordings").iterdir())
 
 
@@ -1300,7 +1300,9 @@ def test_delete_guards_refuse_unseen_uses_and_tags_for_any_account(client: TestC
             params={"seen_tags": 2, "seen_uses": 2},
         )
     )
-    assert _ok(client.get(f"/projects/{project_id}/coding-scheme")) == {"dimensions": []}
+    # The coding scheme stays, empty, after its last dimension is deleted: its runs use it.
+    emptied = _ok(client.get(f"/projects/{project_id}/coding-scheme"))
+    assert (emptied["name"], emptied["dimensions"]) == ("Coding scheme", [])
 
 
 def test_project_file_stream_ignores_tags_added_after_scheme_snapshot(
