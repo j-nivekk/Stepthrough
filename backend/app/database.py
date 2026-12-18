@@ -160,7 +160,7 @@ CREATE TABLE IF NOT EXISTS coding_schemes (
     modified_by TEXT
 );
 
--- `project_id` stays filled beside `scheme_id`, so that a version before 1.6 can still read the database.
+-- `project_id` stays filled beside `scheme_id`, so that a version before 1.5.12 can still read the database.
 CREATE TABLE IF NOT EXISTS tag_dimensions (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -462,9 +462,9 @@ _FIRST_SCHEME = "ORDER BY s.position ASC, s.created_at ASC, s.id ASC LIMIT 1"
 
 
 def _adopt_coding_schemes(conn: sqlite3.Connection) -> None:
-    """Put coding that has no scheme in one. Before 1.6 a project had one coding scheme, its dimensions, without a row
-    of its own: each project with dimensions and no scheme gets one, its dimensions join its first scheme, and so do
-    its runs. Also takes in what a version before 1.6 added to a database that 1.6 had used already."""
+    """Put coding that has no scheme in one. Before 1.5.12 a project had one coding scheme, its dimensions, without a
+    row of its own: each project with dimensions and no scheme gets one, its dimensions join its first scheme, and so
+    do its runs. Also takes in what a version before 1.5.12 added to a database that 1.5.12 had used already."""
     for project_id, first_dimension_at in conn.execute(
         """
         SELECT p.id, (SELECT MIN(d.created_at) FROM tag_dimensions d WHERE d.project_id = p.id)

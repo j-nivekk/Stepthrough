@@ -26,7 +26,9 @@ and the DOI to cite.
   paused or went back (revisits show returns to earlier screens, and the pathway draws them).
 - **Content analysis:** give the project a [coding scheme](Reviewing-Steps.md#coding-steps) and tag every step on the same
   dimensions, such as type of post or who it is from. Each dimension is a column in `steps.csv`, ready to count and
-  cross-tabulate, and `steps.json` has the scheme with its descriptions for the appendix.
+  cross-tabulate, and `steps.json` has the scheme with its descriptions for the appendix. To code the same videos
+  for another question, give the project a second scheme and code a second run of each video with it; `step_tags.csv`
+  stacks runs whatever their scheme.
 - **Comparing platforms:** one project per app or version, with the same task recorded in each and the same
   settings. Compare the `steps.csv` files side by side.
 - **Changes over time:** record the same task at different dates and compare the exported steps.

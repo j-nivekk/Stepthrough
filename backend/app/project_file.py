@@ -14,7 +14,7 @@ file is of the oldest format that holds them, so that older servers still read i
 scheme (or with one that has no dimensions), format 2 for one scheme and format 3 for several. An import matches
 schemes by name, case ignored: the dimensions and tags of a scheme join those of the same names in the project's
 scheme of that name, and a scheme the project has no name for is added at the end of its list. The one scheme of a
-format 2 file is called what the file says, or Coding scheme in a file from before 1.6, as the 1.6 upgrade calls a
+format 2 file is called what the file says, or Coding scheme in a file from before 1.5.12, as the 1.5.12 upgrade calls a
 project's first scheme.
 
 Files from earlier versions keep opening. ``FORMAT_VERSION`` goes up whenever ``project.json`` changes in a way an
@@ -114,7 +114,7 @@ _V2_SCHEME_ID = "coding-scheme"
 def _upgrade_2_to_3(manifest: dict[str, Any]) -> dict[str, Any]:
     """Version 2 had one coding scheme, the list of its dimensions, which every run used; version 3 has a list of
     schemes with their names, and each run names its own. The scheme of a version 2 file has the name and
-    description the file gives it (written from 1.6 on, and passed over by earlier servers), else Coding scheme.
+    description the file gives it (written from 1.5.12 on, and passed over by earlier servers), else Coding scheme.
     A version 2 file without dimensions has no scheme."""
     dimensions = manifest.get("coding_scheme")
     upgraded = {
@@ -249,7 +249,7 @@ def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path
             for scheme in schemes
         ]
     elif has_scheme:
-        # Servers before 1.6 pass over the name and the description, and read the rest as they always have.
+        # Servers before 1.5.12 pass over the name and the description, and read the rest as they always have.
         manifest["coding_scheme_name"] = schemes[0]["name"]
         manifest["coding_scheme_description"] = schemes[0]["description"]
         manifest["coding_scheme"] = _dimensions_entry(schemes[0]["dimensions"])

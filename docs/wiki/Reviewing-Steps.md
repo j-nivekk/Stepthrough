@@ -81,8 +81,8 @@ Click **coding scheme** above the steps to make or change it:
 - **Renaming:** double-click a dimension or a tag, or click **rename** beside it. It stays on the steps that have it. Deleting one takes it off them, in every run of the
   project, and asks first when any step has it.
 
-The scheme belongs to the project: every video and run in it uses the same one. Without one, the steps look as they did
-before.
+The scheme belongs to the project, and every run in it uses it. Without one, the steps look as they did before. A
+project can also have [several coding schemes](#several-coding-schemes), each run using one of them.
 
 A project file with a coding scheme only opens in Stepthrough 1.5.7 and later. So the first time you open the coding scheme
 of a project that has none yet, Stepthrough says so and offers to export the project first, as it is without one. It asks
@@ -95,12 +95,46 @@ too, to the dimension you choose. To tag many steps at once, select them and pre
 
 Tagging leaves the decision on a step as it is, and you can tag steps that are not accepted. The export has the accepted
 steps unless you choose **all steps**. Once the project has at least one dimension, you can download the codebook as a CSV
-at any time with **download codebook** in the coding scheme window, from a run's **export** submenu, or with `/export codebook`.
+at any time with **download codebook** in the coding scheme window, from a run's **export** submenu (the codebook of that
+run's scheme), or with `/export codebook`.
+
+### Several coding schemes
+
+A project can have more than one coding scheme: to code the same videos for a second question, say, or to try a new
+version of a scheme beside the one in use. Each run uses one of the project's schemes, so two runs of the same video can
+be coded in different ways. A run's export has the tags of its own scheme only.
+
+- **A new scheme:** in the coding scheme window, click **new scheme…** and start it **empty**, as **a copy of** the
+  scheme shown (its dimensions and tags, not the tags on steps), or **from a codebook…**, which names it after the CSV
+  file. From then on the window lists the project's schemes on the left, each with its number of dimensions and runs.
+- **Which scheme a run uses:** a new run takes the first scheme in the list, and **parameters** says which one that is.
+  Drag a scheme by the dots at its left to put another one first. A copy of a run keeps its scheme, and a new run that
+  takes over the review of an earlier one before it has tags takes that run's scheme too.
+- **Switching a run:** with more than one scheme, the name of the run's scheme stands above the steps, in place of
+  **coding scheme**. Click it, choose another scheme and click **switch**. The tags the run has in the old scheme stay
+  with it, out of sight: they are not in its export, and they come back when you switch back. **bring over tags with
+  the same names** also gives the steps the tags of the new scheme whose dimension and tag have the same names as theirs,
+  ignoring letter case; it is ticked when there are any.
+- **Tags out of sight:** a small dot beside the scheme's name says that steps of the run keep tags in another scheme.
+  The menu says which, and **delete the tags kept in '…'…** deletes them.
+- **Renaming and deleting:** double-click a scheme's name at the top of the window to rename it. **delete** beside it
+  deletes the scheme with its dimensions and tags, once no run uses it: switch those runs to another scheme first.
+- **Stripes:** each scheme has a stripe of colour, with a band for each dimension and a bar for each tag. A dimension's
+  colour comes from its name, so a dimension has the same colour in every scheme of the project that has it.
+
+Carrying the review over from one run to another brings tags only within the scheme of the new run. To put runs coded
+with different schemes in one table, stack their `step_tags.csv` files (see [Exports and project
+files](Exports-and-Project-Files.md)).
+
+A project file with several coding schemes only opens in Stepthrough 1.5.12 and later. So before a project gets its
+second scheme, Stepthrough says so and offers to export the project first, as it is with one. It asks once for each
+project, until you close the browser tab.
 
 ### Importing a codebook
 
 To reuse a coding scheme from another project or edit one in a spreadsheet, click **import codebook** in the coding scheme
-window (or run `/import codebook`) and choose or drop a CSV file. Stepthrough checks the file first and shows what would
+window (or run `/import codebook`) and choose or drop a CSV file. It goes into the scheme the window shows; to make a new
+scheme from it, use **new scheme…** and **from a codebook…** instead. Stepthrough checks the file first and shows what would
 happen; nothing changes until you confirm **import**.
 
 - **Matched by name:** dimensions and tags are matched by name ignoring letter case. New dimensions and tags are added after

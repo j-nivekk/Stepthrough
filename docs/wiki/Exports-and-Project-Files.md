@@ -120,7 +120,7 @@ project you are working in instead, drop the file on that project's import page,
 Coding schemes are matched by name. When the project you add them to has a coding scheme of the same name, its
 dimensions and tags with the same names become one, and the others are added to it; a scheme it has no name for is
 added to its list. Each run keeps the scheme it had, and the tags its steps keep in other schemes stay out of sight,
-as they were. A file from before 1.6 holds one scheme without a name, which counts as *Coding scheme*.
+as they were. A file from before 1.5.12 holds one scheme without a name, which counts as *Coding scheme*.
 
 A server takes project files up to a size its administrators chose (4 GB unless they chose otherwise). When a
 project's file would be larger, Stepthrough says so first: you can still keep the file, but not bring it back on
@@ -129,7 +129,7 @@ that server.
 A file made with an earlier version of Stepthrough always opens in a later one. A file made with a newer version
 than the server is refused with a message, rather than read halfway: update the server first. That also goes for a
 project with a coding scheme on a server older than 1.5.7, and for a project with several coding schemes on a server
-older than 1.6. A project without a scheme still opens on older servers, and one with a single scheme from 1.5.7 on. A damaged or
+older than 1.5.12. A project without a scheme still opens on older servers, and one with a single scheme from 1.5.7 on. A damaged or
 incomplete file is noticed and refused, and nothing of it is kept.
 
 Like the export, the project file holds screenshots of what was on screen, and the videos themselves: keep it as

@@ -197,7 +197,7 @@ def test_upgrade_puts_every_dimension_and_run_of_a_1_5_11_database_in_one_scheme
         assert dims == {"d-type": scheme_of["coded"], "d-done": scheme_of["coded"], "d-lone": scheme_of["runless"]}
         runs = dict(conn.execute("SELECT id, coding_scheme_id FROM detection_runs").fetchall())
         assert runs == {"run-1": scheme_of["coded"], "run-2": scheme_of["coded"], "run-3": None}
-        # No tag lost, and project_id stays filled beside scheme_id for versions before 1.6.
+        # No tag lost, and project_id stays filled beside scheme_id for versions before 1.5.12.
         assert conn.execute("SELECT * FROM step_tags ORDER BY step_id, tag_id").fetchall() == step_tags_before
         assert conn.execute("SELECT COUNT(*) FROM tag_dimensions WHERE project_id IS NULL").fetchone()[0] == 0
         # The added columns carry their foreign keys, and the indexes are there.
@@ -224,7 +224,7 @@ def test_upgrade_puts_every_dimension_and_run_of_a_1_5_11_database_in_one_scheme
     assert coding.get_scheme("plain") == {"id": None, "name": None, "description": None, "dimensions": []}
     assert coding.get_scheme_for_run("run-3") == {"id": None, "name": None, "description": None, "dimensions": []}
 
-    # What a version before 1.6 adds to the database afterwards joins the first scheme at the next start.
+    # What a version before 1.5.12 adds to the database afterwards joins the first scheme at the next start.
     with sqlite3.connect(db_path) as conn:
         conn.execute(
             "INSERT INTO tag_dimensions (id, project_id, name, multiple, position, created_at) "

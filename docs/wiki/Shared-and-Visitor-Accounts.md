@@ -13,7 +13,7 @@ create projects, import videos, run analyses and review at the same time, and no
 
 What one person does shows in everyone else's browser within a moment, without reloading: new projects and
 videos, analyses starting and finishing, steps accepted, rejected, titled, annotated or tagged, and changes to
-the coding scheme and the pathway.
+the coding schemes and the pathway.
 
 Where two people could get in each other's way, Stepthrough shows it in orange with moving stripes:
 

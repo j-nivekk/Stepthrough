@@ -40,7 +40,7 @@ Stepthrough asks for one if you have none.
 
 | | owner | editor |
 |---|---|---|
-| videos, analyses, steps, tags, the coding scheme, pathways and exports | yes | yes |
+| videos, analyses, steps, tags, coding schemes, pathways and exports | yes | yes |
 | rename the project | yes | yes |
 | see who is in the project | yes | yes |
 | invite and remove people, choose owners | yes | no |

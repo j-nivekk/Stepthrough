@@ -224,7 +224,7 @@ def test_a_project_file_keeps_every_tag_and_puts_every_run_on_a_scheme(client: T
 
     data = download(client, project_id)
     manifest = manifest_of(data)
-    assert manifest["format_version"] == 2  # one scheme, so a file servers before 1.6 still read
+    assert manifest["format_version"] == 2  # one scheme, so a file servers before 1.5.12 still read
     assert [dim["name"] for dim in manifest["coding_scheme"]] == ["Type", "Gesture"]
 
     # into a new project: the file's scheme becomes its first, and every run uses it
@@ -381,8 +381,8 @@ def test_a_project_file_with_several_schemes_keeps_each_runs_scheme_and_its_hidd
 
 
 def test_a_project_file_with_one_scheme_stays_format_2_and_keeps_its_name(client: TestClient, video_factory) -> None:
-    """Servers before 1.6 read a format 2 file as they always have and pass over the scheme's name; 1.6 keeps it. A
-    format 2 file from before 1.6 has no name, and its scheme counts as Coding scheme."""
+    """Servers before 1.5.12 read a format 2 file as they always have and pass over the scheme's name; 1.5.12 keeps
+    it. A format 2 file from before 1.5.12 has no name, and its scheme counts as Coding scheme."""
     project_id, recording_id = a_recording(client, video_factory, "One scheme")
     run_id, (s1, _s2) = a_run(client, recording_id)
     tags = a_dimension(client, project_id)
@@ -393,7 +393,7 @@ def test_a_project_file_with_one_scheme_stays_format_2_and_keeps_its_name(client
     manifest = manifest_of(data := download(client, project_id))
     assert manifest["format_version"] == 2
     assert (manifest["coding_scheme_name"], manifest["coding_scheme_description"]) == ("Feed codes", "for the feed study")
-    # what a server before 1.6 reads: the dimensions with their tags, and each step's tag ids, as before
+    # what a server before 1.5.12 reads: the dimensions with their tags, and each step's tag ids, as before
     assert "coding_schemes" not in manifest
     assert [set(dim) for dim in manifest["coding_scheme"]] == [{"id", "name", "description", "multiple", "tags"}]
     run = manifest["recordings"][0]["runs"][0]
@@ -406,7 +406,7 @@ def test_a_project_file_with_one_scheme_stays_format_2_and_keeps_its_name(client
     ]
     assert tag_names(client, runs_of(fresh)[0]) == [["Type: reel"], []]
 
-    # brought back into its own project, it joins Feed codes; without its name, as before 1.6, it is Coding scheme
+    # brought back into its own project, it joins Feed codes; without its name, as before 1.5.12, it is Coding scheme
     bring_in(client, project_id, data)
     assert scheme_shapes(project_id) == [("Feed codes", [("Type", ["reel", "story"])])]
     older = with_manifest(data, lambda manifest: [manifest.pop(key) for key in ("coding_scheme_name", "coding_scheme_description")])

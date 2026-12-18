@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom';
 
 /** The version whose changes the tour shows: it opens once per browser for each. */
-export const WHATS_NEW_VERSION = '1.5.11';
+export const WHATS_NEW_VERSION = '1.5.12';
 const SEEN_KEY = 'stepthrough.whats-new';
 
 /** Whether to open the tour by itself: for someone who saw the tour of an earlier version, so knew the app before.
@@ -44,8 +44,8 @@ const first = (...selectors: string[]) => {
   return [];
 };
 
-// 1.5.7 to 1.5.11 came out within days of each other, so few people saw the earlier tours: their stops stay, behind
-// those of 1.5.11 (the first three). Together they cover what changed since 1.5.1.
+// 1.5.7 to 1.5.12 came out within days of each other, so few people saw the earlier tours: their stops stay, behind
+// those of 1.5.12 (the first two) and 1.5.11 (the three after them). Together they cover what changed since 1.5.1.
 const STOPS: Stop[] = [
   {
     title: 'a coding scheme for each run',
@@ -58,6 +58,17 @@ const STOPS: Stop[] = [
       </>
     ),
     find: () => first('.scheme-slot-trigger', '.coding-scheme-toolbar-btn', '#analysis-review-toolbar'),
+  },
+  {
+    title: 'stack runs with different schemes',
+    text: (
+      <>
+        a run&apos;s <b>export</b> names the coding scheme it uses, and <code>step_tags.csv</code> has a row for each tag
+        on a step, so runs coded with different schemes stack in one table. the codebook in a run&apos;s export submenu
+        is that run&apos;s scheme, and a project file keeps every scheme.
+      </>
+    ),
+    find: () => first('.candidate-export-shell', '.review-mode-bar'),
   },
   {
     title: 'work in a project together',
@@ -235,7 +246,7 @@ function around(elements: Element[]): Rect | null {
 /**
  * What changed, shown in place: each stop lights up one control, with the rest of the page dimmed, and says what it
  * does now. Next, back and skip (or the arrow keys and Escape); the page cannot be used meanwhile. Opened by itself
- * once per browser for each version, where the changes are (for 1.5.11 the steps of a finished run: AnalysisScreen),
+ * once per browser for each version, where the changes are (for 1.5.12 the steps of a finished run: AnalysisScreen),
  * and from about at any time. Without them on the page, the notes are shown in the middle of the window, with a word
  * to open them. Without `canShare` (a server without logins, a shared or visitor account), it leaves sharing out.
  */

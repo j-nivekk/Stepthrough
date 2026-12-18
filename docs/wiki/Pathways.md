@@ -30,7 +30,7 @@ it.
 - A dashed frame is a pop-up (a menu, dialog or sheet), when the change that led to it was labelled **modal**.
 - A screen takes the title of its first step that has one. Notes appear under the screen, with the step
   number in front when the screen has several steps.
-- Tags from the [coding scheme](Reviewing-Steps.md#coding-steps) appear under the screen too, as they look on the steps. When
+- Tags from the run's [coding scheme](Reviewing-Steps.md#coding-steps) appear under the screen too, as they look on the steps. When
   only some of the steps on a screen have a tag, their numbers stand in front: `3 sponsored`, or `4, 6–7 tap`.
 
 ## Automatic grouping: screens vs steps

@@ -9,11 +9,10 @@ const CODEBOOKS_SINCE = {
   url: 'https://github.com/j-nivekk/Stepthrough/releases/tag/v1.5.7',
 };
 
-/** The first version that reads project files with several coding schemes (format 3): the release that brings them,
- *  so change it if that release gets another number. */
+/** The first version that reads project files with several coding schemes (format 3). */
 const SCHEMES_SINCE = {
-  version: '1.6.0',
-  url: 'https://github.com/j-nivekk/Stepthrough/releases/tag/v1.6.0',
+  version: '1.5.12',
+  url: 'https://github.com/j-nivekk/Stepthrough/releases/tag/v1.5.12',
 };
 
 /** Asked before a project gets its first dimension, from the editor, an import or a command: from then on its project
