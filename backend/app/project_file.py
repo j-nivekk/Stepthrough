@@ -9,6 +9,14 @@ analysing are left out (``left_out`` says which).
 Importing a file adds its recordings, with their runs and steps, to a project, all with new ids, so the same file
 can be brought in twice, or on another server, without clashing.
 
+A project's coding schemes go with it, each with its dimensions and tags, and each run says which one it uses. The
+file is of the oldest format that holds them, so that older servers still read it: format 1 for a project without a
+scheme (or with one that has no dimensions), format 2 for one scheme and format 3 for several. An import matches
+schemes by name, case ignored: the dimensions and tags of a scheme join those of the same names in the project's
+scheme of that name, and a scheme the project has no name for is added at the end of its list. The one scheme of a
+format 2 file is called what the file says, or Coding scheme in a file from before 1.6, as the 1.6 upgrade calls a
+project's first scheme.
+
 Files from earlier versions keep opening. ``FORMAT_VERSION`` goes up whenever ``project.json`` changes in a way an
 older reader would get wrong, and ``UPGRADES`` then gets a step that brings a file of the version before up to the
 new one: a file of any earlier version passes through every later step on its way in. Fields a version does not
@@ -48,7 +56,7 @@ from .storage import absolute_data_path, recording_dir, recording_source_path, r
 from .utils import sanitize_filename, utc_now
 
 FORMAT = "stepthrough-project"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 MANIFEST = "project.json"
 SUFFIX = ".stepthrough.zip"
 CHUNK = 1024 * 1024
@@ -99,9 +107,55 @@ def _upgrade_1_to_2(manifest: dict[str, Any]) -> dict[str, Any]:
     return upgraded
 
 
+# The one scheme of a version 2 file, as version 3 names it on the runs.
+_V2_SCHEME_ID = "coding-scheme"
+
+
+def _upgrade_2_to_3(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Version 2 had one coding scheme, the list of its dimensions, which every run used; version 3 has a list of
+    schemes with their names, and each run names its own. The scheme of a version 2 file has the name and
+    description the file gives it (written from 1.6 on, and passed over by earlier servers), else Coding scheme.
+    A version 2 file without dimensions has no scheme."""
+    dimensions = manifest.get("coding_scheme")
+    upgraded = {
+        key: value
+        for key, value in manifest.items()
+        if key not in ("coding_scheme", "coding_scheme_name", "coding_scheme_description")
+    }
+    scheme_id: str | None = None
+    if isinstance(dimensions, list) and not dimensions:
+        upgraded["coding_schemes"] = []
+    else:
+        name = manifest.get("coding_scheme_name")
+        scheme_id = _V2_SCHEME_ID
+        upgraded["coding_schemes"] = [
+            {
+                "id": scheme_id,
+                "name": coding.DEFAULT_SCHEME_NAME if name is None else name,
+                "description": manifest.get("coding_scheme_description"),
+                "dimensions": dimensions,  # left as it is for the reading to judge
+            }
+        ]
+    recordings = manifest.get("recordings")
+    if isinstance(recordings, list):
+        upgraded["recordings"] = [
+            {
+                **recording,
+                "runs": [
+                    ({**run, "coding_scheme": scheme_id} if isinstance(run, dict) else run)
+                    for run in recording["runs"]
+                ],
+            }
+            if isinstance(recording, dict) and isinstance(recording.get("runs"), list)
+            else recording
+            for recording in recordings
+        ]
+    return upgraded
+
+
 # Steps that bring a project.json of one version up to the next: UPGRADES[1] turns a version 1 file into version 2,
 # and so on.
-UPGRADES: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _upgrade_1_to_2}
+UPGRADES: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _upgrade_1_to_2, 2: _upgrade_2_to_3}
 
 
 class ProjectFileError(Exception):
@@ -140,43 +194,65 @@ def _rows(sql: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
         return [dict(row) for row in conn.execute(sql, params).fetchall()]
 
 
+def _dimensions_entry(dimensions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A scheme's dimensions with their tags, as project.json has them."""
+    return [
+        {
+            "id": dim["id"],
+            "name": dim["name"],
+            **({"short_name": dim["short_name"]} if dim.get("short_name") else {}),
+            "description": dim["description"],
+            "multiple": bool(dim["multiple"]),
+            "tags": [{"id": tag["id"], "name": tag["name"], "description": tag["description"]} for tag in dim["tags"]],
+        }
+        for dim in dimensions
+    ]
+
+
 def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path]]]:
     """What project.json says (without the list of files) and which files go in the zip, under which names.
 
-    The file holds the project's first coding scheme only (format 2), and each step's tags in it, also for a run
-    on another scheme, whose tags there are hidden: an import puts every run on that scheme, where they show again.
-    Tags of the other schemes stay behind."""
-    scheme = coding.get_scheme(project["id"])
-    scheme_dimensions = scheme["dimensions"]
-    has_scheme = bool(scheme_dimensions)
-    # Only tags present in the scheme snapshot above may appear on steps; a tag added and applied while the file is
-    # being planned would otherwise refer to an unknown id and fail import as damaged.
-    scheme_tag_ids = {tag["id"] for dim in scheme_dimensions for tag in dim["tags"]}
+    The file is of the oldest format that holds the project's coding schemes (see the top of this module). Each step
+    carries its tags in them, in scheme order: in format 3 also its tags in a scheme its run no longer uses, which
+    stay out of sight after an import as they do here."""
+    schemes = coding.get_schemes(project["id"])
+    several = len(schemes) > 1
+    has_scheme = several or (len(schemes) == 1 and bool(schemes[0]["dimensions"]))
+    written = schemes if has_scheme else []
+    written_ids = {scheme["id"] for scheme in written}
+    # Only tags of the schemes read above may appear on steps; a tag added and applied while the file is being
+    # planned would otherwise refer to an unknown id and fail import as damaged.
+    tag_order = {
+        tag_id: index
+        for index, tag_id in enumerate(
+            tag["id"] for scheme in written for dim in scheme["dimensions"] for tag in dim["tags"]
+        )
+    }
     manifest: dict[str, Any] = {
         "format": FORMAT,
-        # Projects without a coding scheme stay format 1 so older servers can still read them.
-        "format_version": FORMAT_VERSION if has_scheme else 1,
+        # Format 3 only for several schemes, format 1 without one, so that older servers can still read the rest.
+        "format_version": 3 if several else 2 if has_scheme else 1,
         "made_with": f"Stepthrough {__version__}",
         "made_at": utc_now(),
         "project": {"name": project["name"], "created_at": project["created_at"]},
         "recordings": [],
         "left_out": [],
     }
-    if has_scheme:
-        manifest["coding_scheme"] = [
+    if several:
+        manifest["coding_schemes"] = [
             {
-                "id": dim["id"],
-                "name": dim["name"],
-                **({"short_name": dim["short_name"]} if dim.get("short_name") else {}),
-                "description": dim["description"],
-                "multiple": bool(dim["multiple"]),
-                "tags": [
-                    {"id": tag["id"], "name": tag["name"], "description": tag["description"]}
-                    for tag in dim["tags"]
-                ],
+                "id": scheme["id"],
+                "name": scheme["name"],
+                "description": scheme["description"],
+                "dimensions": _dimensions_entry(scheme["dimensions"]),
             }
-            for dim in scheme_dimensions
+            for scheme in schemes
         ]
+    elif has_scheme:
+        # Servers before 1.6 pass over the name and the description, and read the rest as they always have.
+        manifest["coding_scheme_name"] = schemes[0]["name"]
+        manifest["coding_scheme_description"] = schemes[0]["description"]
+        manifest["coding_scheme"] = _dimensions_entry(schemes[0]["dimensions"])
     files: list[tuple[str, Path]] = []
     run_count = 0
     for number, recording in enumerate(sorted(list_recordings(project["id"]), key=lambda row: row["created_at"]), start=1):
@@ -200,19 +276,14 @@ def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path
                     SELECT st.step_id, st.tag_id
                     FROM step_tags st
                     JOIN candidate_frames c ON c.id = st.step_id
-                    JOIN tags t ON t.id = st.tag_id
-                    JOIN tag_dimensions d ON d.id = t.dimension_id
-                    WHERE c.run_id = ? AND d.scheme_id = ?
-                    ORDER BY d.position ASC, d.created_at ASC, t.position ASC, t.created_at ASC, t.id ASC
+                    WHERE c.run_id = ?
                     """,
-                    (run["id"], scheme["id"]),
+                    (run["id"],),
                 ):
-                    tags_by_step.setdefault(tag_row["step_id"], []).append(tag_row["tag_id"])
-            if has_scheme:
-                tags_by_step = {
-                    step_id: [tag_id for tag_id in tag_ids if tag_id in scheme_tag_ids]
-                    for step_id, tag_ids in tags_by_step.items()
-                }
+                    if tag_row["tag_id"] in tag_order:
+                        tags_by_step.setdefault(tag_row["step_id"], []).append(tag_row["tag_id"])
+                for tag_ids in tags_by_step.values():
+                    tag_ids.sort(key=tag_order.__getitem__)
             steps = []
             for step in _rows("SELECT * FROM candidate_frames WHERE run_id = ? ORDER BY detector_index", (run["id"],)):
                 image = absolute_data_path(step["image_path"]) if step.get("image_path") else None
@@ -227,9 +298,13 @@ def _plan(project: dict[str, Any]) -> tuple[dict[str, Any], list[tuple[str, Path
                     step_entry["tags"] = tags_by_step.get(step["id"], [])
                 steps.append(step_entry)
             phases = _rows("SELECT start_ms, name FROM run_phases WHERE run_id = ? ORDER BY start_ms", (run["id"],))
+            run_entry = {field: run.get(field) for field in RUN_FIELDS}
+            if several:
+                in_file = run.get("coding_scheme_id") in written_ids
+                run_entry["coding_scheme"] = run["coding_scheme_id"] if in_file else None
             runs.append(
                 {
-                    **{field: run.get(field) for field in RUN_FIELDS},
+                    **run_entry,
                     "phases": [[phase["start_ms"], phase["name"]] for phase in phases],
                     "steps": steps,
                 }
@@ -404,16 +479,57 @@ def needed_room(archive: zipfile.ZipFile) -> int:
     return sum(info.file_size for info in archive.infolist() if info.filename != MANIFEST)
 
 
-def _parse_coding_scheme(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], set[str]]:
-    """Validate and clean the coding scheme of an upgraded project.json, returning ``(dimensions, tag_ids)``."""
-    raw_scheme = manifest.get("coding_scheme")
+def _parse_coding_schemes(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], set[str]]:
+    """Validate and clean the coding schemes of an upgraded project.json, returning ``(schemes, tag_ids)``."""
+    raw_schemes = manifest.get("coding_schemes")
+    if not isinstance(raw_schemes, list) or len(raw_schemes) > coding.MAX_SCHEMES_PER_PROJECT:
+        raise ProjectFileError(DAMAGED)
+    schemes: list[dict[str, Any]] = []
+    seen_scheme_ids: set[str] = set()
+    seen_scheme_names: set[str] = set()
+    seen_dim_ids: set[str] = set()
+    seen_tag_ids: set[str] = set()
+    for raw in raw_schemes:
+        if not isinstance(raw, dict):
+            raise ProjectFileError(DAMAGED)
+        scheme_id = raw.get("id")
+        raw_name = raw.get("name")
+        raw_desc = raw.get("description")
+        if (
+            not isinstance(scheme_id, str)
+            or not scheme_id
+            or scheme_id in seen_scheme_ids
+            or not isinstance(raw_name, str)
+            or (raw_desc is not None and not isinstance(raw_desc, str))
+        ):
+            raise ProjectFileError(DAMAGED)
+        try:
+            name = coding.clean_scheme_name(raw_name)
+            description = coding.clean_description(raw_desc)
+        except coding.CodingError:
+            raise ProjectFileError(DAMAGED) from None
+        if name.casefold() in seen_scheme_names:
+            raise ProjectFileError(DAMAGED)
+        seen_scheme_ids.add(scheme_id)
+        seen_scheme_names.add(name.casefold())
+        schemes.append(
+            {
+                "id": scheme_id,
+                "name": name,
+                "description": description,
+                "dimensions": _parse_dimensions(raw.get("dimensions"), seen_dim_ids, seen_tag_ids),
+            }
+        )
+    return schemes, seen_tag_ids
+
+
+def _parse_dimensions(raw_scheme: Any, seen_dim_ids: set[str], seen_tag_ids: set[str]) -> list[dict[str, Any]]:
+    """Validate and clean the dimensions of one coding scheme; ids are unique in the whole file."""
     if not isinstance(raw_scheme, list) or len(raw_scheme) > coding.MAX_DIMENSIONS_PER_SCHEME:
         raise ProjectFileError(DAMAGED)
 
     dimensions: list[dict[str, Any]] = []
-    seen_dim_ids: set[str] = set()
     seen_dim_names: set[str] = set()
-    seen_tag_ids: set[str] = set()
 
     for raw_dim in raw_scheme:
         if not isinstance(raw_dim, dict):
@@ -486,11 +602,12 @@ def _parse_coding_scheme(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]]
                 "tags": tags,
             }
         )
-    return dimensions, seen_tag_ids
+    return dimensions
 
 
-def _validate_step_tags(recordings: list[Any], valid_tag_ids: set[str]) -> None:
-    """Every step in a v2 manifest carries a list of unique tag ids that exist in the file's coding scheme."""
+def _validate_runs(recordings: list[Any], valid_tag_ids: set[str], scheme_ids: set[str]) -> None:
+    """Every run names one of the file's coding schemes, or none, and every step carries a list of unique tag ids
+    that exist in them."""
     for recording in recordings:
         if not isinstance(recording, dict):
             raise ProjectFileError(DAMAGED)
@@ -501,6 +618,9 @@ def _validate_step_tags(recordings: list[Any], valid_tag_ids: set[str]) -> None:
             raise ProjectFileError(DAMAGED)
         for run in runs:
             if not isinstance(run, dict):
+                raise ProjectFileError(DAMAGED)
+            scheme_id = run.get("coding_scheme")
+            if scheme_id is not None and (not isinstance(scheme_id, str) or scheme_id not in scheme_ids):
                 raise ProjectFileError(DAMAGED)
             steps = run.get("steps")
             if steps is None:
@@ -523,15 +643,22 @@ def _validate_step_tags(recordings: list[Any], valid_tag_ids: set[str]) -> None:
 def _merge_coding_scheme(
     conn: sqlite3.Connection,
     project_id: str,
-    dimensions: list[dict[str, Any]],
+    scheme: dict[str, Any],
     now: str,
 ) -> tuple[str, dict[str, str], dict[str, str]]:
-    """Match imported dimensions and tags into the first coding scheme of ``project_id`` (made when it has none) by
-    name ignoring case, adding new ones after them.
+    """Match an imported coding scheme into the scheme of ``project_id`` of the same name (added when it has none),
+    and its dimensions and tags into those of the same names there, case ignored, adding new ones after them.
 
     Returns ``(scheme_id, file_tag_to_target_tag, target_tag_to_target_dim)``. Existing names and descriptions stay.
     """
-    scheme_id = coding.ensure_scheme(conn, project_id, now)
+    try:
+        scheme_id = coding.scheme_named(conn, project_id, scheme["name"], scheme["description"], now)
+    except coding.CodingError:
+        raise ProjectFileError(
+            f"Importing this project file would exceed the limit of {coding.MAX_SCHEMES_PER_PROJECT} coding schemes "
+            "in a project."
+        ) from None
+    dimensions = scheme["dimensions"]
     existing_dims = conn.execute(
         "SELECT id, name, multiple FROM tag_dimensions WHERE scheme_id = ? ORDER BY position ASC, created_at ASC, id ASC",
         (scheme_id,),
@@ -560,7 +687,7 @@ def _merge_coding_scheme(
             if next_dim_pos >= coding.MAX_DIMENSIONS_PER_SCHEME:
                 raise ProjectFileError(
                     f"Importing this project file would exceed the limit of {coding.MAX_DIMENSIONS_PER_SCHEME} "
-                    "dimensions in a coding scheme."
+                    f"dimensions in the coding scheme “{scheme['name']}”."
                 )
             target_dim_id = uuid4().hex
             conn.execute(
@@ -628,9 +755,10 @@ def import_into(
     room_bytes: int | None = None,
     too_full: Callable[[int], str] | None = None,
 ) -> list[str]:
-    """Bring the recordings of a project file, with their runs, steps, tags and phases, into ``project``. The file's
-    coding scheme joins the project's first one, and every run brought in uses that scheme. Returns the new
-    recordings' ids. ``max_video_bytes`` is the largest video this account may upload, ``max_total_bytes``
+    """Bring the recordings of a project file, with their runs, steps, tags and phases, into ``project``. Each of the
+    file's coding schemes joins the project's scheme of the same name, or is added, and each run brought in uses
+    the scheme it has in the file (the project's first when it has none there). Returns the new recordings' ids.
+    ``max_video_bytes`` is the largest video this account may upload, ``max_total_bytes``
     the largest project file the server takes in, and ``room_bytes`` how much the account may still keep
     (``too_full`` says so, given what the file needs). Nothing stays behind when it fails."""
     try:
@@ -648,8 +776,8 @@ def import_into(
                 raise ProjectFileError("This project file has no videos in it, so there is nothing to bring in.")
 
             # Everything that can be known before unpacking is checked first.
-            scheme_dimensions, valid_tag_ids = _parse_coding_scheme(manifest)
-            _validate_step_tags(recordings, valid_tag_ids)
+            schemes, valid_tag_ids = _parse_coding_schemes(manifest)
+            _validate_runs(recordings, valid_tag_ids, {scheme["id"] for scheme in schemes})
 
             needed = needed_room(archive)
             for recording in recordings:
@@ -684,14 +812,21 @@ def import_into(
                 conn.execute("BEGIN IMMEDIATE")
                 columns = {table: _table_columns(conn, table) for table in {table for table, _ in rows}}
                 try:
-                    scheme_id, file_tag_to_target, target_tag_to_dim = (
-                        _merge_coding_scheme(conn, project["id"], scheme_dimensions, now)
-                        if scheme_dimensions
-                        else (coding.first_scheme_id(conn, project["id"]), {}, {})
-                    )
+                    scheme_to_target: dict[str, str] = {}
+                    file_tag_to_target: dict[str, str] = {}
+                    target_tag_to_dim: dict[str, str] = {}
+                    for scheme in schemes:
+                        target_scheme_id, tags_to_target, tags_to_dim = _merge_coding_scheme(
+                            conn, project["id"], scheme, now
+                        )
+                        scheme_to_target[scheme["id"]] = target_scheme_id
+                        file_tag_to_target.update(tags_to_target)
+                        target_tag_to_dim.update(tags_to_dim)
+                    first_scheme_id = coding.first_scheme_id(conn, project["id"])
                     for table, row in rows:
                         if table == "detection_runs":
-                            row["coding_scheme_id"] = scheme_id
+                            file_scheme_id = row.pop(_FILE_SCHEME)
+                            row["coding_scheme_id"] = scheme_to_target.get(file_scheme_id, first_scheme_id)
                         _insert(conn, table, row, columns[table])
                     dims_to_widen: set[str] = set()
                     tag_rows: list[tuple[str, str, None, str]] = []
@@ -724,6 +859,10 @@ def import_into(
         for path in made:
             shutil.rmtree(path, ignore_errors=True)
         raise
+
+
+# Where a run's row keeps its scheme id in the file until the scheme it joins is known.
+_FILE_SCHEME = "file_coding_scheme"
 
 
 def _unpack_recording(
@@ -784,6 +923,7 @@ def _unpack_recording(
             row.update(status="cancelled", phase="cancelled", message="Ended before the project file was made")
         steps = run.get("steps") or []
         row.update(id=run_id, recording_id=recording_id, candidate_count=len(steps))
+        row[_FILE_SCHEME] = run.get("coding_scheme")
         rows.append(("detection_runs", row))
 
         frames = run_frames_dir(project["slug"], project["id"], slug, recording_id, run_id)

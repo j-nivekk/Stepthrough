@@ -84,7 +84,8 @@ export interface AnalysisTasksPanelProps {
   onAbortRun: (runId: string) => void;
   onChooseExport: (recordingId: string, runId: string) => void;
   onDeleteRun: (runId: string) => void;
-  onDownloadCodebook: () => void;
+  /** Downloads a scheme's codebook: a task's own run's, or with none the project's first. */
+  onDownloadCodebook: (schemeId?: string | null) => void;
   onDownloadPathwayTables: (runId: string, mode: ExportMode) => void;
   onDuplicateRun: (runId: string) => Promise<void>;
   onExportRun: (runId: string, mode: ExportMode) => Promise<void>;
@@ -304,6 +305,9 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
     const hasAccepted = Boolean(review && review.accepted > 0);
     const hasCandidates = run.candidate_count > 0;
     const exportBusy = exportRunPending || bulkExportPending;
+    // the codebook of the run's own scheme, which may not be the one open
+    const runScheme = run.coding_scheme_id ? codingSchemes?.find((scheme) => scheme.id === run.coding_scheme_id) : undefined;
+    const runHasDimensions = runScheme ? runScheme.dimension_count > 0 : hasDimensions;
     return [
       {
         // the settings the run used and who changed it last, under its row
@@ -330,11 +334,11 @@ export const AnalysisTasksPanel = memo(function AnalysisTasksPanel({
               canExportAccepted: hasAccepted,
               canExportAll: hasCandidates,
               exportPending: exportBusy,
-              hasDimensions,
+              hasDimensions: runHasDimensions,
               onExportRun: (mode) => {
                 void onExportRun(run.id, mode);
               },
-              onDownloadCodebook,
+              onDownloadCodebook: () => onDownloadCodebook(run.coding_scheme_id ?? null),
               onDownloadPathwayTables: () => onDownloadPathwayTables(run.id, 'accepted'),
               onChooseExport: () => onChooseExport(recordingId, run.id),
             }),

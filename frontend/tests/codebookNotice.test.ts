@@ -4,7 +4,9 @@ import test from 'node:test';
 import {
   codebookNoticeAnswered,
   keepCodebookNoticeAnswered,
+  keepSecondSchemeNoticeAnswered,
   resetCodebookNoticeMemory,
+  secondSchemeNoticeAnswered,
 } from '../src/lib/codebookNotice';
 
 function withSession(storage: unknown, fn: () => void) {
@@ -50,4 +52,22 @@ test('without session storage, or with something odd in it, the answer still cou
       assert.equal(codebookNoticeAnswered('a'), true);
     });
   }
+});
+
+test('the question about a second coding scheme is kept apart from the one about a first codebook', () => {
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+  };
+  withSession(storage, () => {
+    keepCodebookNoticeAnswered('a');
+    assert.equal(secondSchemeNoticeAnswered('a'), false);
+    keepSecondSchemeNoticeAnswered('b');
+    assert.equal(secondSchemeNoticeAnswered('b'), true);
+    assert.equal(codebookNoticeAnswered('b'), false);
+    resetCodebookNoticeMemory(); // the page reloads
+    assert.equal(secondSchemeNoticeAnswered('b'), true);
+    assert.equal(kept.size, 2);
+  });
 });

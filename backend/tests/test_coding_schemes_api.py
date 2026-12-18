@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import time
 
 from fastapi.testclient import TestClient
@@ -447,9 +448,17 @@ def test_review_from_gives_an_untagged_run_the_scheme_of_the_source(client: Test
     assert _step_tags(client, tagged_run) == {tagged_steps[0]: [], tagged_steps[1]: [_tag_ids(first)["Type"]["reel"]]}
 
 
+def _bundle_csv(bundle: dict, name: str) -> tuple[list[str], list[dict[str, str]]]:
+    with (storage.DATA_ROOT / bundle["output_dir"] / name).open(encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        return list(reader.fieldnames or []), list(reader)
+
+
 def test_a_run_exports_the_tag_columns_of_its_own_scheme(client: TestClient, video_factory) -> None:
     project_id, _rec, run_id, (step_a, _step_b) = _seed_run(client, video_factory, name="Export schemes")
-    _ok(client.post(f"/projects/{project_id}/coding-scheme/dimensions", json={"name": "Type of post", "tags": ["reel"]}))
+    first = _ok(client.post(f"/projects/{project_id}/coding-scheme/dimensions", json={"name": "Type of post", "tags": ["reel"]}))
+    # a tag in the first scheme, out of sight once the run uses the second, and left out of its export
+    _ok(client.post(f"/runs/{run_id}/tags", json={"candidate_ids": [step_a], "add": [_tag_ids(first)["Type of post"]["reel"]]}))
     second = _ok(client.post(f"/projects/{project_id}/coding-schemes", json={"name": "Platforms"}))
     base = f"/projects/{project_id}/coding-schemes/{second['id']}"
     _ok(client.post(f"{base}/dimensions", json={"name": "Platform", "tags": ["TikTok", "Instagram"]}))
@@ -464,6 +473,39 @@ def test_a_run_exports_the_tag_columns_of_its_own_scheme(client: TestClient, vid
         rows = list(reader)
     assert [column for column in header if column.startswith("tags_")] == ["tags_platform", "tags_gesture"]
     assert sorted((row["tags_platform"], row["tags_gesture"]) for row in rows) == [("", ""), ("TikTok", "tap")]
+
+    _header, scheme_rows = _bundle_csv(bundle, "coding_scheme.csv")
+    assert [(row["dimension"], row["tag"], row["exported_steps"]) for row in scheme_rows] == [
+        ("Platform", "TikTok", "1"),
+        ("Platform", "Instagram", "0"),
+        ("Gesture", "tap", "1"),
+    ]
+    step_tags_header, step_tags = _bundle_csv(bundle, "step_tags.csv")
+    assert step_tags_header == [
+        "step_id", "step_index", "coding_scheme", "dimension", "column", "tag",
+        "recording", "recording_id", "run_id", "run_number", "run_name",
+    ]
+    tagged = next(row for row in rows if row["tags_platform"])
+    assert [
+        (row["step_id"], row["coding_scheme"], row["dimension"], row["column"], row["tag"], row["run_id"])
+        for row in step_tags
+    ] == [
+        (tagged["step_id"], "Platforms", "Platform", "tags_platform", "TikTok", run_id),
+        (tagged["step_id"], "Platforms", "Gesture", "tags_gesture", "tap", run_id),
+    ]
+    _header, columns = _bundle_csv(bundle, "columns.csv")
+    assert [row["column"] for row in columns if row["file"] == "step_tags.csv"] == step_tags_header
+
+    output = storage.DATA_ROOT / bundle["output_dir"]
+    assert "Coding scheme: Platforms\n" in (output / "README.txt").read_text(encoding="utf-8")
+    assert "- step_tags.csv: " in (output / "README.txt").read_text(encoding="utf-8")
+    steps_json = json.loads((output / "steps.json").read_text(encoding="utf-8"))
+    assert steps_json["coding_scheme_name"] == "Platforms"
+    assert [dim["name"] for dim in steps_json["coding_scheme"]] == ["Platform", "Gesture"]
+    assert sorted((step["tags"] for step in steps_json["steps"]), key=str) == sorted(
+        [{"Platform": ["TikTok"], "Gesture": ["tap"]}, {"Platform": [], "Gesture": []}], key=str
+    )
+    assert "Type of post" not in json.dumps(steps_json) and "reel" not in (output / "steps.csv").read_text()
 
 
 def test_viewers_can_read_schemes_but_not_change_them(client: TestClient, video_factory, monkeypatch) -> None:

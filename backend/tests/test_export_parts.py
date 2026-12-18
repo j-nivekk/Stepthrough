@@ -217,15 +217,15 @@ def test_every_part_none_all_and_invalid_part(client: TestClient, video_factory,
     ]
 
     cases: list[tuple[str, dict, set[str], list[str]]] = [
-        ("absent", {"mode": "accepted"}, {"steps.csv", "columns.csv", "README.txt", "coding_scheme.csv", "screens.csv", "moves.csv", "phases.csv", "steps.json", "pathway.json"}, []),
-        ("null", {"mode": "accepted", "include": None}, {"steps.csv", "columns.csv", "README.txt", "coding_scheme.csv", "screens.csv", "moves.csv", "phases.csv", "steps.json", "pathway.json"}, []),
-        ("all", {"mode": "accepted", "include": list(EXPORT_PARTS)}, {"steps.csv", "columns.csv", "README.txt", "coding_scheme.csv", "screens.csv", "moves.csv", "phases.csv", "steps.json", "pathway.json"}, []),
-        ("none", {"mode": "accepted", "include": []}, {"steps.csv", "columns.csv", "README.txt"}, list(EXPORT_PARTS)),
-        ("codebook", {"mode": "accepted", "include": ["codebook"]}, {"steps.csv", "columns.csv", "README.txt", "coding_scheme.csv"}, ["pathway", "images", "text", "json"]),
-        ("pathway", {"mode": "accepted", "include": ["pathway"]}, {"steps.csv", "columns.csv", "README.txt", "screens.csv", "moves.csv", "phases.csv"}, ["codebook", "images", "text", "json"]),
-        ("images", {"mode": "accepted", "include": ["images"]}, {"steps.csv", "columns.csv", "README.txt"}, ["codebook", "pathway", "text", "json"]),
-        ("text", {"mode": "accepted", "include": ["text"]}, {"steps.csv", "columns.csv", "README.txt"}, ["codebook", "pathway", "images", "json"]),
-        ("json", {"mode": "accepted", "include": ["json"]}, {"steps.csv", "columns.csv", "README.txt", "steps.json", "pathway.json"}, ["codebook", "pathway", "images", "text"]),
+        ("absent", {"mode": "accepted"}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt", "coding_scheme.csv", "screens.csv", "moves.csv", "phases.csv", "steps.json", "pathway.json"}, []),
+        ("null", {"mode": "accepted", "include": None}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt", "coding_scheme.csv", "screens.csv", "moves.csv", "phases.csv", "steps.json", "pathway.json"}, []),
+        ("all", {"mode": "accepted", "include": list(EXPORT_PARTS)}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt", "coding_scheme.csv", "screens.csv", "moves.csv", "phases.csv", "steps.json", "pathway.json"}, []),
+        ("none", {"mode": "accepted", "include": []}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt"}, list(EXPORT_PARTS)),
+        ("codebook", {"mode": "accepted", "include": ["codebook"]}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt", "coding_scheme.csv"}, ["pathway", "images", "text", "json"]),
+        ("pathway", {"mode": "accepted", "include": ["pathway"]}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt", "screens.csv", "moves.csv", "phases.csv"}, ["codebook", "images", "text", "json"]),
+        ("images", {"mode": "accepted", "include": ["images"]}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt"}, ["codebook", "pathway", "text", "json"]),
+        ("text", {"mode": "accepted", "include": ["text"]}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt"}, ["codebook", "pathway", "images", "json"]),
+        ("json", {"mode": "accepted", "include": ["json"]}, {"steps.csv", "step_tags.csv", "columns.csv", "README.txt", "steps.json", "pathway.json"}, ["codebook", "pathway", "images", "text"]),
     ]
 
     for label, payload, expected_top, expected_left_out in cases:
@@ -303,7 +303,7 @@ def test_every_part_none_all_and_invalid_part(client: TestClient, video_factory,
             # Every column of every data CSV in the zip is documented in columns.csv, in order.
             cols_header, cols_rows = _read_csv(archive, "columns.csv")
             assert cols_header == ["file", "column", "meaning"]
-            data_csvs = [name for name in ("steps.csv", "coding_scheme.csv", "screens.csv", "moves.csv", "phases.csv") if name in files]
+            data_csvs = [name for name in ("steps.csv", "step_tags.csv", "coding_scheme.csv", "screens.csv", "moves.csv", "phases.csv") if name in files]
             expected_pairs = []
             for csv_name in data_csvs:
                 hdr, _ = _read_csv(archive, csv_name)

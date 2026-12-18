@@ -166,6 +166,35 @@ def ensure_scheme(conn: sqlite3.Connection, project_id: str, now: str) -> str:
     return scheme_id
 
 
+def scheme_named(conn: sqlite3.Connection, project_id: str, name: str, description: str | None, now: str) -> str:
+    """The id of the project's coding scheme called ``name`` (case ignored), added at the end of its list with
+    ``description`` when it has none of that name (``CodingError`` when it has as many as it may). The project's first
+    scheme is given to its runs without one. Call it inside an open transaction."""
+    existing = conn.execute(
+        f"SELECT id, name FROM coding_schemes WHERE project_id = ? {_SCHEME_ORDER}", (project_id,)
+    ).fetchall()
+    wanted = name.casefold()
+    for row in existing:
+        if row["name"].casefold() == wanted:
+            return row["id"]
+    if len(existing) >= MAX_SCHEMES_PER_PROJECT:
+        raise CodingError(409, f"A project may have at most {MAX_SCHEMES_PER_PROJECT} coding schemes.")
+    (position,) = conn.execute(
+        "SELECT COALESCE(MAX(position), -1) + 1 FROM coding_schemes WHERE project_id = ?", (project_id,)
+    ).fetchone()
+    scheme_id = uuid4().hex
+    conn.execute(
+        """
+        INSERT INTO coding_schemes (id, project_id, name, description, position, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (scheme_id, project_id, name, description, position, now),
+    )
+    if not existing:
+        _give_runs_scheme(conn, project_id, scheme_id)
+    return scheme_id
+
+
 def _scheme_in_project(conn: sqlite3.Connection, project_id: str, scheme_id: str | None) -> str | None:
     """``scheme_id`` once it is known to be in the project (404 otherwise), or with None the project's first scheme
     (None when it has none)."""
@@ -260,6 +289,18 @@ def get_scheme(project_id: str, *, scheme_id: str | None = None) -> dict[str, An
     counts across the project. A project without a scheme gives one with no id and no dimensions."""
     with connect() as conn:
         return _read_scheme(conn, project_id, scheme_id)
+
+
+def get_schemes(project_id: str) -> list[dict[str, Any]]:
+    """Every coding scheme of a project in list order, each as ``get_scheme`` gives it."""
+    with connect() as conn:
+        scheme_ids = [
+            row[0]
+            for row in conn.execute(
+                f"SELECT id FROM coding_schemes WHERE project_id = ? {_SCHEME_ORDER}", (project_id,)
+            ).fetchall()
+        ]
+        return [_read_scheme(conn, project_id, scheme_id) for scheme_id in scheme_ids]
 
 
 def run_scheme_id(run_id: str) -> str | None:

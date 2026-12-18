@@ -224,7 +224,7 @@ def test_a_project_file_keeps_every_tag_and_puts_every_run_on_a_scheme(client: T
 
     data = download(client, project_id)
     manifest = manifest_of(data)
-    assert manifest["format_version"] == 2  # still today's format
+    assert manifest["format_version"] == 2  # one scheme, so a file servers before 1.6 still read
     assert [dim["name"] for dim in manifest["coding_scheme"]] == ["Type", "Gesture"]
 
     # into a new project: the file's scheme becomes its first, and every run uses it
@@ -235,7 +235,8 @@ def test_a_project_file_keeps_every_tag_and_puts_every_run_on_a_scheme(client: T
     assert [scheme_of(run_id) for run_id in fresh_runs] == [fresh_scheme["id"]] * 2
     assert [tag_names(client, run_id) for run_id in fresh_runs] == expected
 
-    # into a project with schemes of its own: the file joins its first one, matching dimensions by name there only
+    # into a project with schemes of its own: the file joins its scheme of the same name (Coding scheme, its first
+    # here), matching dimensions by name there only
     target, target_recording = a_recording(client, video_factory, "Target")
     own_run, (own_step, _) = a_run(client, target_recording)
     own_tags = a_dimension(client, target, "TYPE", ("REEL",))
@@ -287,21 +288,205 @@ def test_a_project_file_without_a_scheme_puts_its_runs_on_the_projects_first(cli
     assert [scheme_of(run_id) for run_id in runs_of(target)] == [first]
 
 
-def test_a_project_file_holds_the_first_schemes_tags_of_a_run_on_another(client: TestClient, video_factory) -> None:
-    """Format 2 has one scheme: a run on another scheme takes its tags in the first one along (hidden at home), and
-    shows them after the import, where every run is on that scheme; its tags of the other scheme stay behind."""
+def scheme_shapes(project_id: str) -> list[tuple[str, list[tuple[str, list[str]]]]]:
+    """Each scheme of the project with its dimensions and their tags, by name."""
+    return [
+        (scheme["name"], [(dim["name"], [tag["name"] for tag in dim["tags"]]) for dim in scheme["dimensions"]])
+        for scheme in coding.get_schemes(project_id)
+    ]
+
+
+def with_manifest(data: bytes, change) -> bytes:
+    """The project file with its project.json changed by ``change`` (the other files stay as they are)."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(out, "w") as target:
+        for info in source.infolist():
+            if info.filename == "project.json":
+                manifest = json.loads(source.read(info))
+                change(manifest)
+                target.writestr("project.json", json.dumps(manifest))
+            else:
+                target.writestr(info, source.read(info))
+    return out.getvalue()
+
+
+def test_a_project_file_with_several_schemes_keeps_each_runs_scheme_and_its_hidden_tags(
+    client: TestClient, video_factory
+) -> None:
+    """Format 3 holds every scheme, each run's scheme, and the tags steps have in a scheme their run no longer uses,
+    which stay out of sight after the import as they do at home."""
     project_id, recording_id = a_recording(client, video_factory, "Two schemes")
     run_id, (s1, s2) = a_run(client, recording_id)
+    stays, _ = a_run(client, recording_id)
     tags = a_dimension(client, project_id)
+    first = coding.list_schemes(project_id)[0]["id"]
     ok(client.post(f"/runs/{run_id}/tags", json={"candidate_ids": [s1], "add": [tags["reel"]]}))
     second, second_tags = a_second_scheme(project_id)
+    coding.update_scheme(project_id, second, description="a second look")
     coding.switch_run_scheme(project_id, run_id, second)
     coding.apply_step_tags(project_id, run_id, candidate_ids=[s2], add=[second_tags["busy"]], remove=[], user_id=LOCAL_USER_ID)
 
     manifest = manifest_of(data := download(client, project_id))
-    assert [dim["name"] for dim in manifest["coding_scheme"]] == ["Type"]
-    assert [step["tags"] for step in manifest["recordings"][0]["runs"][0]["steps"]] == [[tags["reel"]], []]
+    assert manifest["format_version"] == 3
+    assert "coding_scheme" not in manifest and "coding_scheme_name" not in manifest
+    assert [
+        (scheme["id"], scheme["name"], scheme["description"], [dim["name"] for dim in scheme["dimensions"]])
+        for scheme in manifest["coding_schemes"]
+    ] == [(first, coding.DEFAULT_SCHEME_NAME, None, ["Type"]), (second, "Second", "a second look", ["Mood"])]
+    runs = manifest["recordings"][0]["runs"]
+    assert [run["coding_scheme"] for run in runs] == [second, first]
+    assert [step["tags"] for step in runs[0]["steps"]] == [[tags["reel"]], [second_tags["busy"]]]
+
+    # into a new project: the same schemes, each run on its own, and the hidden tags still hidden
+    fresh = new_project_from(client, data)
+    fresh_schemes = coding.list_schemes(fresh)
+    assert [(scheme["name"], scheme["description"], scheme["run_count"]) for scheme in fresh_schemes] == [
+        (coding.DEFAULT_SCHEME_NAME, None, 1),
+        ("Second", "a second look", 1),
+    ]
+    fresh_run, fresh_stays = runs_of(fresh)
+    assert [scheme_of(fresh_run), scheme_of(fresh_stays)] == [fresh_schemes[1]["id"], fresh_schemes[0]["id"]]
+    assert tag_names(client, fresh_run) == [[], ["Mood: busy"]]
+    assert [(hidden["scheme_name"], hidden["step_count"]) for hidden in coding.hidden_tags(fresh_run)] == [
+        (coding.DEFAULT_SCHEME_NAME, 1)
+    ]
+    coding.switch_run_scheme(fresh, fresh_run, fresh_schemes[0]["id"])
+    assert tag_names(client, fresh_run) == [["Type: reel"], []]
+
+    # into a project with schemes of its own: a scheme of the same name, case ignored, takes in the file's
+    # dimensions and tags by name, and the runs use it
+    target, target_recording = a_recording(client, video_factory, "Target")
+    own_run, _ = a_run(client, target_recording)
+    a_dimension(client, target, "Gesture", ("tap",))
+    target_first = scheme_of(own_run)
+    own_second = coding.create_scheme(target, name="SECOND")["id"]
+    coding.create_dimension(target, scheme_id=own_second, name="mood", tags=["Busy"])
+    bring_in(client, target, data)
+    assert scheme_shapes(target) == [
+        (coding.DEFAULT_SCHEME_NAME, [("Gesture", ["tap"]), ("Type", ["reel", "story"])]),
+        ("SECOND", [("mood", ["Busy", "calm"])]),
+    ]
+    assert coding.get_scheme(target, scheme_id=own_second)["description"] is None  # its own stays
+    own, brought, brought_stays = runs_of(target)
+    assert [scheme_of(own), scheme_of(brought), scheme_of(brought_stays)] == [target_first, own_second, target_first]
+    assert tag_names(client, brought) == [[], ["mood: Busy"]]
+
+    # a scheme the project has no name for is added at the end of its list
+    other, _recording = a_recording(client, video_factory, "Other")
+    a_dimension(client, other, "Type", ("reel",))
+    coding.update_scheme(other, coding.list_schemes(other)[0]["id"], name="Renamed")
+    bring_in(client, other, data)
+    assert [name for name, _dims in scheme_shapes(other)] == ["Renamed", coding.DEFAULT_SCHEME_NAME, "Second"]
+    assert scheme_shapes(other)[0] == ("Renamed", [("Type", ["reel"])])
+
+
+def test_a_project_file_with_one_scheme_stays_format_2_and_keeps_its_name(client: TestClient, video_factory) -> None:
+    """Servers before 1.6 read a format 2 file as they always have and pass over the scheme's name; 1.6 keeps it. A
+    format 2 file from before 1.6 has no name, and its scheme counts as Coding scheme."""
+    project_id, recording_id = a_recording(client, video_factory, "One scheme")
+    run_id, (s1, _s2) = a_run(client, recording_id)
+    tags = a_dimension(client, project_id)
+    scheme_id = coding.list_schemes(project_id)[0]["id"]
+    coding.update_scheme(project_id, scheme_id, name="Feed codes", description="for the feed study")
+    ok(client.post(f"/runs/{run_id}/tags", json={"candidate_ids": [s1], "add": [tags["reel"]]}))
+
+    manifest = manifest_of(data := download(client, project_id))
+    assert manifest["format_version"] == 2
+    assert (manifest["coding_scheme_name"], manifest["coding_scheme_description"]) == ("Feed codes", "for the feed study")
+    # what a server before 1.6 reads: the dimensions with their tags, and each step's tag ids, as before
+    assert "coding_schemes" not in manifest
+    assert [set(dim) for dim in manifest["coding_scheme"]] == [{"id", "name", "description", "multiple", "tags"}]
+    run = manifest["recordings"][0]["runs"][0]
+    assert "coding_scheme" not in run
+    assert [step["tags"] for step in run["steps"]] == [[tags["reel"]], []]
 
     fresh = new_project_from(client, data)
-    [fresh_run] = runs_of(fresh)
-    assert tag_names(client, fresh_run) == [["Type: reel"], []]
+    assert [(scheme["name"], scheme["description"], scheme["run_count"]) for scheme in coding.list_schemes(fresh)] == [
+        ("Feed codes", "for the feed study", 1)
+    ]
+    assert tag_names(client, runs_of(fresh)[0]) == [["Type: reel"], []]
+
+    # brought back into its own project, it joins Feed codes; without its name, as before 1.6, it is Coding scheme
+    bring_in(client, project_id, data)
+    assert scheme_shapes(project_id) == [("Feed codes", [("Type", ["reel", "story"])])]
+    older = with_manifest(data, lambda manifest: [manifest.pop(key) for key in ("coding_scheme_name", "coding_scheme_description")])
+    bring_in(client, project_id, older)
+    assert scheme_shapes(project_id) == [
+        ("Feed codes", [("Type", ["reel", "story"])]),
+        (coding.DEFAULT_SCHEME_NAME, [("Type", ["reel", "story"])]),
+    ]
+    *_, older_run = runs_of(project_id)
+    assert coding.get_scheme_for_run(older_run)["name"] == coding.DEFAULT_SCHEME_NAME
+    assert tag_names(client, older_run) == [["Type: reel"], []]
+
+
+def test_a_format_3_file_that_does_not_add_up_is_refused_and_leaves_nothing_behind(
+    client: TestClient, video_factory
+) -> None:
+    project_id, recording_id = a_recording(client, video_factory, "Source")
+    run_id, (s1, _s2) = a_run(client, recording_id)
+    a_dimension(client, project_id)
+    second, second_tags = a_second_scheme(project_id)
+    coding.switch_run_scheme(project_id, run_id, second)
+    coding.apply_step_tags(project_id, run_id, candidate_ids=[s1], add=[second_tags["calm"]], remove=[], user_id=LOCAL_USER_ID)
+    data = download(client, project_id)
+    assert manifest_of(data)["format_version"] == 3
+
+    target, _recording = a_recording(client, video_factory, "Target")
+
+    def refused(changed: bytes, words: str) -> None:
+        response = client.post(
+            f"/projects/{target}/project-file", files={"file": ("p.stepthrough.zip", changed, "application/zip")}
+        )
+        assert response.status_code == 400 and words in response.json()["detail"], response.text
+        assert coding.list_schemes(target) == [] and runs_of(target) == []
+
+    def unknown_scheme(manifest: dict) -> None:
+        manifest["recordings"][0]["runs"][0]["coding_scheme"] = "no such scheme"
+
+    def same_names(manifest: dict) -> None:
+        manifest["coding_schemes"][1]["name"] = manifest["coding_schemes"][0]["name"].upper()
+
+    def unknown_tag(manifest: dict) -> None:
+        manifest["recordings"][0]["runs"][0]["steps"][0]["tags"] = ["no such tag"]
+
+    def same_tag_ids(manifest: dict) -> None:
+        manifest["coding_schemes"][1]["dimensions"][0]["tags"][0]["id"] = manifest["coding_schemes"][0]["dimensions"][0]["tags"][0]["id"]
+
+    def no_list(manifest: dict) -> None:
+        manifest["coding_schemes"] = {"not": "a list"}
+
+    def scheme_not_a_name(manifest: dict) -> None:
+        manifest["recordings"][0]["runs"][0]["coding_scheme"] = ["a", "list"]
+
+    for change in (unknown_scheme, same_names, unknown_tag, same_tag_ids, no_list, scheme_not_a_name):
+        refused(with_manifest(data, change), "damaged")
+
+    # a project that would hold more schemes than it may takes none of them
+    for number in range(coding.MAX_SCHEMES_PER_PROJECT - 1):
+        coding.create_scheme(target, name=f"Own {number}")
+    response = client.post(f"/projects/{target}/project-file", files={"file": ("p.stepthrough.zip", data, "application/zip")})
+    assert response.status_code == 400 and "limit of 20 coding schemes" in response.json()["detail"]
+    assert len(coding.list_schemes(target)) == coding.MAX_SCHEMES_PER_PROJECT - 1 and runs_of(target) == []
+
+
+def test_a_format_2_file_comes_up_as_one_named_scheme_that_every_run_uses() -> None:
+    from app import project_file
+
+    v2 = {
+        "format": "stepthrough-project",
+        "format_version": 2,
+        "coding_scheme": [{"id": "d", "name": "Type", "description": None, "multiple": True, "tags": []}],
+        "recordings": [{"runs": [{"steps": []}, {"steps": []}]}, {"runs": []}],
+    }
+    upgraded = project_file.UPGRADES[2](v2)
+    assert upgraded["coding_schemes"] == [
+        {"id": "coding-scheme", "name": coding.DEFAULT_SCHEME_NAME, "description": None, "dimensions": v2["coding_scheme"]}
+    ]
+    assert "coding_scheme" not in upgraded
+    assert [run["coding_scheme"] for run in upgraded["recordings"][0]["runs"]] == ["coding-scheme"] * 2
+    named = project_file.UPGRADES[2]({**v2, "coding_scheme_name": "Feed codes", "coding_scheme_description": "why"})
+    assert [(scheme["name"], scheme["description"]) for scheme in named["coding_schemes"]] == [("Feed codes", "why")]
+    empty = project_file.UPGRADES[2]({**v2, "coding_scheme": []})
+    assert empty["coding_schemes"] == []
+    assert [run["coding_scheme"] for run in empty["recordings"][0]["runs"]] == [None, None]

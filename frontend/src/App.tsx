@@ -1888,11 +1888,12 @@ function App({ session, onSessionChange, initialJoinCode = null, onClearInitialJ
     return itemCount;
   }
 
-  async function handleDownloadCodebook(): Promise<void> {
+  /** A coding scheme's codebook: a run's own from its export menu, else the project's first. */
+  async function handleDownloadCodebook(schemeId?: string | null): Promise<void> {
     if (!selectedProjectId) return;
     clearAnalysisMessages();
     try {
-      await downloadCodebook(selectedProjectId);
+      await downloadCodebook(selectedProjectId, schemeId);
       setAnalysisActionMessage('downloaded the codebook.');
     } catch (error) {
       setAppError(error instanceof Error ? error.message : 'Could not download the codebook.');

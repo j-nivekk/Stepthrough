@@ -44,7 +44,9 @@ import type { CodingDimension, CodingScheme, CodingSchemeSummary, CodingTag } fr
 import { FloatingActionMenu, type ActionItem } from './ActionMenu';
 import { EDITED_ELSEWHERE } from './CandidateCard';
 import { CodebookImport } from './CodebookImport';
+import { secondSchemeQuestion } from './CodebookQuestion';
 import { useConfirm, type ConfirmRequest } from './ConfirmDialog';
+import { keepSecondSchemeNoticeAnswered, secondSchemeNoticeAnswered } from '../lib/codebookNotice';
 import { DragGrip } from './DragGrip';
 import { EditableName } from './EditableName';
 import { GrowingText } from './GrowingText';
@@ -828,9 +830,19 @@ export function CodingSchemeDialog({
     [discardScheme, showScheme],
   );
 
+  /** Asked before a project's second scheme is made, once per project and tab: from then on its project file only
+   *  opens in versions that know several schemes. */
+  async function maySecondScheme(): Promise<boolean> {
+    if (schemesRef.current.length !== 1 || secondSchemeNoticeAnswered(projectId)) return true;
+    if (!(await askConfirm(secondSchemeQuestion(projectId)))) return false;
+    keepSecondSchemeNoticeAnswered(projectId);
+    return true;
+  }
+
   /** "from a codebook…": the import view, for a scheme that is made (named after the file) once one is chosen. */
-  function startFromCodebook() {
+  async function startFromCodebook() {
     if (viewRef.current === 'import' && importTargetRef.current === 'new') return;
+    if (!(await maySecondScheme())) return;
     if (viewRef.current === 'import') closeImportView({ returnFocus: false });
     returnToRef.current = shownIdRef.current;
     setBodyFade(false);
@@ -896,6 +908,10 @@ export function CodingSchemeDialog({
     const sourceId = shownIdRef.current;
     if (kind === 'copy' && !sourceId) return;
     creatingRef.current = true;
+    if (!(await maySecondScheme())) {
+      creatingRef.current = false;
+      return;
+    }
     setCreating(true);
     setSchemeError(null);
     try {
@@ -1068,7 +1084,7 @@ export function CodingSchemeDialog({
       disabled: !shownId || scheme.dimensions.length === 0,
       run: () => void createScheme('copy'),
     },
-    { key: 'codebook', label: 'from a codebook…', run: startFromCodebook },
+    { key: 'codebook', label: 'from a codebook…', run: () => void startFromCodebook() },
   ];
 
   // Respond when a command opens the dialog again while it is open: another scheme, or the import view.

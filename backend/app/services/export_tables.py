@@ -44,10 +44,11 @@ _COMMON_NOTES: dict[str, str] = {
         "or none fits)"
     ),
     "coding_scheme": (
-        "the project's coding scheme at export time: its dimensions and tags in order, each dimension's optional "
+        "the run's coding scheme at export time: its dimensions and tags in order, each dimension's optional "
         "short_name (shown before its tags on steps), whether it allows several tags (multiple), and its column "
-        "name in steps.csv (tags_…)"
+        "name in steps.csv (tags_…); tags the steps have in other schemes of the project are left out"
     ),
+    "coding_scheme_name": "name of the run's coding scheme; null when the project has none",
     "phase": "the phase of the walkthrough the step is in, as the reviewer named it in the pathway; empty outside every phase",
     "step_index": (
         "the step's number, as in the pathway: 0 for the opening screen, which is where the walkthrough starts and no "
@@ -230,7 +231,17 @@ _PHASES_NOTES: dict[str, str] = {
     "duration_ms": pathway_service.FIELD_NOTES["phases.duration_ms"],
 }
 
+_STEP_TAGS_NOTES: dict[str, str] = {
+    "step_id": "the step, as step_id in steps.csv of this export",
+    "step_index": "the step's number, as step_index in steps.csv",
+    "coding_scheme": "name of the run's coding scheme, so that step_tags.csv files of runs with different schemes can be stacked",
+    "dimension": "name of the dimension the tag belongs to",
+    "column": "the column of this dimension in steps.csv (tags_…)",
+    "tag": "name of the tag; a step with several tags has a row for each, in scheme order",
+}
+
 _TABLE_NOTES: dict[str, dict[str, str]] = {
+    "step_tags.csv": _STEP_TAGS_NOTES,
     "coding_scheme.csv": _CODING_SCHEME_NOTES,
     "screens.csv": _SCREENS_NOTES,
     "moves.csv": _MOVES_NOTES,
@@ -351,6 +362,28 @@ def steps_table(
                 *run_vals,
             ]
         )
+    return header, rows
+
+
+def step_tags_table(
+    manifest_rows: Sequence[Mapping[str, Any]],
+    coding_scheme: Sequence[Mapping[str, Any]],
+    tag_columns: Sequence[str],
+    scheme_name: str,
+    recording: Mapping[str, Any],
+    run: Mapping[str, Any],
+) -> tuple[list[str], list[list[Any]]]:
+    """``step_tags.csv``: one row per step and tag, in step order and then scheme order, with the scheme's name on every
+    row, so that the files of runs with different schemes stack into one long table (which steps.csv files cannot)."""
+    header = ["step_id", "step_index", "coding_scheme", "dimension", "column", "tag", *RUN_COLUMNS]
+    run_vals = _run_values(recording, run)
+    rows: list[list[Any]] = []
+    for row in manifest_rows:
+        for dim, col in zip(coding_scheme, tag_columns):
+            for tag in row["tags"][dim["name"]]:
+                rows.append(
+                    [_cell(row.get("step_id")), _cell(row.get("step_index")), scheme_name, dim["name"], col, tag, *run_vals]
+                )
     return header, rows
 
 
@@ -557,7 +590,7 @@ def column_meaning(
     left_out: Collection[ExportPart] = (),
 ) -> str:
     """Single-source meaning of ``column`` in ``filename``; raises ``KeyError`` if undocumented."""
-    if column in RUN_COLUMN_NOTES and filename in {"steps.csv", "screens.csv", "moves.csv", "phases.csv"}:
+    if column in RUN_COLUMN_NOTES and filename in {"steps.csv", "step_tags.csv", "screens.csv", "moves.csv", "phases.csv"}:
         return RUN_COLUMN_NOTES[column]
 
     if filename == "steps.csv":
@@ -631,6 +664,7 @@ def readme_text(
     files: Sequence[tuple[str, str]],
     left_out: Sequence[ExportPart] = (),
     heading: str | None = None,
+    coding_scheme: str | None = None,
 ) -> str:
     """Compact UTF-8 README (at most 25 lines), with no server paths and no account names."""
     try:
@@ -656,6 +690,7 @@ def readme_text(
         f"Project: {_one_line(str(project.get('name') or ''))}",
         f"Recording: {_one_line(str(recording.get('filename') or ''))}",
         f"Run: {run_label}",
+        *([f"Coding scheme: {_one_line(coding_scheme)}"] if coding_scheme else []),
         f"Steps: {steps_label}",
         "",
         "Files:",

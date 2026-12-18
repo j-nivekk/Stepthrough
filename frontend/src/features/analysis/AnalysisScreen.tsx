@@ -187,7 +187,8 @@ export interface AnalysisScreenProps {
   onCancelUpload: (localId: string) => void;
   onDeleteSelectedRuns: (runIds: string[]) => Promise<string[] | null>;
   onChangeExportParts: (next: ExportPartsSelection) => void;
-  onDownloadCodebook: () => Promise<void> | void;
+  /** Downloads a coding scheme's codebook (with none, the project's first). */
+  onDownloadCodebook: (schemeId?: string | null) => Promise<void> | void;
   onDownloadPathwayTables: (runId: string, mode: ExportMode) => Promise<void> | void;
   onDuplicateRun: (runId: string) => Promise<void>;
   onExportRun: (runId: string, mode: ExportMode, downloadName?: string) => Promise<number>;
@@ -1944,8 +1945,8 @@ export function AnalysisScreen({
     onChooseExport: handleChooseExportForTask,
     onCompareRuns: handleCompareRuns,
     onDeleteRun: handleDeleteRun,
-    onDownloadCodebook: () => {
-      void onDownloadCodebook();
+    onDownloadCodebook: (schemeId?: string | null) => {
+      void onDownloadCodebook(schemeId);
     },
     onDownloadPathwayTables: (runId: string, mode: ExportMode) => {
       void onDownloadPathwayTables(runId, mode);
@@ -3952,7 +3953,7 @@ export function AnalysisScreen({
                 void handleSelectedRunExport(mode);
               },
               onDownloadCodebook: () => {
-                void onDownloadCodebook();
+                void onDownloadCodebook(coding.activeSchemeId);
               },
               onDownloadPathwayTables: () => {
                 if (selectedRun && canExportAccepted) void onDownloadPathwayTables(selectedRun.summary.id, 'accepted');

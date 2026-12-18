@@ -2906,6 +2906,7 @@ def _export_run(project: dict, recording: dict, run: dict, payload: ExportReques
         level="info",
     )
     bundle_id = uuid4().hex
+    scheme = coding.get_scheme_for_run(run_id)
     try:
         output_dir, zip_path, item_count = create_export_bundle(
             bundle_id=bundle_id,
@@ -2915,7 +2916,8 @@ def _export_run(project: dict, recording: dict, run: dict, payload: ExportReques
             candidates=candidates,
             mode=export_mode,
             phases=list_run_phases(run_id),
-            coding_scheme=coding.get_scheme_for_run(run_id)["dimensions"],
+            coding_scheme=scheme["dimensions"],
+            coding_scheme_name=scheme["name"],
             include=payload.include,
         )
         bundle = create_export_bundle_record(run_id, output_dir, zip_path, item_count, bundle_id=bundle_id, retain=retain)

@@ -101,6 +101,21 @@ def main() -> None:
                     json={"candidate_ids": [steps[1]], "add": [dim_gesture["tags"][1]["id"]]},
                 )
             )
+            # Since format 3: a second scheme, which the run uses now; its tags in the first stay, out of sight.
+            second = ok(client.post(f"/projects/{project}/coding-schemes", json={"name": "Second look"}))["id"]
+            second_scheme = ok(
+                client.post(
+                    f"/projects/{project}/coding-schemes/{second}/dimensions",
+                    json={"name": "mood", "multiple": False, "tags": ["calm", "busy"]},
+                )
+            )
+            ok(client.put(f"/runs/{run}/coding-scheme", json={"coding_scheme_id": second, "bring_over": False}))
+            ok(
+                client.post(
+                    f"/runs/{run}/tags",
+                    json={"candidate_ids": [steps[1]], "add": [second_scheme["dimensions"][0]["tags"][1]["id"]]},
+                )
+            )
             data_bytes = client.get(f"/projects/{project}/project-file").content
 
         target = HERE / f"v{project_file.FORMAT_VERSION}.stepthrough.zip"

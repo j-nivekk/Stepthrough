@@ -15,9 +15,10 @@ export is made from the task as it stands, so Stepthrough keeps only the latest 
 
 You can also download two single files on request without replacing a run's latest export:
 
-- **codebook** (`‹project›-coding-scheme.csv`): from **download codebook** in the coding scheme window, a run's
-  **export** submenu, or `/export codebook`. Its `steps` column counts tagged steps across the whole project. A downloaded
-  codebook can also be imported into another project (see [Importing a codebook](Reviewing-Steps.md#importing-a-codebook)).
+- **codebook** (`‹project›-‹coding scheme›.csv`): from **download codebook** in the coding scheme window (the scheme
+  shown there), a run's **export** submenu or `/export codebook` (the run's scheme). Its `steps` column counts tagged
+  steps across the whole project. A downloaded codebook can also be imported into another project, or into another
+  scheme (see [Importing a codebook](Reviewing-Steps.md#importing-a-codebook)).
 - **pathway tables** (`‹recording›-pathway-tables.zip`, with `screens.csv`, `moves.csv`, `phases.csv`,
   `columns.csv` and `README.txt`): from **tables** beside **svg** and **png** in the pathway, a run's **export**
   submenu, or `/export pathway csv` (`/export csv`).
@@ -26,8 +27,8 @@ You can also download two single files on request without replacing a run's late
 
 | include | files |
 | --- | --- |
-| always | `steps.csv` (one row per step), `columns.csv` (meaning of every column in the CSVs), `README.txt` (summary of the run, files and anything left out) |
-| codebook | `coding_scheme.csv` (one row per tag in scheme order, with `exported_steps`; omitted when the project has no dimensions) |
+| always | `steps.csv` (one row per step), `columns.csv` (meaning of every column in the CSVs), `README.txt` (summary of the run, its coding scheme, the files and anything left out), and `step_tags.csv` (one row per step and tag; omitted when the run's coding scheme has no dimensions) |
+| codebook | `coding_scheme.csv` (one row per tag in scheme order, with `exported_steps`; omitted when the run's coding scheme has no dimensions) |
 | pathway tables | `screens.csv` (one row per visit to a screen), `moves.csv` (one row per move between screens, in time order), `phases.csv` (one row per named phase stretch, or header only without phases) |
 | screenshots | `images/` with one PNG screenshot per step |
 | text on the screens | OCR text in the text columns (`ocr_text`, `text_state`, and in `steps.json` `text_lines` and `text_page_xml`), and `images/page/*.xml` PAGE XML files |
@@ -60,13 +61,20 @@ the screenshot, and `text_page_xml` the file in `images/page` that has the same 
 `export_filename`, `steps.csv` adds `screen_id`, `visit`, `recording`, `recording_id`, `run_id`, `run_number` and
 `run_name`. Those five run columns also appear at the end of `screens.csv`, `moves.csv` and `phases.csv`.
 
-If the project has a [coding scheme](Reviewing-Steps.md#coding-steps), `steps.csv` has one column for each of its
-dimensions, right after the notes: `tags_type_of_post` for a dimension called *type of post*. Several tags of one
+If the project has a [coding scheme](Reviewing-Steps.md#coding-steps), `steps.csv` has one column for each dimension
+of the scheme the run uses, right after the notes: `tags_type_of_post` for a dimension called *type of post*. Several tags of one
 dimension are separated by a semicolon and a space (`reel; advert`). An empty cell means the step has no tag of that
 dimension: not coded yet, or nothing fitted, so make a tag such as *none* if your study needs to tell those apart.
 The columns are named after the full dimension names, so renaming a dimension renames its column in the next export
-(a shorthand does not change the CSV column). In `steps.json`, each step has its `tags` by dimension, and
-`coding_scheme` has the whole scheme with each dimension's `short_name` and descriptions.
+(a shorthand does not change the CSV column). In `steps.json`, each step has its `tags` by dimension,
+`coding_scheme_name` is the name of the run's scheme, and `coding_scheme` has the whole scheme with each dimension's
+`short_name` and descriptions. Tags the steps keep in another scheme, from before the run switched, are left out of
+the export.
+
+`step_tags.csv` has the same tags as a long table: one row for each tag on a step, with the step (`step_id`,
+`step_index`), the name of the scheme, the dimension, its column in `steps.csv` and the tag, and the five run columns
+at the end. Runs coded with different schemes have different `tags_` columns in `steps.csv`, so their `steps.csv`
+files do not stack, but their `step_tags.csv` files do: put them one under the other to count tags across runs.
 
 How the tables join together:
 
@@ -99,7 +107,7 @@ Stepthrough server, or bring it back after it was deleted, choose **download pro
 in the list of projects, or **export project** under **projects** in the top bar. It saves the project as one file
 (`name.stepthrough.zip`) with its videos as they were uploaded, and every run with its settings, its name and
 number, its steps with your decisions, titles and notes, your screen, pop-up and row choices, its tags, and its
-phases, together with the project's coding scheme. Exports of runs and the log of each analysis are not in it, and
+phases, together with the project's coding schemes and which one each run uses. Exports of runs and the log of each analysis are not in it, and
 runs that are still analysing are left out. With long videos the file is large; it downloads as it is made. If
 someone deletes a run, a video or the project meanwhile, the browser says that the download failed: start it again.
 
@@ -109,8 +117,10 @@ when it is in: you can carry on reviewing, or analyse again with other settings.
 more than once. Who the project was shared with is not in the file. To add the videos of a project file to a
 project you are working in instead, drop the file on that project's import page, as you would a video.
 
-When the project you add them to has a coding scheme too, dimensions and tags with the same name become one, and the
-others are added to it.
+Coding schemes are matched by name. When the project you add them to has a coding scheme of the same name, its
+dimensions and tags with the same names become one, and the others are added to it; a scheme it has no name for is
+added to its list. Each run keeps the scheme it had, and the tags its steps keep in other schemes stay out of sight,
+as they were. A file from before 1.6 holds one scheme without a name, which counts as *Coding scheme*.
 
 A server takes project files up to a size its administrators chose (4 GB unless they chose otherwise). When a
 project's file would be larger, Stepthrough says so first: you can still keep the file, but not bring it back on
@@ -118,7 +128,8 @@ that server.
 
 A file made with an earlier version of Stepthrough always opens in a later one. A file made with a newer version
 than the server is refused with a message, rather than read halfway: update the server first. That also goes for a
-project with a coding scheme on a server older than 1.5.7; a project without one still opens there. A damaged or
+project with a coding scheme on a server older than 1.5.7, and for a project with several coding schemes on a server
+older than 1.6. A project without a scheme still opens on older servers, and one with a single scheme from 1.5.7 on. A damaged or
 incomplete file is noticed and refused, and nothing of it is kept.
 
 Like the export, the project file holds screenshots of what was on screen, and the videos themselves: keep it as

@@ -27,6 +27,7 @@ from .export_tables import (
     readme_text,
     resolve_include,
     screens_table,
+    step_tags_table,
     steps_table,
 )
 from .pathway import build_pathway, phase_at
@@ -286,8 +287,13 @@ def create_export_bundle(
     mode: ExportMode = "accepted",
     phases: Sequence[tuple[int, str]] = (),
     coding_scheme: Sequence[dict] = (),
+    coding_scheme_name: str | None = None,
     include: Sequence[ExportPart] | None = None,
 ) -> tuple[str, str, int]:
+    """Write a run's export into its folder and zip it; returns the folder, the zip and the number of steps.
+
+    ``coding_scheme`` is the dimensions (with their tags) of the run's own scheme and ``coding_scheme_name`` its name:
+    tags the steps have in other schemes of the project are left out."""
     export_rows = build_export_rows(recording["slug"], candidates, mode)
     tag_columns = column_names(coding_scheme)
     included, left_out = resolve_include(include)
@@ -355,6 +361,14 @@ def create_export_bundle(
     (bundle_dir / "steps.csv").write_bytes(csv_bytes(steps_header, steps_rows))
     csv_headers.append(("steps.csv", steps_header))
     readme_files.append(("steps.csv", "one row per step, ready for spreadsheets and scripts"))
+
+    if coding_scheme:
+        step_tags_header, step_tags_rows = step_tags_table(
+            exported_manifest_rows, coding_scheme, tag_columns, coding_scheme_name or "", recording, run
+        )
+        (bundle_dir / "step_tags.csv").write_bytes(csv_bytes(step_tags_header, step_tags_rows))
+        csv_headers.append(("step_tags.csv", step_tags_header))
+        readme_files.append(("step_tags.csv", "one row per step and tag, to stack with other runs"))
 
     if include_codebook and coding_scheme:
         scheme_header, scheme_rows = coding_scheme_table(
@@ -435,6 +449,7 @@ def create_export_bundle(
                     else None
                 ),
             },
+            "coding_scheme_name": coding_scheme_name,
             "coding_scheme": [
                 {
                     "name": dim["name"],
@@ -474,6 +489,7 @@ def create_export_bundle(
             step_count=len(exported_manifest_rows),
             files=readme_files,
             left_out=left_out,
+            coding_scheme=coding_scheme_name,
         ),
         encoding="utf-8",
     )

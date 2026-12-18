@@ -531,9 +531,9 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
   }, []);
 
   const { confirm, dialog: codebookDialog } = useConfirm();
-  /** Asked before what gives a project a codebook, once per project and tab. One whose first scheme has dimensions
-   *  already only opens in versions that know them, whatever the answer: nothing to ask then, and too late to
-   *  export it first. (The project file holds the first scheme only.) */
+  /** Asked before what gives a project a codebook, once per project and tab. The file of a project whose first
+   *  scheme has dimensions already, or that has several schemes, only opens in versions that know them, whatever
+   *  the answer: nothing to ask then, and too late to export it first. */
   const mayAddCodebook = useCallback(async (): Promise<boolean> => {
     const id = projectIdRef.current;
     if (!id) return false;
@@ -543,7 +543,7 @@ export function CodingProvider({ projectId, run, onError, children }: CodingProv
       const current =
         queryClient.getQueryData<CodingSchemeSummary[]>(queryKey) ??
         (await queryClient.fetchQuery<CodingSchemeSummary[]>({ queryKey, queryFn: () => listCodingSchemes(id) }));
-      if ((current[0]?.dimension_count ?? 0) > 0) return true;
+      if (current.length > 1 || (current[0]?.dimension_count ?? 0) > 0) return true;
     } catch {
       return true; // what was asked for says itself that the schemes could not be loaded
     }
